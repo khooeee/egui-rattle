@@ -21,4 +21,5 @@ if [[ ${RELEASE:-0} == 1 ]]; then flags=(-O3 --whole-program); fi
     "core=$lib/core/src/lib.rt" "os=$lib/os/src/lib.rt,core" "global=$lib/global/src/lib.rt,core" \
     "access=$lib/access/src/lib.rt,core,os" "alloc=$lib/alloc/src/lib.rt,core,global" \
     "heap=$lib/heap/src/lib.rt,core,os,access,alloc" "std=$lib/std/src/lib.rt,core,os,access,heap,global,alloc" \
-    "app=$PWD/gallery/main.rt,core,os,std"
+    "egui=$PWD/ui/src/lib.rt,core,std" \
+    "app=$PWD/gallery/main.rt,core,os,std,egui"

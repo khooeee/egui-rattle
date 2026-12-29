@@ -1,0 +1,4 @@
+#![dialect(Rust)]
+
+mod paint;
+pub use paint::{Canvas, Draw, Rect, Shape};

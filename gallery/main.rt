@@ -1,5 +1,8 @@
 #![dialect(Rust)]
 
+mod metal;
+use egui::{Canvas, Rect};
+
 #[derive(Clone, Copy)]
 #[repr(C)]
 struct Event {
@@ -21,7 +24,13 @@ unsafe extern "C" {
 // dereferences it, and the view clears its pointer before returning.
 extern "C" fn frame(state: *mut Gallery, event: Event, _width: f32, _height: f32, _text: *const u8, _len: usize) {
     let app = unsafe { &mut *state };
-    if event.kind == 0 { app.frames = app.frames.wrapping_add(1); }
+    if event.kind != 0 { return; }
+    app.frames = app.frames.wrapping_add(1);
+    let mut canvas = Canvas::new(Rect::new(0.0,0.0,_width,_height));
+    let title = "egui-rattle";
+    let w = metal::width(title, 22.0, true);
+    canvas.text(Rect::new(24.0, 24.0, w+4.0, 40.0), title, 22.0, true, 0xffffff);
+    metal::render(&canvas);
 }
 
 fn main() -> u8 {

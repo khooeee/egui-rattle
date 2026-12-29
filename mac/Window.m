@@ -1,6 +1,8 @@
 #import "Window.h"
+#import "Painter.h"
 
 @interface EGView ()
+@property (nonatomic, strong) EGPainter *painter;
 @property (nonatomic, strong) id<MTLCommandQueue> queue;
 @property (nonatomic, strong) NSMutableArray<void (^)(void)> *pending;
 @property (nonatomic, strong) NSTrackingArea *tracking;
@@ -11,6 +13,8 @@
     self = [super initWithFrame:frame device:device];
     if (self) {
         self.queue = [device newCommandQueue];
+        self.painter = [[EGPainter alloc] initWithDevice:device];
+        if (!self.painter || !self.queue) return nil;
         self.pending = [NSMutableArray array];
         self.pointer = CGPointMake(-1, -1);
         self.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
@@ -115,8 +119,10 @@
     if (!pass || !drawable) return;
     id<MTLCommandBuffer> commands = [self.queue commandBuffer];
     id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+    [self.painter begin:encoder size:view.bounds.size pixels:view.drawableSize];
     EGEvent paint = {.kind=Paint, .x=self.pointer.x, .y=self.pointer.y};
     self.frameFn(self.state, paint, self.bounds.size.width, self.bounds.size.height, "", 0);
+    [self.painter end];
     [encoder endEncoding];
     [commands presentDrawable:drawable];
     [commands commit];
@@ -143,6 +149,7 @@ int32_t eg_run(void *state, Frame frame) {
         window.releasedWhenClosed = NO;
         window.contentMinSize = NSMakeSize(480, 360);
         EGView *view = [[EGView alloc] initWithFrame:window.contentView.bounds device:gpu];
+        if (!view) return 2;
         view.state = state;
         view.frameFn = frame;
         window.contentView = view;
