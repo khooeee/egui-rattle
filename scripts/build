@@ -11,7 +11,7 @@ mkdir -p .build
 target=${1:-gallery}
 case "$target" in
     gallery) source=gallery/main.rt; bridge=libegui.dylib; objc=(mac/*.m) ;;
-    test-metal) source=tests/paint.rt; bridge=libtest.dylib; objc=(mac/{Text,Painter}.m tests/paint.m) ;;
+    test-metal) source=tests/paint.rt; bridge=libtest.dylib; objc=(mac/{Text,Painter,Snapshot}.m tests/paint.m) ;;
     tests) source=tests/main.rt ;;
     *) echo 'Usage: scripts/build [gallery|tests|test-metal]' >&2; exit 1 ;;
 esac

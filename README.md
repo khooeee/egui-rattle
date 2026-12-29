@@ -17,6 +17,8 @@ scripts/build
 
 For an optimized build use `RELEASE=1 scripts/build`. Keep `libegui.dylib` beside the executable.
 
+To save the running app’s first Metal frame and exit, use `.build/gallery --snapshot .build/live.png`. The PNG contains only the gallery content at the display’s backing scale. This command opens an AppKit window and requires a Mac desktop session.
+
 ## Try the gallery
 
 - Click **Increment** to update the counter. **Reset** restores the whole gallery.
@@ -48,7 +50,9 @@ The [portable UI](ui/src) assigns interactive controls sequential IDs. Start con
 | --- | --- |
 | `scripts/build tests && .build/tests` | Rattle layout, input, keyboard editing, widgets and gallery state |
 | `scripts/compare` | Runs those tests and compares each click in a [31-event trace](tests/trace.txt) with egui 0.38.1. Only this check needs Cargo and Rust 1.95 or later. |
-| `scripts/test-metal` | Sends events and drawing commands through the native bridge and checks offscreen pixels at 1× and 2× on a Metal device |
+| `scripts/test-metal` | Checks offscreen primitives and seven gallery states at 1× and 2× on a Metal device |
+
+The Metal test saves 14 PNGs under `.build/`. It checks the image dimensions and color channels, then compares the initial screen with the result of Reset after focus clears. The sequence includes text editing, selection, a 480×360 window, scrolling and expanded controls. It supplies events to the Rattle UI directly.
 
 Set `RELEASE=1` for any of these checks to exercise optimized code. The trace uses milliseconds, event kind, x and y. Kinds 0–3 mean paint, move, press and release. It covers overlapping targets, drags, presses outside the widgets and a long hold.
 

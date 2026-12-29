@@ -1,37 +1,52 @@
 #import "../mac/Painter.h"
+#import "../mac/Snapshot.h"
+#import "../mac/Window.h"
 #include <assert.h>
 #include <stdio.h>
-#import "../mac/Window.h"
 
-void eg_test_metal(void *state, Frame frame) {
-    @autoreleasepool {
+static id<MTLTexture> render(int width, int height, int scale, void (^draw)(void)) {
+    static EGPainter *painter;
+    static id<MTLCommandQueue> queue;
+    if (!painter) {
         id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
         assert(gpu && "Metal device required for the renderer tests");
-        EGPainter *painter = [[EGPainter alloc] initWithDevice:gpu];
-        assert(painter);
-        id<MTLCommandQueue> queue = [gpu newCommandQueue];
-        for (int scale=1; scale<=2; scale++) {
+        painter = [[EGPainter alloc] initWithDevice:gpu];
+        queue = [gpu newCommandQueue];
+        assert(painter && queue);
+    }
+    int w = width*scale, h = height*scale;
+    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+        width:w height:h mipmapped:NO];
+    td.usage = MTLTextureUsageRenderTarget;
+    td.storageMode = MTLStorageModePrivate;
+    id<MTLTexture> out = [queue.device newTextureWithDescriptor:td];
+    assert(out);
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = out;
+    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0);
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLCommandBuffer> commands = [queue commandBuffer];
+    id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+    [painter begin:encoder size:CGSizeMake(width,height) pixels:CGSizeMake(w,h)];
+    draw();
+    [painter end];
+    [encoder endEncoding];
+    id<MTLTexture> frame = EGCopyFrame(out, commands);
+    [commands commit];
+    [commands waitUntilCompleted];
+    assert(frame && commands.status == MTLCommandBufferStatusCompleted);
+    return frame;
+}
+
+void eg_test_metal(void *state, Frame frame) {
+    for (int scale=1; scale<=2; scale++) {
+        @autoreleasepool {
             int w=160*scale, h=64*scale;
-            MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                width:w height:h mipmapped:NO];
-            td.usage = MTLTextureUsageRenderTarget;
-            td.storageMode = MTLStorageModeShared;
-            id<MTLTexture> out = [gpu newTextureWithDescriptor:td];
-            MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-            pass.colorAttachments[0].texture = out;
-            pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-            pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0);
-            pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-            id<MTLCommandBuffer> commands = [queue commandBuffer];
-            id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
-            [painter begin:encoder size:CGSizeMake(160,64) pixels:CGSizeMake(w,h)];
-            EGEvent e = {Paint, Left, 12.5, 7.25, -3.5, 1, 1023};
-            frame(state, e, 160, 64, "Rattle", 6);
-            [painter end];
-            [encoder endEncoding];
-            [commands commit];
-            [commands waitUntilCompleted];
-            assert(commands.status == MTLCommandBufferStatusCompleted);
+            id<MTLTexture> out = render(160, 64, scale, ^{
+                EGEvent e = {Paint, Left, 12.5, 7.25, -3.5, 1, 1023};
+                frame(state, e, 160, 64, "Rattle", 6);
+            });
             uint8_t pixels[128][320][4];
             [out getBytes:pixels bytesPerRow:sizeof pixels[0] fromRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0];
             assert(!pixels[0][0][3] && !pixels[16*scale][24*scale][3]);
@@ -44,7 +59,29 @@ void eg_test_metal(void *state, Frame frame) {
                 if (x<24*scale && a && a<255) partial++;
             }
             assert(ink>100 && partial>0);
-            printf("Metal %dx passed on %s\n", scale, gpu.name.UTF8String);
+            printf("Metal %dx passed on %s\n", scale, out.device.name.UTF8String);
+        }
+    }
+}
+
+void eg_test_gallery(const void *canvas, void (*paint)(const void *), uint32_t width, uint32_t height,
+                     const char *name, size_t len) {
+    for (int scale=1; scale<=2; scale++) {
+        @autoreleasepool {
+            NSString *label = [[NSString alloc] initWithBytes:name length:len encoding:NSUTF8StringEncoding];
+            NSString *path = [NSString stringWithFormat:@".build/%@-%dx.png", label, scale];
+            id<MTLTexture> out = render(width, height, scale, ^{ paint(canvas); });
+            BOOL saved = EGWritePNG(out, path);
+            assert(saved);
+            // Round-trip the PNG to catch swaps between BGRA, RGBA and ARGB.
+            NSBitmapImageRep *image = [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:path]];
+            assert(image.pixelsWide == width*scale && image.pixelsHigh == height*scale);
+            NSUInteger pixel[4];
+            [image getPixel:pixel atX:0 y:0];
+            assert(pixel[0] == 0x10 && pixel[1] == 0x15 && pixel[2] == 0x1e && pixel[3] == 255);
+            [image getPixel:pixel atX:31*scale y:48*scale];
+            assert(pixel[0] == 0x7a && pixel[1] == 0xe4 && pixel[2] == 0xcd && pixel[3] == 255);
+            printf("Checked %s\n", path.fileSystemRepresentation);
         }
     }
 }
