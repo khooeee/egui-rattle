@@ -28,7 +28,8 @@ const CHOICES: [&str; 3] = ["First", "Second", "Third"];
 impl Gallery {
     fn extra(&self, i: usize) -> u32 {
         match i {
-            8 if self.combo => 105,
+            // Each choice adds a 30-point control and the layout's 8-point gap.
+            8 if self.combo => CHOICES.len() as u32 * (30 + 8),
             13 if self.picking => 112,
             17 if self.expanded => 40,
             _ => 0,
@@ -151,7 +152,7 @@ impl Gallery {
             ui.label("Take your pick");
         });
         if self.combo {
-            for i in 0..3 {
+            for i in 0..CHOICES.len() {
                 if ui.selectable_value(&mut self.choice, i as u32, CHOICES[i]).clicked() {
                     self.combo = false;
                 }
