@@ -1,20 +1,25 @@
 #![dialect(Rust)]
 
 mod metal;
-use egui::{Canvas, Rect};
+use egui::{Ui, Rect, Event};
+use egui::input::PAINT;
 
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct Event {
-    kind: u32,
-    key: u32,
-    x: f32,
-    y: f32,
-    delta: f32,
-    modifiers: u32,
+struct Gallery {
+    ui: Ui,
+    count: u32,
 }
 
-struct Gallery { frames: u32 }
+impl Gallery {
+    fn show(&mut self, screen: Rect) {
+        let ui = &mut self.ui;
+        let count = &mut self.count;
+        ui.panel(screen.inset(24.0), |ui| {
+            ui.label("egui-rattle");
+            if ui.button("Increment").clicked() { *count = count.saturating_add(1); }
+            ui.label(&format!("Count: {}", count));
+        });
+    }
+}
 
 unsafe extern "C" {
     safe fn eg_run(state: *mut Gallery, frame: extern "C" fn(*mut Gallery, Event, f32, f32, *const u8, usize)) -> i32;
@@ -22,18 +27,16 @@ unsafe extern "C" {
 
 // eg_run borrows app synchronously. Only the main-thread draw callback
 // dereferences it, and the view clears its pointer before returning.
-extern "C" fn frame(state: *mut Gallery, event: Event, _width: f32, _height: f32, _text: *const u8, _len: usize) {
+extern "C" fn frame(state: *mut Gallery, event: Event, width: f32, height: f32, bytes: *const u8, len: usize) {
     let app = unsafe { &mut *state };
-    if event.kind != 0 { return; }
-    app.frames = app.frames.wrapping_add(1);
-    let mut canvas = Canvas::new(Rect::new(0.0,0.0,_width,_height));
-    let title = "egui-rattle";
-    let w = metal::width(title, 22.0, true);
-    canvas.text(Rect::new(24.0, 24.0, w+4.0, 40.0), title, 22.0, true, 0xffffff);
-    metal::render(&canvas);
+    let text = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let screen = Rect::new(0.0, 0.0, width, height);
+    app.ui.begin(screen, event, std::str::from_utf8(text).unwrap_or(""));
+    app.show(screen);
+    if event.kind == PAINT { metal::render(&app.ui.canvas); }
 }
 
 fn main() -> u8 {
-    let mut app = Gallery { frames: 0 };
+    let mut app = Gallery { ui: Ui::new(metal::width), count: 0 };
     eg_run(&mut app, frame) as u8
 }

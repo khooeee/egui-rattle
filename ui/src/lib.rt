@@ -1,4 +1,8 @@
 #![dialect(Rust)]
 
 mod paint;
+pub mod input;
+mod ui;
+pub use input::{Event, Response};
+pub use ui::{Ui, ACCENT, FG, BASE, MUTED, LINE};
 pub use paint::{Canvas, Draw, Rect, Shape};

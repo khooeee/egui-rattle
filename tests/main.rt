@@ -1,0 +1,65 @@
+#![dialect(Rust)]
+use egui::{Event, Ui, Rect};
+use egui::input::*;
+
+fn width(s: &str, size: f32, _bold: bool) -> f32 {
+    s.chars().count() as f32 * size / 2.0
+}
+
+fn screen() -> Rect { Rect::new(0.0, 0.0, 400.0, 300.0) }
+
+fn buttons(ui: &mut Ui, event: Event) -> u32 {
+    ui.begin(screen(), event, "");
+    let r = Rect::new(10.0, 10.0, 80.0, 30.0);
+    let a = ui.interact(r);
+    let b = ui.interact(Rect::new(50.0, 10.0, 80.0, 30.0));
+    assert!(!(a.clicked() && b.clicked()));
+    if a.clicked() { 1 } else if b.clicked() { 2 } else { 0 }
+}
+
+fn clicks() {
+    let mut ui = Ui::new(width);
+    buttons(&mut ui, Event::at(PAINT, 0.0, 0.0));
+    assert_eq!(buttons(&mut ui, Event::at(DOWN, 65.0,20.0)), 0);
+    assert_eq!(buttons(&mut ui, Event::at(UP, 65.0,20.0)), 2);
+    assert_eq!(buttons(&mut ui, Event::at(UP, 65.0,20.0)), 0);
+    buttons(&mut ui, Event::at(DOWN, 20.0,20.0));
+    buttons(&mut ui, Event::at(MOVE, 110.0,20.0));
+    assert_eq!(buttons(&mut ui, Event::at(UP, 20.0,20.0)), 0);
+    buttons(&mut ui, Event::at(DOWN, 20.0,20.0));
+    buttons(&mut ui, Event::at(BLUR, 0.0,0.0));
+    assert_eq!(buttons(&mut ui, Event::at(UP, 20.0,20.0)), 0);
+    let mut key = Event::at(KEY, 0.0, 0.0);
+    key.key = TAB;
+    buttons(&mut ui, key);
+    key.key = ENTER;
+    assert_eq!(buttons(&mut ui, key), 1);
+    key.key = TAB;
+    key.modifiers = 1;
+    buttons(&mut ui, key);
+    key.key = ENTER;
+    assert_eq!(buttons(&mut ui, key), 2);
+}
+
+fn layout() {
+    let mut ui = Ui::new(width);
+    for kind in [PAINT, DOWN, UP] {
+        ui.begin(screen(), Event::at(kind, 30.0, 10.0), "");
+        ui.panel(Rect::new(0.0,0.0,20.0,40.0), |ui| {
+            let r = ui.interact(Rect::new(0.0,0.0,50.0,20.0));
+            assert!(!r.hovered && !r.clicked());
+        });
+        ui.horizontal(30.0, |ui| {
+            let a = ui.button("A");
+            let b = ui.button("B");
+            assert!(a.rect.x + a.rect.w <= b.rect.x && a.rect.y == b.rect.y);
+        });
+        assert!(ui.button("below").rect.y >= 30.0);
+    }
+}
+
+fn main() {
+    clicks();
+    layout();
+    println!("Input and layout passed");
+}
