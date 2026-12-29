@@ -1,12 +1,9 @@
 #import "../mac/Painter.h"
 #include <assert.h>
 #include <stdio.h>
+#import "../mac/Window.h"
 
-void eg_rect(EGDraw d);
-void eg_text(EGDraw d, const uint8_t *bytes, size_t n, float size, uint32_t weight);
-void eg_image(EGDraw d, const uint8_t *bytes, uint32_t w, uint32_t h);
-
-int main(void) {
+void eg_test_metal(void *state, Frame frame) {
     @autoreleasepool {
         id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
         assert(gpu && "Metal device required for the renderer tests");
@@ -28,11 +25,8 @@ int main(void) {
             id<MTLCommandBuffer> commands = [queue commandBuffer];
             id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
             [painter begin:encoder size:CGSizeMake(160,64) pixels:CGSizeMake(w,h)];
-            eg_rect((EGDraw){{0,0,32,32}, {0,0,24,32}, 0xff0000, 8, 0, 1});
-            EGDraw text = {{32,0,128,32}, {32,0,128,32}, 0xffffff, 0, 0, 1};
-            eg_text(text, (const uint8_t *)"Rattle", 6, 16, 1);
-            uint8_t green[] = {0,255,0,255};
-            eg_image((EGDraw){{0,32,32,32}, {0,0,160,64}, 0xffffff,0,0,1}, green,1,1);
+            EGEvent e = {Paint, Left, 12.5, 7.25, -3.5, 1, 1023};
+            frame(state, e, 160, 64, "Rattle", 6);
             [painter end];
             [encoder endEncoding];
             [commands commit];

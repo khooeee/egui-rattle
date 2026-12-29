@@ -1,6 +1,5 @@
 #![dialect(Rust)]
 
-mod metal;
 use egui::{Ui, Rect, Event};
 use egui::input::PAINT;
 

@@ -1,3 +1,4 @@
+#![dialect(Rust)]
 use egui::{Canvas, Draw, Shape};
 
 unsafe extern "C" {
