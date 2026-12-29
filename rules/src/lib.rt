@@ -7,6 +7,17 @@ pub fn release(pressed: u32, target: u32, cancelled: bool) -> u32
     if !cancelled && pressed == target { pressed } else { 0 }
 }
 
+// A successful dispatch consumes the pending ID. Once consumed, no later
+// widget can receive the click, even if an app reuses an ID in one frame.
+#[total]
+pub fn dispatch(click: u32, id: u32, live: bool) -> (bool, u32)
+    ensures consumed { result.0 ≡ true → (result.1 ≡ 0) × (click ≡ id) × (live ≡ true) × (click ≢ 0) }
+    ensures pending { result.0 ≡ false → result.1 ≡ click }
+    ensures delivered { click ≢ 0 → click ≡ id → live ≡ true → result.0 ≡ true }
+{
+    if live && click != 0 && click == id { (true, 0) } else { (false, click) }
+}
+
 #[total]
 pub fn bound(value: u32, limit: u32) -> u32
     ensures range { result ≤ limit }

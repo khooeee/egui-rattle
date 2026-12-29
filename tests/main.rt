@@ -56,6 +56,22 @@ fn clicks() {
     assert_eq!(buttons(&mut ui, key), 2);
 }
 
+fn one_delivery() {
+    let mut ui = Ui::new(width);
+    for kind in [PAINT, DOWN, UP] {
+        ui.begin(screen(), Event::at(kind, 20.0, 20.0), "");
+        let rect = Rect::new(10.0, 10.0, 80.0, 30.0);
+        ui.set_next_id(17);
+        ui.enabled = false;
+        assert!(!ui.interact(rect).clicked());
+        ui.set_next_id(17);
+        ui.enabled = true;
+        assert_eq!(ui.interact(rect).clicked(), kind == UP);
+        ui.set_next_id(17);
+        assert!(!ui.interact(rect).clicked());
+    }
+}
+
 fn layout() {
     let mut ui = Ui::new(width);
     for kind in [PAINT, DOWN, UP] {
@@ -88,6 +104,7 @@ fn main() {
     widgets::run();
     gallery::run();
     clicks();
+    one_delivery();
     layout();
     println!("Input and layout passed");
 }

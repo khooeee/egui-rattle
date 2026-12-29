@@ -154,8 +154,8 @@ impl Input {
         let visible = rect.intersect(clip);
         let live = enabled && visible.w > 0.0 && visible.h > 0.0;
         if live { self.hits.push(Hit { id, rect: visible }); }
-        let clicked = live && self.click == id;
-        if clicked { self.click = 0; }
+        let (clicked, pending) = rules::dispatch(self.click, id, live);
+        self.click = pending;
         Response { id, rect, clicked, hovered: live && self.hover == id,
                    held: live && self.active == id, focused: live && self.focus == id, changed: false }
     }
