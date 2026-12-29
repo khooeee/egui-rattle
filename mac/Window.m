@@ -1,11 +1,13 @@
 #import "Window.h"
 #import "Painter.h"
+#import "Snapshot.h"
 
 @interface EGView ()
 @property (nonatomic, strong) EGPainter *painter;
 @property (nonatomic, strong) id<MTLCommandQueue> queue;
 @property (nonatomic, strong) NSMutableArray<void (^)(void)> *pending;
 @property (nonatomic, strong) NSTrackingArea *tracking;
+@property (nonatomic, copy) NSString *snapshotPath;
 @end
 
 @implementation EGView
@@ -129,8 +131,19 @@
     self.frameFn(self.state, paint, self.bounds.size.width, self.bounds.size.height, "", 0);
     [self.painter end];
     [encoder endEncoding];
+    id<MTLTexture> frame = self.snapshotPath ? EGCopyFrame(drawable.texture, commands) : nil;
     [commands presentDrawable:drawable];
     [commands commit];
+    if (self.snapshotPath) {
+        [commands waitUntilCompleted];
+        if (commands.status != MTLCommandBufferStatusCompleted || !EGWritePNG(frame, self.snapshotPath)) {
+            fprintf(stderr, "Could not write the gallery frame to %s\n", self.snapshotPath.fileSystemRepresentation);
+            exit(1);
+        }
+        printf("Saved %lux%lu gallery frame to %s\n", frame.width, frame.height,
+               self.snapshotPath.fileSystemRepresentation);
+        exit(0);
+    }
 }
 - (void)windowWillClose:(NSNotification *)note { [NSApp stop:nil]; }
 @end
@@ -170,6 +183,12 @@ void eg_copy(const uint8_t *bytes, size_t len) {
 
 int32_t eg_run(void *state, Frame frame) {
     @autoreleasepool {
+        NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
+        BOOL snapshot = args.count > 1 && [args[1] isEqual:@"--snapshot"];
+        if (snapshot && (args.count != 3 || !args[2].length)) {
+            fprintf(stderr, "Usage: gallery --snapshot output.png\n");
+            return 2;
+        }
         id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
         if (!gpu) return 1;
         [NSApplication sharedApplication];
@@ -189,6 +208,15 @@ int32_t eg_run(void *state, Frame frame) {
         window.contentMinSize = NSMakeSize(480, 360);
         EGView *view = [[EGView alloc] initWithFrame:window.contentView.bounds device:gpu];
         if (!view) return 2;
+        if (snapshot) {
+            // Read only our first Metal frame, even when the desktop is unavailable.
+            view.snapshotPath = args[2];
+            view.framebufferOnly = NO;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                fprintf(stderr, "Timed out waiting for the gallery drawable\n");
+                exit(1);
+            });
+        }
         view.state = state;
         view.frameFn = frame;
         window.contentView = view;

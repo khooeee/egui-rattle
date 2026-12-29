@@ -1,0 +1,93 @@
+use demo::Gallery;
+use egui::input::*;
+use egui::{Canvas, Event, Rect, Ui};
+
+unsafe extern "C" {
+    fn eg_test_gallery(
+        canvas: *const Canvas,
+        paint: extern "C" fn(*const Canvas),
+        width: u32,
+        height: u32,
+        label: *const u8,
+        len: usize,
+    );
+}
+
+extern "C" fn render(canvas: *const Canvas) {
+    // The caller renders both scales synchronously while the canvas is borrowed.
+    metal::render(unsafe { &*canvas });
+}
+
+struct Scene {
+    ui: Ui,
+    gallery: Gallery,
+    screen: Rect,
+}
+
+impl Scene {
+    fn send(&mut self, event: Event, text: &str) {
+        self.ui.begin(self.screen, event, text);
+        self.gallery.show(&mut self.ui, self.screen, 360);
+    }
+
+    fn click(&mut self, x: f32, y: f32) {
+        for kind in [MOVE, DOWN, UP] {
+            self.send(Event::at(kind, x, y), "");
+        }
+    }
+
+    fn save(&mut self, label: &str) {
+        self.send(Event::at(PAINT, -1.0, -1.0), "");
+        unsafe {
+            eg_test_gallery(
+                &self.ui.canvas,
+                render,
+                self.screen.w as u32,
+                self.screen.h as u32,
+                label.as_bytes().as_ptr(),
+                label.len(),
+            );
+        }
+    }
+}
+
+pub fn run() {
+    let mut s = Scene {
+        ui: Ui::new(metal::width),
+        gallery: Gallery::new(),
+        screen: Rect::new(0.0, 0.0, 740.0, 800.0),
+    };
+    s.save("initial");
+    s.click(655.0, 44.0);
+    s.click(250.0, 357.0);
+    s.click(320.0, 406.0);
+    s.click(524.75, 549.0); // Three quarters of the 393-point track.
+    s.click(240.0, 215.0);
+    s.send(Event::at(TEXT, 0.0, 0.0), "Hello, Rattle!  •  café");
+    assert_eq!(s.gallery.text.as_str(), "Hello, Rattle!  •  café");
+    assert!(s.gallery.checked && s.gallery.count == 1 && s.gallery.choice == 1);
+    assert_eq!(s.gallery.value, 270);
+    s.save("edited");
+    s.click(250.0, 501.0);
+    s.save("choices");
+    s.click(250.0, 629.0);
+    assert_eq!(s.gallery.choice, 2);
+    s.screen = Rect::new(0.0, 0.0, 480.0, 360.0);
+    s.save("compact");
+    let mut scroll = Event::at(WHEEL, 230.0, 210.0);
+    scroll.delta = 1600.0;
+    s.send(scroll, "");
+    s.save("bottom");
+    s.screen = Rect::new(0.0, 0.0, 740.0, 800.0);
+    s.send(scroll, "");
+    s.click(250.0, 607.0);
+    assert!(s.gallery.animate);
+    s.click(250.0, 404.0);
+    s.send(scroll, "");
+    s.save("expanded");
+    s.click(672.0, 765.0);
+    // Remove the focus ring to compare Reset with the initial image.
+    s.send(Event::at(BLUR, -1.0, -1.0), "");
+    s.save("reset");
+    assert!(s.gallery.count == 0 && !s.gallery.checked && s.gallery.text.is_empty());
+}

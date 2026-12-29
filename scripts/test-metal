@@ -3,3 +3,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts/build test-metal
 .build/test-metal
+for scale in 1 2; do
+    cmp ".build/initial-${scale}x.png" ".build/reset-${scale}x.png"
+done
