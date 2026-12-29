@@ -1,0 +1,33 @@
+#![dialect(Rust)]
+use egui::{Canvas, Draw, Shape};
+
+unsafe extern "C" {
+    fn eg_rect(d: Draw);
+    fn eg_text(d: Draw, bytes: *const u8, len: usize, size: f32, weight: u32);
+    fn eg_image(d: Draw, bytes: *const u8, width: u32, height: u32);
+    fn eg_width(bytes: *const u8, len: usize, size: f32, weight: u32) -> f32;
+}
+
+pub fn width(text: &str, size: f32, bold: bool) -> f32 {
+    unsafe { eg_width(text.as_bytes().as_ptr(), text.len(), size, bold as u32) }
+}
+
+pub fn render(canvas: &Canvas) {
+    // AppKit consumes the borrowed buffers before returning to the caller.
+    for shape in &canvas.shapes {
+        unsafe {
+            match shape {
+                Shape::Box(d) => eg_rect(*d),
+                Shape::Text(d, s, size, bold) => {
+                    eg_text(*d, s.as_bytes().as_ptr(), s.len(), *size, *bold as u32)
+                }
+                Shape::Image(d, bytes, w, h) => {
+                    if *w <= 16384 && *h <= 16384 && *w > 0 && *h > 0 && bytes.len() == (*w * *h * 4) as usize
+                    {
+                        eg_image(*d, bytes.as_ptr(), *w, *h);
+                    }
+                }
+            }
+        }
+    }
+}

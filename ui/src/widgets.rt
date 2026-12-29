@@ -1,0 +1,110 @@
+use crate::input::KEY;
+use crate::{ACCENT, BASE, FG, LINE, Rect, Response, Ui};
+
+impl Ui {
+    pub fn separator(&mut self) {
+        let rect = self.allocate(self.available_width(), 1.0);
+        self.canvas.fill(rect, 0.0, LINE);
+    }
+
+    pub fn link(&mut self, text: &str) -> Response {
+        let w = self.measure(text, 14.0, false);
+        let rect = self.allocate(w + 2.0, 30.0);
+        let r = self.interact(rect);
+        self.canvas.text(rect, text, 14.0, false, 0x94caff);
+        if r.hovered || r.focused {
+            self.canvas.fill(Rect::new(rect.x, rect.y + 24.0, w, 1.0), 0.0, 0x94caff);
+        }
+        r
+    }
+
+    pub fn checkbox(&mut self, value: &mut bool, label: &str) -> Response {
+        let w = self.measure(label, 14.0, false) + 28.0;
+        let rect = self.allocate(w, 30.0);
+        let mut r = self.interact(rect);
+        if r.clicked() {
+            *value = !*value;
+            r.changed = true;
+        }
+        let box_rect = Rect::new(rect.x, rect.y + 6.0, 18.0, 18.0);
+        self.canvas.fill(box_rect, 5.0, if *value { ACCENT } else { BASE });
+        if *value {
+            self.canvas.text(Rect::new(rect.x + 3.0, rect.y, 16.0, 30.0), "✓", 13.0, true, 0x083932);
+        }
+        self.canvas.stroke(box_rect, 5.0, if r.hovered || r.focused { FG } else { LINE }, 1.0);
+        self.canvas.text(Rect::new(rect.x + 25.0, rect.y, rect.w - 25.0, rect.h), label, 14.0, false, FG);
+        r
+    }
+
+    pub fn radio_value(&mut self, value: &mut u32, option: u32, label: &str) -> Response {
+        let w = self.measure(label, 14.0, false) + 33.0;
+        let rect = self.allocate(w, 30.0);
+        let mut r = self.interact(rect);
+        if r.clicked() && *value != option {
+            *value = option;
+            r.changed = true;
+        }
+        let dot = Rect::new(rect.x, rect.y + 6.0, 18.0, 18.0);
+        self.canvas.stroke(dot, 9.0, if r.hovered || r.focused { FG } else { 0x728398 }, 1.5);
+        if *value == option {
+            self.canvas.fill(dot.inset(4.0), 5.0, ACCENT);
+        }
+        self.canvas.text(Rect::new(rect.x + 24.0, rect.y, rect.w - 24.0, 30.0), label, 14.0, false, FG);
+        r
+    }
+
+    pub fn selectable_value(&mut self, value: &mut u32, option: u32, label: &str) -> Response {
+        let width = self.measure(label, 13.0, true) + 26.0;
+        let rect = self.allocate(width, 30.0);
+        let mut r = self.interact(rect);
+        if r.clicked() && *value != option {
+            *value = option;
+            r.changed = true;
+        }
+        let selected = *value == option;
+        self.canvas.fill(rect, 7.0, if selected { 0x204942 } else { BASE });
+        self.outline(r);
+        self.canvas.text(
+            Rect::new(rect.x + 13.0, rect.y, rect.w - 13.0, 30.0),
+            label,
+            13.0,
+            true,
+            if selected { ACCENT } else { FG },
+        );
+        r
+    }
+
+    pub fn toggle(&mut self, value: &mut bool) -> Response {
+        let rect = self.allocate(44.0, 30.0);
+        let mut r = self.interact(rect);
+        if r.clicked() {
+            *value = !*value;
+            r.changed = true;
+        }
+        let track = Rect::new(rect.x, rect.y + 3.0, rect.w, 24.0);
+        self.canvas.fill(track, 12.0, if *value { ACCENT } else { LINE });
+        if r.focused || r.hovered {
+            self.canvas.stroke(track, 12.0, FG, 1.0);
+        }
+        let x = if *value { rect.x + 23.0 } else { rect.x + 3.0 };
+        self.canvas.fill(Rect::new(x, rect.y + 6.0, 18.0, 18.0), 9.0, if *value { 0x0d3a34 } else { FG });
+        r
+    }
+
+    pub fn progress_bar(&mut self, fraction: f32) -> Response {
+        let rect = self.allocate(self.available_width(), 24.0);
+        let r = self.interact(rect);
+        let p = fraction.max(0.0).min(1.0);
+        self.canvas.fill(rect, 6.0, BASE);
+        let mut filled = rect;
+        filled.w *= p;
+        self.canvas.fill(filled, 6.0, 0x226b63);
+        let label = format!("{}%", (p * 100.0 + 0.5) as u32);
+        self.canvas.text(Rect::new(rect.x + 9.0, rect.y, rect.w - 9.0, rect.h), &label, 12.0, true, FG);
+        r
+    }
+
+    pub(crate) fn key(&self, r: Response) -> u32 {
+        if r.focused && self.input.event.kind == KEY { self.input.event.key } else { 0 }
+    }
+}

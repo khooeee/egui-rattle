@@ -1,0 +1,44 @@
+use egui::{Context, Event, Id, PointerButton, RawInput, Rect, Sense, pos2, vec2};
+
+fn main() {
+    let ctx = Context::default();
+    for line in include_str!("../../trace.txt").lines() {
+        let fields: Vec<u32> = line
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+        let [ms, kind, x, y] = fields[..] else {
+            panic!("Bad trace row")
+        };
+        let pos = pos2(x as f32, y as f32);
+        let events = match kind {
+            0 => vec![],
+            1 => vec![Event::PointerMoved(pos)],
+            2 | 3 => vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: kind == 2,
+                modifiers: Default::default(),
+            }],
+            _ => panic!("Bad event"),
+        };
+        let input = RawInput {
+            time: Some(ms as f64 / 1000.0),
+            events,
+            screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(400., 300.))),
+            ..Default::default()
+        };
+        let mut result = 0;
+        ctx.run_ui(input, |ui| {
+            for (id, x) in [(1, 10.), (2, 50.)] {
+                let rect = Rect::from_min_size(pos2(x, 10.), vec2(80., 30.));
+                if ui.interact(rect, Id::unique(id), Sense::click()).clicked() {
+                    assert_eq!(result, 0);
+                    result = id;
+                }
+            }
+        })
+        .drop_without_applying_deltas();
+        println!("{ms} {result}");
+    }
+}

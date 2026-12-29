@@ -1,0 +1,95 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, Rect, Ui};
+
+fn key(n: u32) -> Event {
+    let mut e = Event::at(KEY, 0.0, 0.0);
+    e.key = n;
+    e
+}
+
+fn editor() {
+    let mut ui = Ui::new(width);
+    let mut s = String::new();
+    for e in [Event::at(PAINT, 0.0, 0.0), key(TAB), Event::at(TEXT, 0.0, 0.0), key(LEFT), key(BACKSPACE)] {
+        ui.begin(screen(), e, "a中🙂\n");
+        ui.text_edit_singleline(&mut s, "type");
+    }
+    assert_eq!(s.as_str(), "a🙂");
+    for e in [key(SELECT_ALL), key(CUT)] {
+        ui.begin(screen(), e, "");
+        ui.text_edit_singleline(&mut s, "type");
+    }
+    assert_eq!(ui.copied.as_str(), "a🙂");
+    assert!(s.is_empty());
+    ui.begin(screen(), Event::at(TEXT, 0.0, 0.0), "éclair");
+    ui.text_edit_singleline(&mut s, "type");
+    ui.begin(screen(), Event::at(DOWN, 9.0, 10.0), "");
+    ui.text_edit_singleline(&mut s, "type");
+    ui.begin(screen(), key(DELETE), "");
+    assert!(ui.text_edit_singleline(&mut s, "type").changed());
+    assert_eq!(s.as_str(), "clair");
+}
+
+fn sliders() {
+    let mut ui = Ui::new(width);
+    let mut n = 12;
+    for e in [Event::at(PAINT, 0.0, 0.0), Event::at(DOWN, 40.0, 10.0), Event::at(MOVE, 500.0, 10.0)] {
+        ui.begin(screen(), e, "");
+        ui.slider(&mut n, 100, "%");
+    }
+    assert_eq!(n, 100);
+    ui.begin(screen(), Event::at(UP, 500.0, 10.0), "");
+    ui.slider(&mut n, 100, "%");
+    ui.begin(screen(), key(LEFT), "");
+    ui.slider(&mut n, 100, "%");
+    assert_eq!(n, 99);
+    let mut lo = 21;
+    let mut hi = 80;
+    for e in [Event::at(DOWN, 55.0, 10.0), Event::at(MOVE, 400.0, 10.0)] {
+        ui.begin(screen(), e, "");
+        ui.range_slider(&mut lo, &mut hi, 100);
+    }
+    assert_eq!(lo, 80);
+    assert_eq!(hi, 80);
+}
+
+fn scroll() {
+    let mut ui = Ui::new(width);
+    let mut offset = 0.0;
+    let mut e = Event::at(WHEEL, 12.0, 15.0);
+    e.delta = 999.0;
+    let area = Rect::new(10.0, 10.0, 100.0, 100.0);
+    ui.begin(screen(), e, "");
+    ui.scroll_area(area, 450, &mut offset, |ui| {
+        ui.label("first");
+    });
+    assert_eq!(offset, 350.0);
+    ui.begin(screen(), e, "");
+    ui.scroll_area(area, 50, &mut offset, |_ui| {});
+    assert_eq!(offset, 0.0);
+}
+
+pub fn run() {
+    editor();
+    sliders();
+    scroll();
+    let mut ui = Ui::new(width);
+    let mut checked = false;
+    for e in [Event::at(PAINT, 0.0, 0.0), key(TAB), key(ENTER)] {
+        ui.begin(screen(), e, "");
+        ui.checkbox(&mut checked, "check");
+    }
+    assert!(checked);
+    let mut space = Event::at(TEXT, 0.0, 0.0);
+    ui.begin(screen(), space, " ");
+    assert!(!ui.checkbox(&mut checked, "check").clicked());
+    assert!(checked);
+    space.key = SPACE;
+    ui.begin(screen(), space, " ");
+    assert!(ui.checkbox(&mut checked, "check").clicked());
+    assert!(!checked);
+    ui.enabled = false;
+    assert!(!ui.button("disabled").clicked());
+    println!("Widgets passed");
+}

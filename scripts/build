@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+kit=${RATTLE_COMPILER:-"$HOME/.local/opt/rattle-foundation"}
+if [[ ! -x "$kit/rattle" || ! -d "$kit/library" ]]; then
+    echo "Set RATTLE_COMPILER to the Foundation Apple silicon package directory" >&2
+    exit 1
+fi
+lib=$kit/library
+mkdir -p .build
+target=${1:-gallery}
+case "$target" in
+    gallery) source=gallery/main.rt; bridge=libegui.dylib; objc=(mac/*.m) ;;
+    test-metal) source=tests/paint.rt; bridge=libtest.dylib; objc=(mac/{Text,Painter}.m tests/paint.m) ;;
+    tests) source=tests/main.rt ;;
+    *) echo 'Usage: scripts/build [gallery|tests|test-metal]' >&2; exit 1 ;;
+esac
+flags=(--unproved --target arm64-macos)
+renderer=()
+deps=core,os,std,egui,rules,demo
+if [[ $target != tests ]]; then
+    xcrun clang -fobjc-arc -Wall -Wextra -Werror -O2 -dynamiclib \
+        -framework AppKit -framework Metal -framework MetalKit -framework CoreText \
+        -framework CoreGraphics -framework QuartzCore \
+        -install_name "@executable_path/$bridge" "${objc[@]}" -o ".build/$bridge"
+    flags+=(--image "@executable_path/$bridge")
+    renderer=("metal=$PWD/mac/metal.rt,core,std,egui")
+    deps+=,metal
+fi
+if [[ ${RELEASE:-0} == 1 ]]; then flags+=(-O3 --whole-program); fi
+"$kit/rattle" build "${flags[@]}" --crate-name app --output ".build/$target" \
+    --library-crates core,os,global,access,alloc,heap,std \
+    "core=$lib/core/src/lib.rt" "os=$lib/os/src/lib.rt,core" "global=$lib/global/src/lib.rt,core" \
+    "access=$lib/access/src/lib.rt,core,os" "alloc=$lib/alloc/src/lib.rt,core,global" \
+    "heap=$lib/heap/src/lib.rt,core,os,access,alloc" "std=$lib/std/src/lib.rt,core,os,access,heap,global,alloc" \
+    "rules=$PWD/rules/src/lib.rt,core,std" \
+    "egui=$PWD/ui/src/lib.rt,core,std,rules" \
+    "demo=$PWD/demo/src/lib.rt,core,std,egui" \
+    ${renderer[@]+"${renderer[@]}"} "app=$PWD/$source,$deps"

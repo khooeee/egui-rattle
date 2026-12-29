@@ -1,0 +1,29 @@
+use egui::{ACCENT, Rect, Ui};
+
+pub fn mark(ui: &mut Ui, r: Rect) {
+    // A small RGBA texture shared by the image and image button examples.
+    let mut data = Vec::new();
+    for y in 0..64 {
+        for x in 0..64 {
+            let mint = (x >= 11 && x < 22 && y >= 27 && y < 50)
+                || (x >= 26 && x < 37 && y >= 17 && y < 50)
+                || (x >= 41 && x < 52 && y >= 10 && y < 50);
+            let c: [u8; 4] = if mint { [122, 228, 205, 255] } else { [0, 0, 0, 0] };
+            data.extend_from_slice(&c);
+        }
+    }
+    ui.canvas.fill(r, r.w * 0.22, 0x23443f);
+    ui.canvas.image(r, 64, 64, data);
+}
+
+pub fn spinner(ui: &mut Ui, r: Rect, tick: u32) {
+    let xs = [0.0, 7.0, 10.0, 7.0, 0.0, -7.0, -10.0, -7.0];
+    let ys = [-10.0, -7.0, 0.0, 7.0, 10.0, 7.0, 0.0, -7.0];
+    let opacity = ui.canvas.opacity;
+    for i in 0..8 {
+        let age = (tick as usize / 90 + 8 - i) % 8;
+        ui.canvas.opacity = opacity * (8 - age) as f32 / 8.0;
+        ui.canvas.fill(Rect::new(r.x + 13.0 + xs[i], r.y + 13.0 + ys[i], 5.0, 5.0), 2.5, ACCENT);
+    }
+    ui.canvas.opacity = opacity;
+}

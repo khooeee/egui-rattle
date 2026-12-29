@@ -1,0 +1,161 @@
+use crate::input::Input;
+use crate::{Canvas, Event, Rect, Response};
+
+pub const FG: u32 = 0xe6ecf6;
+pub const MUTED: u32 = 0x9caac1;
+pub const ACCENT: u32 = 0x7ae4cd;
+pub const LINE: u32 = 0x354052;
+pub const BASE: u32 = 0x212a39;
+
+#[derive(Clone, Copy)]
+struct Layout {
+    region: Rect,
+    x: f32,
+    y: f32,
+    horizontal: bool,
+}
+
+impl Layout {
+    fn new(region: Rect, horizontal: bool) -> Self {
+        Self { region, x: region.x, y: region.y, horizontal }
+    }
+}
+
+pub struct Ui {
+    pub canvas: Canvas,
+    pub(crate) input: Input,
+    layout: Layout,
+    next: u32,
+    pub enabled: bool,
+    measure: fn(&str, f32, bool) -> f32,
+    pub text_input: String,
+    pub copied: String,
+    pub(crate) editor: crate::edit::Editor,
+    pub(crate) scroll_grab: f32,
+    pub(crate) lower_handle: bool,
+    pub(crate) drag_origin: f32,
+}
+
+impl Ui {
+    pub fn new(measure: fn(&str, f32, bool) -> f32) -> Self {
+        let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
+        Self {
+            canvas: Canvas::new(empty),
+            input: Input::new(),
+            layout: Layout::new(empty, false),
+            scroll_grab: 0.0,
+            lower_handle: false,
+            drag_origin: 0.0,
+            next: 1,
+            enabled: true,
+            measure,
+            editor: crate::edit::Editor::new(),
+            copied: String::new(),
+            text_input: String::new(),
+        }
+    }
+
+    pub fn begin(&mut self, screen: Rect, event: Event, text: &str) {
+        self.input.begin(event);
+        self.layout = Layout::new(screen, false);
+        self.canvas.shapes.clear();
+        self.canvas.clip = screen;
+        self.canvas.opacity = 1.0;
+        self.enabled = true;
+        self.next = 1;
+        self.copied.clear();
+        self.text_input.clear();
+        self.text_input.push_str(text);
+    }
+
+    pub fn event(&self) -> Event {
+        self.input.event
+    }
+    pub fn measure(&self, text: &str, size: f32, bold: bool) -> f32 {
+        (self.measure)(text, size, bold)
+    }
+
+    pub fn available_width(&self) -> f32 {
+        (self.layout.region.x + self.layout.region.w - self.layout.x).max(0.0)
+    }
+
+    // Use an explicit starting ID for conditional or reordered groups.
+    pub fn set_next_id(&mut self, id: u32) {
+        self.next = id.max(1);
+    }
+
+    pub fn interact(&mut self, rect: Rect) -> Response {
+        let id = self.next;
+        self.next = self.next.wrapping_add(1).max(1);
+        self.input.interact(id, rect, self.canvas.clip, self.enabled)
+    }
+
+    pub fn allocate(&mut self, width: f32, height: f32) -> Rect {
+        let w = width.min(self.available_width());
+        let l = &mut self.layout;
+        let rect = Rect::new(l.x, l.y, w, height);
+        if l.horizontal {
+            l.x += w + 8.0;
+        } else {
+            l.y += height + 8.0;
+        }
+        rect
+    }
+
+    pub fn panel(&mut self, region: Rect, content: impl FnOnce(&mut Ui)) {
+        self.scope(region, false, content);
+    }
+
+    pub fn horizontal(&mut self, height: f32, content: impl FnOnce(&mut Ui)) {
+        let region = self.allocate(self.available_width(), height);
+        self.scope(region, true, content);
+    }
+
+    fn scope(&mut self, region: Rect, row: bool, content: impl FnOnce(&mut Ui)) {
+        let layout = self.layout;
+        let clip = self.canvas.clip;
+        let enabled = self.enabled;
+        let opacity = self.canvas.opacity;
+        self.layout = Layout::new(region, row);
+        self.canvas.clip = clip.intersect(region);
+        content(self);
+        self.layout = layout;
+        self.canvas.clip = clip;
+        self.enabled = enabled;
+        self.canvas.opacity = opacity;
+    }
+
+    pub fn label(&mut self, text: &str) {
+        let w = self.measure(text, 14.0, false) + 3.0;
+        let rect = self.allocate(w, 30.0);
+        self.canvas.text(rect, text, 14.0, false, FG);
+    }
+
+    pub fn button(&mut self, text: &str) -> Response {
+        let w = self.measure(text, 14.0, true) + 28.0;
+        let rect = self.allocate(w, 30.0);
+        let response = self.interact(rect);
+        let bg = if response.held {
+            0x215c57
+        } else if response.hovered {
+            0x355064
+        } else {
+            BASE
+        };
+        self.canvas.fill(rect, 7.0, bg);
+        self.outline(response);
+        self.canvas.text(Rect::new(rect.x + 14.0, rect.y, rect.w - 16.0, rect.h), text, 14.0, true, FG);
+        response
+    }
+
+    pub(crate) fn outline(&mut self, r: Response) {
+        let color = if r.focused {
+            ACCENT
+        } else if r.hovered {
+            0x68879f
+        } else {
+            LINE
+        };
+        self.canvas.stroke(r.rect, 7.0, color, 1.0);
+    }
+}
