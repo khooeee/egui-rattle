@@ -5,7 +5,7 @@
 typedef struct {
     uint32_t kind, key;
     float x, y, delta;
-    uint32_t modifiers;
+    uint32_t modifiers, time_ms;
 } EGEvent;
 
 enum { Paint, Move, Down, Up, Wheel, Key, Text, Blur };

@@ -33,11 +33,12 @@ pub struct Event {
     pub y: f32,
     pub delta: f32,
     pub modifiers: u32,
+    pub time_ms: u32,
 }
 
 impl Event {
     pub fn at(kind: u32, x: f32, y: f32) -> Self {
-        Self { kind, key: 0, x, y, delta: 0.0, modifiers: 0 }
+        Self { kind, key: 0, x, y, delta: 0.0, modifiers: 0, time_ms: 0 }
     }
 }
 
@@ -73,6 +74,7 @@ pub(crate) struct Input {
     pub y: f32,
     pressed_x: f32,
     pressed_y: f32,
+    pressed_at: u32,
     dragged: bool,
     click: u32,
 }
@@ -82,7 +84,7 @@ impl Input {
         Self {
             hits: Vec::new(), event: Event::at(PAINT, -1.0, -1.0),
             focus: 0, active: 0, hover: 0, previous_x: -1.0, x: -1.0, y: -1.0,
-            pressed_x: 0.0, pressed_y: 0.0, dragged: false, click: 0,
+            pressed_x: 0.0, pressed_y: 0.0, pressed_at: 0, dragged: false, click: 0,
         }
     }
 
@@ -124,6 +126,7 @@ impl Input {
             self.focus = self.hover;
             self.pressed_x = self.x;
             self.pressed_y = self.y;
+            self.pressed_at = event.time_ms;
             self.dragged = false;
         }
         if event.kind == MOVE || event.kind == UP {
@@ -132,7 +135,9 @@ impl Input {
             if dx*dx + dy*dy > 36.0 { self.dragged = true; }
         }
         if event.kind == UP {
-            self.click = rules::release(self.active, self.hover, self.dragged);
+            // egui 0.38 defaults to six points of travel and a 0.8 second hold.
+            let expired = event.time_ms.wrapping_sub(self.pressed_at) > 800;
+            self.click = rules::release(self.active, self.hover, self.dragged || expired);
             self.active = 0;
         }
         if event.kind == KEY && event.key == TAB { self.advance_focus(event.modifiers != 0); }

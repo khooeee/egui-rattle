@@ -55,7 +55,7 @@
     p.y = NSHeight(self.bounds) - p.y;
     self.pointer = p;
     CGFloat dy = kind == Wheel ? -e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 20) : 0;
-    [self send:(EGEvent){kind, 0, p.x, p.y, dy, 0} text:nil];
+    [self send:(EGEvent){kind, 0, p.x, p.y, dy, 0, (uint32_t)(uint64_t)(e.timestamp*1000.0)} text:nil];
 }
 - (void)mouseDown:(NSEvent *)e { [self mouse:e kind:Down]; }
 - (void)mouseUp:(NSEvent *)e { [self mouse:e kind:Up]; }

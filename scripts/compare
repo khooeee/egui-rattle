@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# The same timestamped pointer events feed both egui implementations.
+scripts/build tests
+.build/tests > .build/tests.log
+sed -n '/^trace /!p' .build/tests.log
+sed -n 's/^trace //p' .build/tests.log > .build/rattle.trace
+cargo run --quiet --locked --manifest-path tests/reference/Cargo.toml > .build/egui.trace
+diff -u .build/egui.trace .build/rattle.trace
+echo "Click trace matches egui 0.38.1"
