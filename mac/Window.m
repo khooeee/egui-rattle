@@ -130,6 +130,13 @@
 - (void)windowWillClose:(NSNotification *)note { [NSApp stop:nil]; }
 @end
 
+void eg_copy(const uint8_t *bytes, size_t len) {
+    NSString *s = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+    if (!s) return;
+    [NSPasteboard.generalPasteboard clearContents];
+    [NSPasteboard.generalPasteboard setString:s forType:NSPasteboardTypeString];
+}
+
 int32_t eg_run(void *state, Frame frame) {
     @autoreleasepool {
         id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();

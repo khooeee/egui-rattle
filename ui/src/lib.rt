@@ -3,6 +3,10 @@
 mod paint;
 pub mod input;
 mod ui;
+mod widgets;
+mod slider;
+mod scroll;
+mod edit;
 pub use input::{Event, Response};
 pub use ui::{Ui, ACCENT, FG, BASE, MUTED, LINE};
 pub use paint::{Canvas, Draw, Rect, Shape};

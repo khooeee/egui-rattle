@@ -29,13 +29,19 @@ pub struct Ui {
     pub enabled: bool,
     measure: fn(&str, f32, bool) -> f32,
     pub text_input: String,
+    pub copied: String,
+    pub(crate) editor: crate::edit::Editor,
+    pub(crate) scroll_grab: f32,
+    pub(crate) lower_handle: bool,
+    pub(crate) drag_origin: f32,
 }
 
 impl Ui {
     pub fn new(measure: fn(&str, f32, bool) -> f32) -> Self {
         let empty = Rect::new(0.0,0.0,0.0,0.0);
         Self { canvas: Canvas::new(empty), input: Input::new(), layout: Layout::new(empty, false),
-               next: 1, enabled: true, measure, text_input: String::new() }
+               scroll_grab: 0.0, lower_handle: false, drag_origin: 0.0,
+               next: 1, enabled: true, measure, editor: crate::edit::Editor::new(), copied: String::new(), text_input: String::new() }
     }
 
     pub fn begin(&mut self, screen: Rect, event: Event, text: &str) {
@@ -46,6 +52,7 @@ impl Ui {
         self.canvas.opacity = 1.0;
         self.enabled = true;
         self.next = 1;
+        self.copied.clear();
         self.text_input.clear();
         self.text_input.push_str(text);
     }
@@ -108,7 +115,8 @@ impl Ui {
     pub fn button(&mut self, text: &str) -> Response {
         let w = self.measure(text, 14.0, true) + 28.0;
         let rect = self.allocate(w, 30.0);
-        let response = self.interact(rect);
+        let mut response = self.interact(rect);
+        response.clicked = self.activated(response);
         let bg = if response.held { 0x215c57 } else if response.hovered { 0x355064 } else { BASE };
         self.canvas.fill(rect, 7.0, bg);
         self.outline(response);

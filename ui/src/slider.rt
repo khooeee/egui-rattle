@@ -1,0 +1,87 @@
+use crate::{Ui, Rect, Response, ACCENT, FG, LINE, BASE};
+use crate::input::*;
+
+fn adjusted(value: u32, limit: u32, key: u32) -> u32 {
+    match key {
+        LEFT | DOWN_KEY => rules::step(value, limit, false),
+        RIGHT | UP_KEY => rules::step(value, limit, true),
+        HOME => 0,
+        END => limit,
+        _ => rules::bound(value, limit),
+    }
+}
+
+impl Ui {
+    pub fn slider(&mut self, value: &mut u32, limit: u32, suffix: &str) -> Response {
+        let mut low = 0;
+        self.track(&mut low, value, limit, false, suffix)
+    }
+
+    pub fn range_slider(&mut self, low: &mut u32, high: &mut u32, limit: u32) -> Response {
+        self.track(low, high, limit, true, "")
+    }
+
+    fn track(&mut self, low: &mut u32, high: &mut u32, limit: u32, range: bool, suffix: &str) -> Response {
+        let rect = self.allocate(self.available_width(), 30.0);
+        let mut r = self.interact(rect);
+        let width = (rect.w - if range { 112.0 } else { 76.0 }).max(1.0);
+        let start = rect.x + 9.0;
+        let old = (*low,*high);
+        *high = rules::bound(*high, limit);
+        *low = rules::bound(*low, *high);
+        let event = self.event();
+        if r.held && (event.kind == MOVE || event.kind == DOWN) {
+            let ratio = ((event.x - start)/width).max(0.0).min(1.0);
+            let value = rules::bound((ratio * limit as f32 + 0.5) as u32, limit);
+            if event.kind == DOWN {
+                self.lower_handle = range && value.abs_diff(*low) <= value.abs_diff(*high);
+                if low == high { self.lower_handle = value < *high; }
+            }
+            if range && self.lower_handle { *low = value.min(*high); }
+            else { *high = value.max(*low); }
+        }
+        let key = self.key(r);
+        if range && event.modifiers != 0 {
+            *low = adjusted(*low, *high, key);
+        } else {
+            *high = adjusted(*high, limit, key).max(*low);
+        }
+        r.changed = old != (*low,*high);
+        let y = rect.y+15.0;
+        let unit = width / limit.max(1) as f32;
+        let a = start + *low as f32 * unit;
+        let b = start + *high as f32 * unit;
+        self.canvas.fill(Rect::new(start,y-3.0,width,6.0),3.0,LINE);
+        self.canvas.fill(Rect::new(a,y-3.0,b-a,6.0),3.0,ACCENT);
+        if range { self.knob(a, y, r); }
+        self.knob(b, y, r);
+        let text = if range { format!("{} – {}", low, high) } else { format!("{}{}", high, suffix) };
+        let x = start + width + 16.0;
+        let label = Rect::new(x,rect.y+2.0,rect.x+rect.w-x,26.0);
+        self.canvas.fill(label,5.0,BASE);
+        self.canvas.text(Rect::new(x+7.0,label.y,label.w-7.0,label.h), &text,13.0,true,FG);
+        r
+    }
+
+    fn knob(&mut self, x: f32, y: f32, r: Response) {
+        let dot = Rect::new(x-8.0,y-8.0,16.0,16.0);
+        self.canvas.fill(dot,8.0,if r.held { ACCENT } else { FG });
+        if r.hovered || r.focused { self.canvas.stroke(dot.inset(-2.0),10.0,ACCENT,1.0); }
+    }
+
+    pub fn drag_value(&mut self, value: &mut u32, limit: u32) -> Response {
+        let rect = self.allocate(74.0, 30.0);
+        let mut r = self.interact(rect);
+        let old = *value;
+        *value = adjusted(*value, limit, self.key(r));
+        if r.held && self.event().kind == DOWN { self.drag_origin = *value as f32 - self.input.x; }
+        if r.held && self.event().kind == MOVE {
+            *value = rules::bound((self.drag_origin + self.input.x + 0.5).max(0.0) as u32, limit);
+        }
+        r.changed = old != *value;
+        self.canvas.fill(rect,7.0,BASE);
+        self.outline(r);
+        self.canvas.text(Rect::new(rect.x+9.0,rect.y,rect.w-9.0,30.0),&format!("↔  {}",value),14.0,true,FG);
+        r
+    }
+}
