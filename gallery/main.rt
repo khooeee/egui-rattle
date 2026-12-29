@@ -1,0 +1,30 @@
+#![dialect(Rust)]
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Event {
+    kind: u32,
+    key: u32,
+    x: f32,
+    y: f32,
+    delta: f32,
+    modifiers: u32,
+}
+
+struct Gallery { frames: u32 }
+
+unsafe extern "C" {
+    safe fn eg_run(state: *mut Gallery, frame: extern "C" fn(*mut Gallery, Event, f32, f32, *const u8, usize)) -> i32;
+}
+
+// eg_run borrows app synchronously. Only the main-thread draw callback
+// dereferences it, and the view clears its pointer before returning.
+extern "C" fn frame(state: *mut Gallery, event: Event, _width: f32, _height: f32, _text: *const u8, _len: usize) {
+    let app = unsafe { &mut *state };
+    if event.kind == 0 { app.frames = app.frames.wrapping_add(1); }
+}
+
+fn main() -> u8 {
+    let mut app = Gallery { frames: 0 };
+    eg_run(&mut app, frame) as u8
+}

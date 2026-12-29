@@ -1,0 +1,159 @@
+#import "Window.h"
+
+@interface EGView ()
+@property (nonatomic, strong) id<MTLCommandQueue> queue;
+@property (nonatomic, strong) NSMutableArray<void (^)(void)> *pending;
+@property (nonatomic, strong) NSTrackingArea *tracking;
+@end
+
+@implementation EGView
+- (instancetype)initWithFrame:(NSRect)frame device:(id<MTLDevice>)device {
+    self = [super initWithFrame:frame device:device];
+    if (self) {
+        self.queue = [device newCommandQueue];
+        self.pending = [NSMutableArray array];
+        self.pointer = CGPointMake(-1, -1);
+        self.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
+        self.clearColor = MTLClearColorMake(0.045, 0.055, 0.075, 1);
+        self.paused = YES;
+        self.enableSetNeedsDisplay = YES;
+        self.delegate = self;
+    }
+    return self;
+}
+
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (self.tracking) [self removeTrackingArea:self.tracking];
+    self.tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
+                NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:self.tracking];
+}
+
+// AppKit can deliver several events before the next drawable. Preserve their
+// order and call Rattle on the main thread, outside AppKit event dispatch.
+- (void)send:(EGEvent)event text:(NSString *)text {
+    __weak EGView *weakView = self;
+    [self.pending addObject:^{
+        EGView *view = weakView;
+        const char *bytes = text.UTF8String ?: "";
+        view.frameFn(view.state, event, view.bounds.size.width, view.bounds.size.height,
+                     bytes, [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
+    }];
+    self.needsDisplay = YES;
+}
+
+- (void)mouse:(NSEvent *)e kind:(uint32_t)kind {
+    CGPoint p = [self convertPoint:e.locationInWindow fromView:nil];
+    p.y = NSHeight(self.bounds) - p.y;
+    self.pointer = p;
+    CGFloat dy = kind == Wheel ? -e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 20) : 0;
+    [self send:(EGEvent){kind, 0, p.x, p.y, dy, 0} text:nil];
+}
+- (void)mouseDown:(NSEvent *)e { [self mouse:e kind:Down]; }
+- (void)mouseUp:(NSEvent *)e { [self mouse:e kind:Up]; }
+- (void)mouseMoved:(NSEvent *)e { [self mouse:e kind:Move]; }
+- (void)mouseDragged:(NSEvent *)e { [self mouse:e kind:Move]; }
+- (void)mouseExited:(NSEvent *)e { [self mouse:e kind:Move]; }
+- (void)scrollWheel:(NSEvent *)e { [self mouse:e kind:Wheel]; }
+- (void)windowDidResignKey:(NSNotification *)note {
+    self.pointer = CGPointMake(-1, -1);
+    [self send:(EGEvent){.kind=Blur} text:nil];
+}
+- (void)keyDown:(NSEvent *)e {
+    uint32_t key = 0;
+    if (e.modifierFlags & NSEventModifierFlagCommand) {
+        NSString *s = e.charactersIgnoringModifiers.lowercaseString;
+        if ([s isEqual:@"v"]) {
+            NSString *paste = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+            if (paste.length) [self send:(EGEvent){.kind=Text} text:paste];
+            return;
+        }
+        if ([s isEqual:@"a"]) key = SelectAll;
+        if ([s isEqual:@"c"]) key = Copy;
+        if ([s isEqual:@"x"]) key = Cut;
+        if (e.keyCode == 123) key = Home;
+        if (e.keyCode == 124) key = End;
+        if (!key) { [super keyDown:e]; return; }
+    } else {
+        switch (e.keyCode) {
+            case 51: key = Backspace; break;
+            case 117: key = Delete; break;
+            case 123: key = Left; break;
+            case 124: key = Right; break;
+            case 126: key = UpKey; break;
+            case 125: key = DownKey; break;
+            case 115: key = Home; break;
+            case 119: key = End; break;
+            case 48: key = Tab; break;
+            case 36: case 76: key = Enter; break;
+            case 53: key = Escape; break;
+            default: [self interpretKeyEvents:@[e]]; return;
+        }
+    }
+    [self send:(EGEvent){.kind=Key, .key=key,
+        .modifiers=(e.modifierFlags & NSEventModifierFlagShift) != 0} text:nil];
+}
+- (void)insertText:(id)text {
+    NSString *s = [text isKindOfClass:NSAttributedString.class] ? [text string] : text;
+    if (s.length) [self send:(EGEvent){.kind=Text} text:s];
+}
+
+- (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size {
+    self.needsDisplay = YES;
+}
+- (void)drawInMTKView:(MTKView *)view {
+    if (!self.frameFn || !self.bounds.size.width || !self.bounds.size.height) return;
+    NSArray *batch = self.pending;
+    self.pending = [NSMutableArray array];
+    for (void (^deliver)(void) in batch) deliver();
+    MTLRenderPassDescriptor *pass = view.currentRenderPassDescriptor;
+    id<CAMetalDrawable> drawable = view.currentDrawable;
+    if (!pass || !drawable) return;
+    id<MTLCommandBuffer> commands = [self.queue commandBuffer];
+    id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+    EGEvent paint = {.kind=Paint, .x=self.pointer.x, .y=self.pointer.y};
+    self.frameFn(self.state, paint, self.bounds.size.width, self.bounds.size.height, "", 0);
+    [encoder endEncoding];
+    [commands presentDrawable:drawable];
+    [commands commit];
+}
+- (void)windowWillClose:(NSNotification *)note { [NSApp stop:nil]; }
+@end
+
+int32_t eg_run(void *state, Frame frame) {
+    @autoreleasepool {
+        id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
+        if (!gpu) return 1;
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        NSMenu *bar = [NSMenu new];
+        NSMenuItem *item = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
+        item.submenu = [NSMenu new];
+        [item.submenu addItemWithTitle:@"Quit egui-rattle" action:@selector(terminate:) keyEquivalent:@"q"];
+        NSApp.mainMenu = bar;
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 740, 800)
+            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                      NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
+            backing:NSBackingStoreBuffered defer:NO];
+        window.title = @"egui-rattle";
+        window.releasedWhenClosed = NO;
+        window.contentMinSize = NSMakeSize(480, 360);
+        EGView *view = [[EGView alloc] initWithFrame:window.contentView.bounds device:gpu];
+        view.state = state;
+        view.frameFn = frame;
+        window.contentView = view;
+        window.delegate = view;
+        [window center];
+        [window makeKeyAndOrderFront:nil];
+        [window makeFirstResponder:view];
+        [NSApp activate];
+        [NSApp run];
+        view.frameFn = NULL;
+        view.state = NULL;
+        return 0;
+    }
+}
