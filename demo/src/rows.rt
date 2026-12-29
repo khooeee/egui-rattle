@@ -1,0 +1,157 @@
+use crate::{Gallery, art};
+use egui::{Ui, Rect, ACCENT, BASE, LINE, MUTED, FG};
+
+const NAMES: [&str; 20] = [
+    "Label", "Hyperlink", "TextEdit", "Button", "Link", "Checkbox", "RadioButton",
+    "SelectableLabel", "ComboBox", "Slider", "RangeSlider", "DragValue", "ProgressBar",
+    "Color picker", "Image", "Button with image", "Separator", "CollapsingHeader",
+    "Custom widget", "Documentation",
+];
+const CHOICES: [&str; 3] = ["First","Second","Third"];
+
+impl Gallery {
+    fn extra(&self, i: usize) -> u32 {
+        match i {
+            8 if self.combo => 105,
+            13 if self.picking => 112,
+            17 if self.expanded => 40,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn height(&self) -> u32 {
+        NAMES.len() as u32 * 48 + self.extra(8) + self.extra(13) + self.extra(17)
+    }
+
+    pub(crate) fn rows(&mut self, ui: &mut Ui) {
+        let width = ui.available_width();
+        let column = (width * 0.33).min(195.0).max(148.0);
+        for i in 0..NAMES.len() {
+            let height = 48.0 + self.extra(i) as f32;
+            let row = ui.allocate(width,height-8.0);
+            let bounds = Rect::new(row.x,row.y,width,height);
+            let clip = ui.canvas.clip.intersect(bounds);
+            if clip.h <= 0.0 { continue; }
+            if i%2 == 1 { ui.canvas.fill(bounds,6.0,0x1b2431); }
+            ui.set_next_id(10+i as u32*20);
+            let left = Rect::new(row.x+14.0,row.y+9.0,column-15.0,30.0);
+            ui.panel(left,|ui| {
+                if ui.link(NAMES[i]).clicked() {
+                    let query = match i {
+                        13 => "color_edit", 15 => "image_and_text", 18 => "Widget",
+                        19 => "Ui", _ => NAMES[i],
+                    };
+                    self.link = format!("https://docs.rs/egui/0.38.1/egui/?search={}",query);
+                }
+            });
+            let right = Rect::new(row.x+column,row.y+8.0,width-column-10.0,height-12.0);
+            ui.panel(right, |ui| { self.example(ui,i); });
+        }
+    }
+
+    fn example(&mut self, ui: &mut Ui, i: usize) {
+        match i {
+            0 => ui.label("Welcome to the widget gallery!"),
+            1 => {
+                if ui.link("egui on GitHub  ↗").clicked() {
+                    self.link = String::from("https://github.com/emilk/egui");
+                }
+            }
+            2 => { ui.text_edit_singleline(&mut self.text,"Write something here"); }
+            3 => ui.horizontal(30.0, |ui| {
+                if ui.button("Click me!").clicked() { self.checked = !self.checked; }
+                ui.label(if self.checked { "On" } else { "Off" });
+            }),
+            4 => { if ui.link("Click me!").clicked() { self.checked = !self.checked; } }
+            5 => { ui.checkbox(&mut self.checked,"Checkbox"); }
+            6 | 7 => ui.horizontal(30.0, |ui| {
+                for j in 0..3 {
+                    if i == 6 { ui.radio_value(&mut self.choice,j as u32,CHOICES[j]); }
+                    else { ui.selectable_value(&mut self.choice,j as u32,CHOICES[j]); }
+                }
+            }),
+            8 => self.combo_box(ui),
+            9 => { ui.slider(&mut self.value,360,"°"); }
+            10 => { ui.range_slider(&mut self.low,&mut self.high,360); }
+            11 => { ui.drag_value(&mut self.value,360); }
+            12 => {
+                let r = ui.progress_bar(self.value as f32/360.0);
+                if r.hovered {
+                    self.animate = true;
+                    let x = r.rect.x + (self.clock%1500) as f32/1500.0*r.rect.w;
+                    ui.canvas.fill(Rect::new(x,r.rect.y+21.0,4.0,3.0),1.5,ACCENT);
+                }
+            }
+            13 => self.color_picker(ui),
+            14 => { let rect = ui.allocate(32.0,32.0); art::mark(ui,rect); }
+            15 => {
+                let rect = ui.allocate(124.0,32.0);
+                let r = ui.interact(rect);
+                ui.canvas.fill(rect,7.0,BASE);
+                ui.canvas.stroke(rect,7.0,if r.hovered || r.focused { ACCENT } else { LINE },1.0);
+                art::mark(ui,Rect::new(rect.x+4.0,rect.y+3.0,26.0,26.0));
+                ui.canvas.text(Rect::new(rect.x+38.0,rect.y,84.0,32.0),"Click me!",14.0,true,FG);
+                if r.clicked() { self.checked = !self.checked; }
+            }
+            16 => { ui.allocate(1.0,7.0); ui.separator(); }
+            17 => {
+                let title = if self.expanded { "⌄   Hide the spinner" } else { "›   Click to see what is hidden!" };
+                if ui.button(title).clicked() { self.expanded = !self.expanded; }
+                if self.expanded {
+                    self.animate = true;
+                    ui.horizontal(32.0, |ui| {
+                        ui.label("It’s a spinner");
+                        let r = ui.allocate(32.0,32.0);
+                        art::spinner(ui,r,self.clock);
+                    });
+                }
+            }
+            18 => { ui.toggle(&mut self.checked); }
+            _ => ui.horizontal(30.0, |ui| {
+                if ui.link("egui docs  ↗").clicked() {
+                    self.link = String::from("https://docs.rs/egui/0.38.1/");
+                }
+                if ui.link("Gallery source  ↗").clicked() {
+                    self.link = String::from("https://github.com/emilk/egui/blob/0.38.1/crates/egui_demo_lib/src/demo/widget_gallery.rs");
+                }
+            }),
+        }
+    }
+
+    fn combo_box(&mut self, ui: &mut Ui) {
+        ui.horizontal(30.0, |ui| {
+            if ui.button(&format!("{}      ⌄",CHOICES[self.choice as usize])).clicked() {
+                self.combo = !self.combo;
+            }
+            ui.label("Take your pick");
+        });
+        if self.combo {
+            for i in 0..3 {
+                if ui.selectable_value(&mut self.choice,i as u32,CHOICES[i]).clicked() {
+                    self.combo = false;
+                }
+            }
+        }
+    }
+
+    fn color_picker(&mut self, ui: &mut Ui) {
+        let rgb = self.color[0]*65536 + self.color[1]*256 + self.color[2];
+        let box_rect = ui.allocate(162.0,30.0);
+        let r = ui.interact(box_rect);
+        if r.clicked() { self.picking = !self.picking; }
+        ui.canvas.fill(box_rect,6.0,BASE);
+        ui.canvas.stroke(box_rect,6.0,if r.hovered || r.focused { ACCENT } else { LINE },1.0);
+        ui.canvas.fill(Rect::new(box_rect.x+5.0,box_rect.y+5.0,30.0,20.0),4.0,rgb);
+        ui.canvas.text(Rect::new(box_rect.x+44.0,box_rect.y,115.0,30.0),
+                       &format!("#{:06X}      ⌄",rgb),13.0,true,FG);
+        if self.picking {
+            for i in 0..3 {
+                ui.horizontal(30.0,|ui| {
+                    let area = ui.allocate(15.0,30.0);
+                    ui.canvas.text(area, ["R","G","B"][i],13.0,true,MUTED);
+                    ui.slider(&mut self.color[i],255,"");
+                });
+            }
+        }
+    }
+}

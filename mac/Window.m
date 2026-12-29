@@ -63,6 +63,7 @@
 - (void)mouseDragged:(NSEvent *)e { [self mouse:e kind:Move]; }
 - (void)mouseExited:(NSEvent *)e { [self mouse:e kind:Move]; }
 - (void)scrollWheel:(NSEvent *)e { [self mouse:e kind:Wheel]; }
+- (void)windowDidBecomeKey:(NSNotification *)note { self.needsDisplay = YES; }
 - (void)windowDidResignKey:(NSNotification *)note {
     self.pointer = CGPointMake(-1, -1);
     [self send:(EGEvent){.kind=Blur} text:nil];
@@ -130,6 +131,26 @@
 - (void)windowWillClose:(NSNotification *)note { [NSApp stop:nil]; }
 @end
 
+void eg_open(const uint8_t *bytes, size_t len) {
+    NSString *s = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+    NSURL *url = s ? [NSURL URLWithString:s] : nil;
+    if ([url.scheme isEqual:@"https"] &&
+        ([url.host isEqual:@"docs.rs"] || [url.host isEqual:@"github.com"])) {
+        [NSWorkspace.sharedWorkspace openURL:url];
+    }
+}
+
+uint32_t eg_time(void) {
+    return (uint32_t)((uint64_t)(CACurrentMediaTime()*1000.0));
+}
+
+void eg_repaint(void) {
+    __weak NSView *view = NSApp.keyWindow.contentView;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC/30), dispatch_get_main_queue(), ^{
+        [view setNeedsDisplay:YES];
+    });
+}
+
 void eg_copy(const uint8_t *bytes, size_t len) {
     NSString *s = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
     if (!s) return;
@@ -153,6 +174,7 @@ int32_t eg_run(void *state, Frame frame) {
                       NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
             backing:NSBackingStoreBuffered defer:NO];
         window.title = @"egui-rattle";
+        window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         window.releasedWhenClosed = NO;
         window.contentMinSize = NSMakeSize(480, 360);
         EGView *view = [[EGView alloc] initWithFrame:window.contentView.bounds device:gpu];

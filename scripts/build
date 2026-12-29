@@ -33,4 +33,5 @@ if [[ ${RELEASE:-0} == 1 ]]; then flags=(-O3 --whole-program); fi
     "heap=$lib/heap/src/lib.rt,core,os,access,alloc" "std=$lib/std/src/lib.rt,core,os,access,heap,global,alloc" \
     "rules=$PWD/rules/src/lib.rt,core,std" \
     "egui=$PWD/ui/src/lib.rt,core,std,rules" \
-    "app=$PWD/$source,core,os,std,egui,rules"
+    "demo=$PWD/demo/src/lib.rt,core,std,egui" \
+    "app=$PWD/$source,core,os,std,egui,rules,demo"

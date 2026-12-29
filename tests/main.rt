@@ -3,6 +3,7 @@ use egui::{Event, Ui, Rect};
 use egui::input::*;
 
 mod widgets;
+mod gallery;
 
 fn width(s: &str, size: f32, _bold: bool) -> f32 {
     s.chars().count() as f32 * size / 2.0
@@ -62,6 +63,7 @@ fn layout() {
 
 fn main() {
     widgets::run();
+    gallery::run();
     clicks();
     layout();
     println!("Input and layout passed");

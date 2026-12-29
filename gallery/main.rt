@@ -6,22 +6,13 @@ use egui::input::PAINT;
 
 struct Gallery {
     ui: Ui,
-    count: u32,
-}
-
-impl Gallery {
-    fn show(&mut self, screen: Rect) {
-        let ui = &mut self.ui;
-        let count = &mut self.count;
-        ui.panel(screen.inset(24.0), |ui| {
-            ui.label("egui-rattle");
-            if ui.button("Increment").clicked() { *count = count.saturating_add(1); }
-            ui.label(&format!("Count: {}", count));
-        });
-    }
+    demo: demo::Gallery,
 }
 
 unsafe extern "C" {
+    safe fn eg_time() -> u32;
+    safe fn eg_repaint();
+    fn eg_open(bytes: *const u8, len: usize);
     fn eg_copy(bytes: *const u8, len: usize);
     safe fn eg_run(state: *mut Gallery, frame: extern "C" fn(*mut Gallery, Event, f32, f32, *const u8, usize)) -> i32;
 }
@@ -33,13 +24,18 @@ extern "C" fn frame(state: *mut Gallery, event: Event, width: f32, height: f32, 
     let text = unsafe { std::slice::from_raw_parts(bytes, len) };
     let screen = Rect::new(0.0, 0.0, width, height);
     app.ui.begin(screen, event, std::str::from_utf8(text).unwrap_or(""));
-    app.show(screen);
+    app.demo.show(&mut app.ui,screen,eg_time());
+    let link = &app.demo.link;
+    if !link.is_empty() { unsafe { eg_open(link.as_bytes().as_ptr(), link.len()) }; }
     let copy = &app.ui.copied;
     if !copy.is_empty() { unsafe { eg_copy(copy.as_bytes().as_ptr(), copy.len()) }; }
-    if event.kind == PAINT { metal::render(&app.ui.canvas); }
+    if event.kind == PAINT {
+        metal::render(&app.ui.canvas);
+        if app.demo.animate { eg_repaint(); }
+    }
 }
 
 fn main() -> u8 {
-    let mut app = Gallery { ui: Ui::new(metal::width), count: 0 };
+    let mut app = Gallery { ui: Ui::new(metal::width), demo: demo::Gallery::new() };
     eg_run(&mut app, frame) as u8
 }
