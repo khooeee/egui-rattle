@@ -115,8 +115,7 @@ impl Ui {
     pub fn button(&mut self, text: &str) -> Response {
         let w = self.measure(text, 14.0, true) + 28.0;
         let rect = self.allocate(w, 30.0);
-        let mut response = self.interact(rect);
-        response.clicked = self.activated(response);
+        let response = self.interact(rect);
         let bg = if response.held { 0x215c57 } else if response.hovered { 0x355064 } else { BASE };
         self.canvas.fill(rect, 7.0, bg);
         self.outline(response);

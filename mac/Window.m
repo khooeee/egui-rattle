@@ -43,6 +43,7 @@
     __weak EGView *weakView = self;
     [self.pending addObject:^{
         EGView *view = weakView;
+        if (!view.frameFn) return;
         const char *bytes = text.UTF8String ?: "";
         view.frameFn(view.state, event, view.bounds.size.width, view.bounds.size.height,
                      bytes, [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
@@ -83,6 +84,9 @@
         if (e.keyCode == 123) key = Home;
         if (e.keyCode == 124) key = End;
         if (!key) { [super keyDown:e]; return; }
+    } else if ([e.characters isEqual:@" "]) {
+        [self send:(EGEvent){.kind=Text, .key=SpaceKey} text:@" "];
+        return;
     } else {
         switch (e.keyCode) {
             case 51: key = Backspace; break;
@@ -145,8 +149,14 @@ uint32_t eg_time(void) {
 }
 
 void eg_repaint(void) {
+    // Draws caused by input and animation can interleave. Keep at most one
+    // scheduled wakeup for the single main-thread window.
+    static BOOL scheduled;
+    if (scheduled || !NSApp.keyWindow) return;
+    scheduled = YES;
     __weak NSView *view = NSApp.keyWindow.contentView;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC/30), dispatch_get_main_queue(), ^{
+        scheduled = NO;
         [view setNeedsDisplay:YES];
     });
 }

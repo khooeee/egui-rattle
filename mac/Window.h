@@ -10,7 +10,7 @@ typedef struct {
 
 enum { Paint, Move, Down, Up, Wheel, Key, Text, Blur };
 enum { Backspace = 1, Delete, Left, Right, Home, End, Tab, Enter, Escape,
-       SelectAll, Copy, Cut, UpKey, DownKey };
+       SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey };
 typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 
 @interface EGView : MTKView <MTKViewDelegate, NSWindowDelegate>

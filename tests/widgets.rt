@@ -79,6 +79,14 @@ pub fn run() {
         ui.checkbox(&mut checked,"check");
     }
     assert!(checked);
+    let mut space = Event::at(TEXT, 0.0, 0.0);
+    ui.begin(screen(), space, " ");
+    assert!(!ui.checkbox(&mut checked, "check").clicked());
+    assert!(checked);
+    space.key = SPACE;
+    ui.begin(screen(), space, " ");
+    assert!(ui.checkbox(&mut checked, "check").clicked());
+    assert!(!checked);
     ui.enabled = false;
     assert!(!ui.button("disabled").clicked());
     println!("Widgets passed");

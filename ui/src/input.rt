@@ -23,6 +23,7 @@ pub const COPY: u32 = 11;
 pub const CUT: u32 = 12;
 pub const UP_KEY: u32 = 13;
 pub const DOWN_KEY: u32 = 14;
+pub const SPACE: u32 = 15;
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -69,7 +70,6 @@ pub(crate) struct Input {
     pub focus: u32,
     pub active: u32,
     pub hover: u32,
-    pub previous_x: f32,
     pub x: f32,
     pub y: f32,
     pressed_x: f32,
@@ -83,7 +83,7 @@ impl Input {
     pub fn new() -> Self {
         Self {
             hits: Vec::new(), event: Event::at(PAINT, -1.0, -1.0),
-            focus: 0, active: 0, hover: 0, previous_x: -1.0, x: -1.0, y: -1.0,
+            focus: 0, active: 0, hover: 0, x: -1.0, y: -1.0,
             pressed_x: 0.0, pressed_y: 0.0, pressed_at: 0, dragged: false, click: 0,
         }
     }
@@ -106,7 +106,6 @@ impl Input {
     pub fn begin(&mut self, event: Event) {
         self.event = event;
         self.click = 0;
-        self.previous_x = self.x;
         if event.kind <= WHEEL {
             self.x = event.x;
             self.y = event.y;
@@ -141,7 +140,11 @@ impl Input {
             self.active = 0;
         }
         if event.kind == KEY && event.key == TAB { self.advance_focus(event.modifiers != 0); }
-        if event.kind == KEY && event.key == ENTER { self.click = self.focus; }
+        // A typed Space can activate a widget or enter text. Pasting a
+        // space has no key code and must never activate a focused button.
+        if (event.kind == KEY && event.key == ENTER) || (event.kind == TEXT && event.key == SPACE) {
+            self.click = self.focus;
+        }
         if event.kind == BLUR || (event.kind == KEY && event.key == ESCAPE) {
             self.focus = 0;
             self.active = 0;
