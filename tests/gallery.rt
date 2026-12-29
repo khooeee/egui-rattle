@@ -1,24 +1,26 @@
-use demo::Gallery;
-use egui::{Event, Ui, Rect, Shape};
-use egui::input::*;
 use crate::width;
+use demo::Gallery;
+use egui::input::*;
+use egui::{Event, Rect, Shape, Ui};
 
 fn frame(ui: &mut Ui, demo: &mut Gallery, e: Event, text: &str) {
-    let area = Rect::new(0.0,0.0,740.0,800.0);
-    ui.begin(area,e,text);
-    demo.show(ui,area,0);
+    let area = Rect::new(0.0, 0.0, 740.0, 800.0);
+    ui.begin(area, e, text);
+    demo.show(ui, area, 0);
 }
 
 fn click(ui: &mut Ui, demo: &mut Gallery, x: f32, y: f32) {
     for kind in [MOVE, DOWN, UP, PAINT] {
-        frame(ui,demo,Event::at(kind,x,y),"");
+        frame(ui, demo, Event::at(kind, x, y), "");
     }
 }
 
 fn shows(ui: &Ui, target: &str) -> bool {
     for shape in &ui.canvas.shapes {
-        if let Shape::Text(d,s,_,_) = shape {
-            if s == target && d.clip.h > 0.0 { return true; }
+        if let Shape::Text(d, s, _, _) = shape {
+            if s == target && d.clip.h > 0.0 {
+                return true;
+            }
         }
     }
     false
@@ -27,41 +29,41 @@ fn shows(ui: &Ui, target: &str) -> bool {
 pub fn run() {
     let mut ui = Ui::new(width);
     let mut g = Gallery::new();
-    frame(&mut ui,&mut g, Event::at(PAINT,-1.0,-1.0),"");
-    assert!(shows(&ui,"Increment"));
-    click(&mut ui,&mut g,652.0,44.0);
-    assert_eq!(g.count,1);
-    click(&mut ui,&mut g,250.0,211.0);
-    frame(&mut ui,&mut g,Event::at(TEXT,0.0,0.0),"Mac");
-    assert_eq!(g.text.as_str(),"Mac");
-    click(&mut ui,&mut g,250.0,262.0);
+    frame(&mut ui, &mut g, Event::at(PAINT, -1.0, -1.0), "");
+    assert!(shows(&ui, "Increment"));
+    click(&mut ui, &mut g, 652.0, 44.0);
+    assert_eq!(g.count, 1);
+    click(&mut ui, &mut g, 250.0, 211.0);
+    frame(&mut ui, &mut g, Event::at(TEXT, 0.0, 0.0), "Mac");
+    assert_eq!(g.text.as_str(), "Mac");
+    click(&mut ui, &mut g, 250.0, 262.0);
     assert!(g.checked);
-    click(&mut ui,&mut g,250.0,355.0);
+    click(&mut ui, &mut g, 250.0, 355.0);
     assert!(!g.checked);
-    click(&mut ui,&mut g,250.0,500.0);
-    click(&mut ui,&mut g,250.0,574.0);
-    assert_eq!(g.choice,1);
-    click(&mut ui,&mut g,120.0,763.0);
+    click(&mut ui, &mut g, 250.0, 500.0);
+    click(&mut ui, &mut g, 250.0, 574.0);
+    assert_eq!(g.choice, 1);
+    click(&mut ui, &mut g, 120.0, 763.0);
     assert!(!g.enabled);
-    click(&mut ui,&mut g,250.0,262.0);
+    click(&mut ui, &mut g, 250.0, 262.0);
     assert!(!g.checked);
-    click(&mut ui,&mut g,120.0,763.0);
-    let mut scroll = Event::at(WHEEL,380.0,500.0);
+    click(&mut ui, &mut g, 120.0, 763.0);
+    let mut scroll = Event::at(WHEEL, 380.0, 500.0);
     scroll.delta = 1600.0;
-    frame(&mut ui,&mut g,scroll,"");
-    assert!(shows(&ui,"Gallery source  ↗"));
-    click(&mut ui,&mut g,250.0,609.0);
+    frame(&mut ui, &mut g, scroll, "");
+    assert!(shows(&ui, "Gallery source  ↗"));
+    click(&mut ui, &mut g, 250.0, 609.0);
     assert!(g.animate);
-    click(&mut ui,&mut g,33.0,763.0);
+    click(&mut ui, &mut g, 33.0, 763.0);
     assert!(!g.visible);
-    click(&mut ui,&mut g,664.0,763.0);
-    assert!(g.visible && g.enabled && g.count==0 && g.text.is_empty());
-    for w in [480.0,740.0,1440.0] {
-        let screen = Rect::new(0.0,0.0,w,1100.0);
-        ui.begin(screen,Event::at(PAINT,0.0,0.0),"");
-        g.show(&mut ui,screen,0);
-        assert!(shows(&ui,"Gallery source  ↗"));
-        assert!(shows(&ui,"Welcome to the widget gallery!"));
+    click(&mut ui, &mut g, 664.0, 763.0);
+    assert!(g.visible && g.enabled && g.count == 0 && g.text.is_empty());
+    for w in [480.0, 740.0, 1440.0] {
+        let screen = Rect::new(0.0, 0.0, w, 1100.0);
+        ui.begin(screen, Event::at(PAINT, 0.0, 0.0), "");
+        g.show(&mut ui, screen, 0);
+        assert!(shows(&ui, "Gallery source  ↗"));
+        assert!(shows(&ui, "Welcome to the widget gallery!"));
     }
     println!("Gallery passed");
 }

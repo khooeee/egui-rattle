@@ -22,7 +22,8 @@ pub fn render(canvas: &Canvas) {
                     eg_text(*d, s.as_bytes().as_ptr(), s.len(), *size, *bold as u32)
                 }
                 Shape::Image(d, bytes, w, h) => {
-                    if *w <= 16384 && *h <= 16384 && *w > 0 && *h > 0 && bytes.len() == (*w * *h * 4) as usize {
+                    if *w <= 16384 && *h <= 16384 && *w > 0 && *h > 0 && bytes.len() == (*w * *h * 4) as usize
+                    {
                         eg_image(*d, bytes.as_ptr(), *w, *h);
                     }
                 }

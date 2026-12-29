@@ -1,15 +1,17 @@
 #![dialect(Rust)]
-use egui::{Event, Ui, Rect};
 use egui::input::*;
+use egui::{Event, Rect, Ui};
 
-mod widgets;
 mod gallery;
+mod widgets;
 
 fn width(s: &str, size: f32, _bold: bool) -> f32 {
     s.chars().count() as f32 * size / 2.0
 }
 
-fn screen() -> Rect { Rect::new(0.0, 0.0, 400.0, 300.0) }
+fn screen() -> Rect {
+    Rect::new(0.0, 0.0, 400.0, 300.0)
+}
 
 fn buttons(ui: &mut Ui, event: Event) -> u32 {
     ui.begin(screen(), event, "");
@@ -17,21 +19,27 @@ fn buttons(ui: &mut Ui, event: Event) -> u32 {
     let a = ui.interact(r);
     let b = ui.interact(Rect::new(50.0, 10.0, 80.0, 30.0));
     assert!(!(a.clicked() && b.clicked()));
-    if a.clicked() { 1 } else if b.clicked() { 2 } else { 0 }
+    if a.clicked() {
+        1
+    } else if b.clicked() {
+        2
+    } else {
+        0
+    }
 }
 
 fn clicks() {
     let mut ui = Ui::new(width);
     buttons(&mut ui, Event::at(PAINT, 0.0, 0.0));
-    assert_eq!(buttons(&mut ui, Event::at(DOWN, 65.0,20.0)), 0);
-    assert_eq!(buttons(&mut ui, Event::at(UP, 65.0,20.0)), 2);
-    assert_eq!(buttons(&mut ui, Event::at(UP, 65.0,20.0)), 0);
-    buttons(&mut ui, Event::at(DOWN, 20.0,20.0));
-    buttons(&mut ui, Event::at(MOVE, 110.0,20.0));
-    assert_eq!(buttons(&mut ui, Event::at(UP, 20.0,20.0)), 0);
-    buttons(&mut ui, Event::at(DOWN, 20.0,20.0));
-    buttons(&mut ui, Event::at(BLUR, 0.0,0.0));
-    assert_eq!(buttons(&mut ui, Event::at(UP, 20.0,20.0)), 0);
+    assert_eq!(buttons(&mut ui, Event::at(DOWN, 65.0, 20.0)), 0);
+    assert_eq!(buttons(&mut ui, Event::at(UP, 65.0, 20.0)), 2);
+    assert_eq!(buttons(&mut ui, Event::at(UP, 65.0, 20.0)), 0);
+    buttons(&mut ui, Event::at(DOWN, 20.0, 20.0));
+    buttons(&mut ui, Event::at(MOVE, 110.0, 20.0));
+    assert_eq!(buttons(&mut ui, Event::at(UP, 20.0, 20.0)), 0);
+    buttons(&mut ui, Event::at(DOWN, 20.0, 20.0));
+    buttons(&mut ui, Event::at(BLUR, 0.0, 0.0));
+    assert_eq!(buttons(&mut ui, Event::at(UP, 20.0, 20.0)), 0);
     // Timestamps wrap every 49 days. A short press spanning wrap still clicks.
     let mut press = Event::at(DOWN, 20.0, 20.0);
     press.time_ms = u32::MAX - 50;
@@ -42,7 +50,7 @@ fn clicks() {
     buttons(&mut ui, press);
     release.time_ms = 750;
     assert_eq!(buttons(&mut ui, release), 0);
-    buttons(&mut ui, Event::at(BLUR, 0.0,0.0));
+    buttons(&mut ui, Event::at(BLUR, 0.0, 0.0));
 
     let mut key = Event::at(KEY, 0.0, 0.0);
     key.key = TAB;
@@ -76,8 +84,8 @@ fn layout() {
     let mut ui = Ui::new(width);
     for kind in [PAINT, DOWN, UP] {
         ui.begin(screen(), Event::at(kind, 30.0, 10.0), "");
-        ui.panel(Rect::new(0.0,0.0,20.0,40.0), |ui| {
-            let r = ui.interact(Rect::new(0.0,0.0,50.0,20.0));
+        ui.panel(Rect::new(0.0, 0.0, 20.0, 40.0), |ui| {
+            let r = ui.interact(Rect::new(0.0, 0.0, 50.0, 20.0));
             assert!(!r.hovered && !r.clicked());
         });
         ui.horizontal(30.0, |ui| {
@@ -93,9 +101,9 @@ fn trace() {
     let mut ui = Ui::new(width);
     for line in include_str!("trace.txt").lines() {
         let v: Vec<u32> = line.split_whitespace().map(|t| t.parse::<u32>().unwrap()).collect();
-        let mut event = Event::at(v[1],v[2] as f32,v[3] as f32);
+        let mut event = Event::at(v[1], v[2] as f32, v[3] as f32);
         event.time_ms = v[0];
-        println!("trace {} {}",v[0],buttons(&mut ui,event));
+        println!("trace {} {}", v[0], buttons(&mut ui, event));
     }
 }
 

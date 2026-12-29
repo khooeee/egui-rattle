@@ -1,6 +1,6 @@
 #![dialect(Rust)]
+use egui::input::{LEFT, PAINT};
 use egui::{Canvas, Event, Rect};
-use egui::input::{PAINT, LEFT};
 
 unsafe extern "C" {
     fn eg_test_metal(state: *mut u32, frame: extern "C" fn(*mut u32, Event, f32, f32, *const u8, usize));
@@ -12,22 +12,26 @@ extern "C" fn paint(state: *mut u32, e: Event, w: f32, h: f32, data: *const u8, 
     assert!(e.kind == PAINT && e.key == LEFT && e.modifiers == 1 && e.time_ms == 1023);
     assert!(e.x == 12.5 && e.y == 7.25 && e.delta == -3.5);
     assert!(w == 160.0 && h == 64.0);
-    let bytes = unsafe { std::slice::from_raw_parts(data,n) };
+    let bytes = unsafe { std::slice::from_raw_parts(data, n) };
     let label = std::str::from_utf8(bytes).unwrap();
-    assert_eq!(label,"Rattle");
-    let width = metal::width(label,16.0,true);
+    assert_eq!(label, "Rattle");
+    let width = metal::width(label, 16.0, true);
     assert!(width > 20.0 && width < 128.0);
-    let mut canvas = Canvas::new(Rect::new(0.0,0.0,24.0,32.0));
-    canvas.fill(Rect::new(0.0,0.0,32.0,32.0),8.0,0xff0000);
-    canvas.clip = Rect::new(0.0,0.0,w,h);
-    canvas.text(Rect::new(32.0,0.0,128.0,32.0),label,16.0,true,0xffffff);
-    canvas.image(Rect::new(0.0,32.0,32.0,32.0),1,1,vec![0,255,0,255]);
+    let mut canvas = Canvas::new(Rect::new(0.0, 0.0, 24.0, 32.0));
+    canvas.fill(Rect::new(0.0, 0.0, 32.0, 32.0), 8.0, 0xff0000);
+    canvas.clip = Rect::new(0.0, 0.0, w, h);
+    canvas.text(Rect::new(32.0, 0.0, 128.0, 32.0), label, 16.0, true, 0xffffff);
+    canvas.image(Rect::new(0.0, 32.0, 32.0, 32.0), 1, 1, vec![0, 255, 0, 255]);
     metal::render(&canvas);
-    unsafe { *state += 1; }
+    unsafe {
+        *state += 1;
+    }
 }
 
 fn main() {
     let mut frames = 0;
-    unsafe { eg_test_metal(&mut frames, paint); }
-    assert_eq!(frames,2);
+    unsafe {
+        eg_test_metal(&mut frames, paint);
+    }
+    assert_eq!(frames, 2);
 }

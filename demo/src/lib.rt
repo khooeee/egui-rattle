@@ -1,10 +1,10 @@
 #![dialect(Rust)]
 // Port of egui_demo_lib 0.38.1's WidgetGallery. See LICENSE-egui.
-mod rows;
 mod art;
+mod rows;
 
-use egui::{Ui, Rect, ACCENT, MUTED, FG, LINE};
-use egui::input::{KEY, ESCAPE};
+use egui::input::{ESCAPE, KEY};
+use egui::{ACCENT, FG, LINE, MUTED, Rect, Ui};
 
 pub struct Gallery {
     pub count: u32,
@@ -30,10 +30,24 @@ pub struct Gallery {
 impl Gallery {
     pub fn new() -> Self {
         Self {
-            count: 0, visible: true, enabled: true, opacity: 100,
-            checked: false, choice: 0, value: 42, low: 90, high: 250, text: String::new(),
-            offset: 0.0, expanded: false, combo: false, picking: false,
-            color: [122,228,205], link: String::new(), animate: false, clock: 0,
+            count: 0,
+            visible: true,
+            enabled: true,
+            opacity: 100,
+            checked: false,
+            choice: 0,
+            value: 42,
+            low: 90,
+            high: 250,
+            text: String::new(),
+            offset: 0.0,
+            expanded: false,
+            combo: false,
+            picking: false,
+            color: [122, 228, 205],
+            link: String::new(),
+            animate: false,
+            clock: 0,
         }
     }
 
@@ -46,39 +60,46 @@ impl Gallery {
             self.picking = false;
         }
         ui.canvas.fill(screen, 0.0, 0x10151e);
-        let w = (screen.w-40.0).min(830.0);
-        let x = (screen.w-w)/2.0;
-        let bottom = screen.h-65.0;
-        self.header(ui, Rect::new(x,0.0,w,88.0));
-        let area = Rect::new(x,88.0,w,bottom-88.0);
+        let w = (screen.w - 40.0).min(830.0);
+        let x = (screen.w - w) / 2.0;
+        let bottom = screen.h - 65.0;
+        self.header(ui, Rect::new(x, 0.0, w, 88.0));
+        let area = Rect::new(x, 88.0, w, bottom - 88.0);
         ui.canvas.fill(area, 12.0, 0x181f2b);
-        ui.canvas.stroke(area, 12.0, LINE,1.0);
+        ui.canvas.stroke(area, 12.0, LINE, 1.0);
         if self.visible {
             let scroll = area.inset(6.0);
             let height = self.height();
             let mut offset = self.offset;
-            ui.scroll_area(scroll,height,&mut offset,|ui| {
+            ui.scroll_area(scroll, height, &mut offset, |ui| {
                 ui.enabled = self.enabled;
-                ui.canvas.opacity = (self.opacity as f32/100.0) * if self.enabled { 1.0 } else { 0.44 };
+                ui.canvas.opacity = (self.opacity as f32 / 100.0) * if self.enabled { 1.0 } else { 0.44 };
                 self.rows(ui);
             });
             self.offset = offset;
         } else {
-            ui.canvas.text(area.inset(25.0),"Select Visible to show the widgets.",15.0,false,MUTED);
+            ui.canvas.text(area.inset(25.0), "Select Visible to show the widgets.", 15.0, false, MUTED);
         }
-        self.footer(ui,Rect::new(x,bottom+16.0,w,34.0));
+        self.footer(ui, Rect::new(x, bottom + 16.0, w, 34.0));
     }
 
     fn header(&mut self, ui: &mut Ui, r: Rect) {
-        art::mark(ui,Rect::new(r.x,22.0,44.0,44.0));
+        art::mark(ui, Rect::new(r.x, 22.0, 44.0, 44.0));
         let x = r.x + 57.0;
-        ui.canvas.text(Rect::new(x,18.0,201.0,30.0),"Widget gallery",22.0,true,FG);
-        ui.canvas.text(Rect::new(x,48.0,200.0,20.0),"egui-rattle   /   macOS",13.0,false,MUTED);
+        ui.canvas.text(Rect::new(x, 18.0, 201.0, 30.0), "Widget gallery", 22.0, true, FG);
+        ui.canvas.text(Rect::new(x, 48.0, 200.0, 20.0), "egui-rattle   /   macOS", 13.0, false, MUTED);
         let right = r.x + r.w;
-        ui.canvas.text(Rect::new(right-188.0,29.0,78.0,30.0),
-                       &format!("Count  {}", self.count),14.0,true,ACCENT);
-        ui.panel(Rect::new(right-107.0,29.0,107.0,30.0), |ui| {
-            if ui.button("Increment").clicked() { self.count = self.count.saturating_add(1); }
+        ui.canvas.text(
+            Rect::new(right - 188.0, 29.0, 78.0, 30.0),
+            &format!("Count  {}", self.count),
+            14.0,
+            true,
+            ACCENT,
+        );
+        ui.panel(Rect::new(right - 107.0, 29.0, 107.0, 30.0), |ui| {
+            if ui.button("Increment").clicked() {
+                self.count = self.count.saturating_add(1);
+            }
         });
     }
 
@@ -91,14 +112,16 @@ impl Gallery {
             });
         });
         if r.w >= 520.0 {
-            ui.canvas.text(Rect::new(r.x+211.0,r.y,61.0,30.0),"Opacity",13.0,false,MUTED);
+            ui.canvas.text(Rect::new(r.x + 211.0, r.y, 61.0, 30.0), "Opacity", 13.0, false, MUTED);
         }
         let left = if r.w >= 520.0 { 272.0 } else { 203.0 };
-        ui.panel(Rect::new(r.x+left,r.y,r.w-left-89.0,30.0), |ui| {
-            ui.slider(&mut self.opacity,100,"%");
+        ui.panel(Rect::new(r.x + left, r.y, r.w - left - 89.0, 30.0), |ui| {
+            ui.slider(&mut self.opacity, 100, "%");
         });
-        ui.panel(Rect::new(r.x+r.w-72.0,r.y,72.0,30.0), |ui| {
-            if ui.button("Reset").clicked() { *self = Self::new(); }
+        ui.panel(Rect::new(r.x + r.w - 72.0, r.y, 72.0, 30.0), |ui| {
+            if ui.button("Reset").clicked() {
+                *self = Self::new();
+            }
         });
     }
 }

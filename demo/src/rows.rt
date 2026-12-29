@@ -1,13 +1,29 @@
 use crate::{Gallery, art};
-use egui::{Ui, Rect, ACCENT, BASE, LINE, MUTED, FG};
+use egui::{ACCENT, BASE, FG, LINE, MUTED, Rect, Ui};
 
 const NAMES: [&str; 20] = [
-    "Label", "Hyperlink", "TextEdit", "Button", "Link", "Checkbox", "RadioButton",
-    "SelectableLabel", "ComboBox", "Slider", "RangeSlider", "DragValue", "ProgressBar",
-    "Color picker", "Image", "Button with image", "Separator", "CollapsingHeader",
-    "Custom widget", "Documentation",
+    "Label",
+    "Hyperlink",
+    "TextEdit",
+    "Button",
+    "Link",
+    "Checkbox",
+    "RadioButton",
+    "SelectableLabel",
+    "ComboBox",
+    "Slider",
+    "RangeSlider",
+    "DragValue",
+    "ProgressBar",
+    "Color picker",
+    "Image",
+    "Button with image",
+    "Separator",
+    "CollapsingHeader",
+    "Custom widget",
+    "Documentation",
 ];
-const CHOICES: [&str; 3] = ["First","Second","Third"];
+const CHOICES: [&str; 3] = ["First", "Second", "Third"];
 
 impl Gallery {
     fn extra(&self, i: usize) -> u32 {
@@ -28,24 +44,33 @@ impl Gallery {
         let column = (width * 0.33).min(195.0).max(148.0);
         for i in 0..NAMES.len() {
             let height = 48.0 + self.extra(i) as f32;
-            let row = ui.allocate(width,height-8.0);
-            let bounds = Rect::new(row.x,row.y,width,height);
+            let row = ui.allocate(width, height - 8.0);
+            let bounds = Rect::new(row.x, row.y, width, height);
             let clip = ui.canvas.clip.intersect(bounds);
-            if clip.h <= 0.0 { continue; }
-            if i%2 == 1 { ui.canvas.fill(bounds,6.0,0x1b2431); }
-            ui.set_next_id(10+i as u32*20);
-            let left = Rect::new(row.x+14.0,row.y+9.0,column-15.0,30.0);
-            ui.panel(left,|ui| {
+            if clip.h <= 0.0 {
+                continue;
+            }
+            if i % 2 == 1 {
+                ui.canvas.fill(bounds, 6.0, 0x1b2431);
+            }
+            ui.set_next_id(10 + i as u32 * 20);
+            let left = Rect::new(row.x + 14.0, row.y + 9.0, column - 15.0, 30.0);
+            ui.panel(left, |ui| {
                 if ui.link(NAMES[i]).clicked() {
                     let query = match i {
-                        13 => "color_edit", 15 => "image_and_text", 18 => "Widget",
-                        19 => "Ui", _ => NAMES[i],
+                        13 => "color_edit",
+                        15 => "image_and_text",
+                        18 => "Widget",
+                        19 => "Ui",
+                        _ => NAMES[i],
                     };
-                    self.link = format!("https://docs.rs/egui/0.38.1/egui/?search={}",query);
+                    self.link = format!("https://docs.rs/egui/0.38.1/egui/?search={}", query);
                 }
             });
-            let right = Rect::new(row.x+column,row.y+8.0,width-column-10.0,height-12.0);
-            ui.panel(right, |ui| { self.example(ui,i); });
+            let right = Rect::new(row.x + column, row.y + 8.0, width - column - 10.0, height - 12.0);
+            ui.panel(right, |ui| {
+                self.example(ui, i);
+            });
         }
     }
 
@@ -120,14 +145,14 @@ impl Gallery {
 
     fn combo_box(&mut self, ui: &mut Ui) {
         ui.horizontal(30.0, |ui| {
-            if ui.button(&format!("{}      ⌄",CHOICES[self.choice as usize])).clicked() {
+            if ui.button(&format!("{}      ⌄", CHOICES[self.choice as usize])).clicked() {
                 self.combo = !self.combo;
             }
             ui.label("Take your pick");
         });
         if self.combo {
             for i in 0..3 {
-                if ui.selectable_value(&mut self.choice,i as u32,CHOICES[i]).clicked() {
+                if ui.selectable_value(&mut self.choice, i as u32, CHOICES[i]).clicked() {
                     self.combo = false;
                 }
             }
@@ -135,21 +160,28 @@ impl Gallery {
     }
 
     fn color_picker(&mut self, ui: &mut Ui) {
-        let rgb = self.color[0]*65536 + self.color[1]*256 + self.color[2];
-        let box_rect = ui.allocate(162.0,30.0);
+        let rgb = self.color[0] * 65536 + self.color[1] * 256 + self.color[2];
+        let box_rect = ui.allocate(162.0, 30.0);
         let r = ui.interact(box_rect);
-        if r.clicked() { self.picking = !self.picking; }
-        ui.canvas.fill(box_rect,6.0,BASE);
-        ui.canvas.stroke(box_rect,6.0,if r.hovered || r.focused { ACCENT } else { LINE },1.0);
-        ui.canvas.fill(Rect::new(box_rect.x+5.0,box_rect.y+5.0,30.0,20.0),4.0,rgb);
-        ui.canvas.text(Rect::new(box_rect.x+44.0,box_rect.y,115.0,30.0),
-                       &format!("#{:06X}      ⌄",rgb),13.0,true,FG);
+        if r.clicked() {
+            self.picking = !self.picking;
+        }
+        ui.canvas.fill(box_rect, 6.0, BASE);
+        ui.canvas.stroke(box_rect, 6.0, if r.hovered || r.focused { ACCENT } else { LINE }, 1.0);
+        ui.canvas.fill(Rect::new(box_rect.x + 5.0, box_rect.y + 5.0, 30.0, 20.0), 4.0, rgb);
+        ui.canvas.text(
+            Rect::new(box_rect.x + 44.0, box_rect.y, 115.0, 30.0),
+            &format!("#{:06X}      ⌄", rgb),
+            13.0,
+            true,
+            FG,
+        );
         if self.picking {
             for i in 0..3 {
-                ui.horizontal(30.0,|ui| {
-                    let area = ui.allocate(15.0,30.0);
-                    ui.canvas.text(area, ["R","G","B"][i],13.0,true,MUTED);
-                    ui.slider(&mut self.color[i],255,"");
+                ui.horizontal(30.0, |ui| {
+                    let area = ui.allocate(15.0, 30.0);
+                    ui.canvas.text(area, ["R", "G", "B"][i], 13.0, true, MUTED);
+                    ui.slider(&mut self.color[i], 255, "");
                 });
             }
         }
