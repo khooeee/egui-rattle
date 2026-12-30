@@ -1,56 +1,12 @@
 #![dialect(Rust)]
 
-use egui::input::PAINT;
-use egui::{Event, Rect, Ui};
-
-struct Gallery {
-    ui: Ui,
-    demo: demo::Gallery,
-}
-
-unsafe extern "C" {
-    safe fn eg_time() -> u32;
-    safe fn eg_repaint();
-    fn eg_open(bytes: *const u8, len: usize);
-    fn eg_copy(bytes: *const u8, len: usize);
-    safe fn eg_run(
-        state: *mut Gallery,
-        frame: extern "C" fn(*mut Gallery, Event, f32, f32, *const u8, usize),
-    ) -> i32;
-}
-
-// eg_run borrows app synchronously. Only the main-thread draw callback
-// dereferences it, and the view clears its pointer before returning.
-extern "C" fn frame(
-    state: *mut Gallery,
-    event: Event,
-    width: f32,
-    height: f32,
-    bytes: *const u8,
-    len: usize,
-) {
-    let app = unsafe { &mut *state };
-    let text = unsafe { std::slice::from_raw_parts(bytes, len) };
-    let screen = Rect::new(0.0, 0.0, width, height);
-    app.ui.begin(screen, event, std::str::from_utf8(text).unwrap_or(""));
-    app.demo.show(&mut app.ui, screen, eg_time());
-    let link = &app.demo.link;
-    if !link.is_empty() {
-        unsafe { eg_open(link.as_bytes().as_ptr(), link.len()) };
-    }
-    let copy = &app.ui.copied;
-    if !copy.is_empty() {
-        unsafe { eg_copy(copy.as_bytes().as_ptr(), copy.len()) };
-    }
-    if event.kind == PAINT {
-        metal::render(&app.ui.canvas);
-        if app.demo.animate {
-            eg_repaint();
-        }
-    }
-}
-
 fn main() -> u8 {
-    let mut app = Gallery { ui: Ui::new(metal::width), demo: demo::Gallery::new() };
-    eg_run(&mut app, frame) as u8
+    let mut gallery = demo::Gallery::new();
+    egui_mac::run("egui-rattle", |ui| {
+        gallery.show(ui, ui.screen(), ui.time_ms);
+        if gallery.animate {
+            ui.request_repaint();
+        }
+        ui.url.push_str(&gallery.link);
+    })
 }

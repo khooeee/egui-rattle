@@ -1,0 +1,49 @@
+#![dialect(Rust)]
+use egui::input::PAINT;
+use egui::{Event, Rect, Ui};
+
+type Frame = extern "C" fn(*mut u8, Event, f32, f32, *const u8, usize);
+
+unsafe extern "C" {
+    safe fn eg_time() -> u32;
+    safe fn eg_repaint();
+    fn eg_open(bytes: *const u8, len: usize);
+    fn eg_copy(bytes: *const u8, len: usize);
+    fn eg_run(state: *mut u8, frame: Frame, title: *const u8, len: usize) -> i32;
+}
+
+struct App<'a> {
+    ui: Ui,
+    show: &'a mut dyn FnMut(&mut Ui),
+}
+
+// eg_run calls this synchronously on the main thread. The host owns both
+// the callback and its captured state until the view drops its pointers.
+extern "C" fn frame(state: *mut u8, event: Event, width: f32, height: f32, bytes: *const u8, len: usize) {
+    let app = unsafe { &mut *(state as *mut App<'_>) };
+    let text = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let ui = &mut app.ui;
+    ui.begin(Rect::new(0.0, 0.0, width, height), event, std::str::from_utf8(text).unwrap_or(""));
+    ui.time_ms = eg_time();
+    (app.show)(ui);
+    if !ui.url.is_empty() {
+        unsafe { eg_open(ui.url.as_bytes().as_ptr(), ui.url.len()) };
+    }
+    if !ui.copied.is_empty() {
+        unsafe { eg_copy(ui.copied.as_bytes().as_ptr(), ui.copied.len()) };
+    }
+    if event.kind == PAINT {
+        metal::render(&ui.canvas);
+        if ui.repaint {
+            eg_repaint();
+        }
+    }
+}
+
+// Build the UI once per event and once more when painting. Capture state
+// in the closure and mutate it in response to clicked() or changed().
+pub fn run<F: FnMut(&mut Ui)>(title: &str, mut show: F) -> u8 {
+    let mut app = App { ui: Ui::new(metal::width), show: &mut show };
+    let ptr = &mut app as *mut App<'_> as *mut u8;
+    unsafe { eg_run(ptr, frame, title.as_bytes().as_ptr(), title.len()) as u8 }
+}

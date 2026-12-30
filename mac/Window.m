@@ -137,10 +137,10 @@
     if (self.snapshotPath) {
         [commands waitUntilCompleted];
         if (commands.status != MTLCommandBufferStatusCompleted || !EGWritePNG(frame, self.snapshotPath)) {
-            fprintf(stderr, "Could not write the gallery frame to %s\n", self.snapshotPath.fileSystemRepresentation);
+            fprintf(stderr, "Could not write the app frame to %s\n", self.snapshotPath.fileSystemRepresentation);
             exit(1);
         }
-        printf("Saved %lux%lu gallery frame to %s\n", frame.width, frame.height,
+        printf("Saved %lux%lu app frame to %s\n", frame.width, frame.height,
                self.snapshotPath.fileSystemRepresentation);
         exit(0);
     }
@@ -181,7 +181,7 @@ void eg_copy(const uint8_t *bytes, size_t len) {
     [NSPasteboard.generalPasteboard setString:s forType:NSPasteboardTypeString];
 }
 
-int32_t eg_run(void *state, Frame frame) {
+int32_t eg_run(void *state, Frame frame, const uint8_t *bytes, size_t len) {
     @autoreleasepool {
         NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
         BOOL snapshot = args.count > 1 && [args[1] isEqual:@"--snapshot"];
@@ -193,16 +193,18 @@ int32_t eg_run(void *state, Frame frame) {
         if (!gpu) return 1;
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        NSString *title = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+        if (!title.length) title = @"egui-rattle";
         NSMenu *bar = [NSMenu new];
         NSMenuItem *item = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
         item.submenu = [NSMenu new];
-        [item.submenu addItemWithTitle:@"Quit egui-rattle" action:@selector(terminate:) keyEquivalent:@"q"];
+        [item.submenu addItemWithTitle:[@"Quit " stringByAppendingString:title] action:@selector(terminate:) keyEquivalent:@"q"];
         NSApp.mainMenu = bar;
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 740, 800)
             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                       NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
             backing:NSBackingStoreBuffered defer:NO];
-        window.title = @"egui-rattle";
+        window.title = title;
         window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         window.releasedWhenClosed = NO;
         window.contentMinSize = NSMakeSize(480, 360);
@@ -213,7 +215,7 @@ int32_t eg_run(void *state, Frame frame) {
             view.snapshotPath = args[2];
             view.framebufferOnly = NO;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                fprintf(stderr, "Timed out waiting for the gallery drawable\n");
+                fprintf(stderr, "Timed out waiting for the app drawable\n");
                 exit(1);
             });
         }

@@ -23,6 +23,10 @@ impl Layout {
 
 pub struct Ui {
     pub canvas: Canvas,
+    screen: Rect,
+    pub time_ms: u32,
+    pub url: String,
+    pub repaint: bool,
     pub(crate) input: Input,
     layout: Layout,
     next: u32,
@@ -41,6 +45,10 @@ impl Ui {
         let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
         Self {
             canvas: Canvas::new(empty),
+            screen: empty,
+            time_ms: 0,
+            url: String::new(),
+            repaint: false,
             input: Input::new(),
             layout: Layout::new(empty, false),
             scroll_grab: 0.0,
@@ -56,6 +64,10 @@ impl Ui {
     }
 
     pub fn begin(&mut self, screen: Rect, event: Event, text: &str) {
+        self.screen = screen;
+        self.time_ms = event.time_ms;
+        self.url.clear();
+        self.repaint = false;
         self.input.begin(event);
         self.layout = Layout::new(screen, false);
         self.canvas.shapes.clear();
@@ -66,6 +78,13 @@ impl Ui {
         self.copied.clear();
         self.text_input.clear();
         self.text_input.push_str(text);
+    }
+
+    pub fn screen(&self) -> Rect {
+        self.screen
+    }
+    pub fn request_repaint(&mut self) {
+        self.repaint = true;
     }
 
     pub fn event(&self) -> Event {
