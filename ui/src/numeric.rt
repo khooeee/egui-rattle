@@ -23,7 +23,25 @@ macro_rules! numbers {
     )*};
 }
 
-numbers!(f32: false, f64: false, i8: true, i16: true, i32: true, i64: true, isize: true,
+impl Number for f32 {
+    const WHOLE: bool = false;
+    const LIMITS: [f64; 2] = [f32::MIN as f64, f32::MAX as f64];
+    // 0.4 stays 0.4 instead of becoming 0.4000000059604645.
+    fn wide(self) -> f64 {
+        let exact = self as f64;
+        if exact == 0.0 || !exact.is_finite() {
+            return exact;
+        }
+        let scale = 10.0f64.powi(6 - exact.abs().log10().floor() as i32);
+        let short = (exact * scale).round() / scale;
+        if short as f32 == self { short } else { exact }
+    }
+    fn narrow(value: f64) -> Self {
+        value as f32
+    }
+}
+
+numbers!(f64: false, i8: true, i16: true, i32: true, i64: true, isize: true,
     u8: true, u16: true, u32: true, u64: true, usize: true);
 
 impl Ui {

@@ -28,9 +28,13 @@ impl Ui {
         Rect::new(x, y, w, h)
     }
 
+    fn stretched(&self) -> f32 {
+        self.available_width().min((self.layout.soft - self.layout.x).max(0.0))
+    }
+
     // A full-width strip that does not widen a box hugging its content.
     pub fn stretch(&mut self, height: f32) -> Rect {
-        let w = self.available_width().min((self.layout.soft - self.layout.x).max(0.0));
+        let w = self.stretched();
         let used = self.layout.used;
         let rect = self.allocate(w, height);
         self.layout.used = used;
@@ -59,19 +63,31 @@ impl Ui {
 
     pub fn row(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
         let region = self.remaining();
-        let used = self.scope(Rect { h: self.style.control, ..region }, Layout::row(), body);
+        let used = self.line(region, Layout::row(), body);
         self.allocate(used.w, used.h);
         used
     }
 
+    // Center items on the height of a control. Taller ones may reach further.
+    fn line(&mut self, region: Rect, rules: Layout, body: impl FnOnce(&mut Ui)) -> Rect {
+        let clip = self.canvas.clip.intersect(region);
+        self.scope(Rect { h: self.style.control, ..region }, rules, |ui| {
+            if !ui.layout.overflow {
+                ui.canvas.clip = clip;
+            }
+            body(ui);
+        })
+    }
+
     // One row with content at both ends. The right side fills in from the edge.
     pub fn sides(&mut self, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
-        let row = self.stretch(self.style.control);
-        let used = self.scope(row, Layout::row(), left);
-        let start = if used.w > 0.0 { used.x + used.w + self.style.gap } else { row.x };
-        let rest = Rect::new(start, row.y, row.x + row.w - start, row.h);
+        let row = Rect { w: self.stretched(), ..self.remaining() };
+        let a = self.line(row, Layout::row(), left);
+        let start = if a.w > 0.0 { a.x + a.w + self.style.gap } else { row.x };
+        let rest = Rect { x: start, w: row.x + row.w - start, ..row };
         let rules = Layout { direction: Direction::RightToLeft, ..Layout::row() };
-        self.scope(rest, rules, right);
+        let b = self.line(rest, rules, right);
+        self.stretch(self.style.control.max(a.h).max(b.h));
     }
 
     // Take the space of the content without showing or describing it.

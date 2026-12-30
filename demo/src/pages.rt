@@ -1,6 +1,7 @@
 use egui::Ui;
 
 pub mod about;
+pub mod appearance;
 pub mod band;
 pub mod bezier;
 pub mod board;
@@ -14,6 +15,7 @@ pub mod completion;
 pub mod container;
 pub mod cursors;
 pub mod events;
+pub mod extras;
 pub mod files;
 pub mod font_book;
 pub mod frame;
@@ -91,6 +93,8 @@ pub struct Pages {
     pub svg: svg::Svg,
     pub tessellation: tessellation::Tessellation,
     pub windows: windows::Windows,
+    pub appearance: appearance::Appearance,
+    pub extras: extras::Extras,
     pub files: files::Files,
 }
 
@@ -135,6 +139,8 @@ impl Pages {
             svg: svg::Svg::new(),
             tessellation: tessellation::Tessellation::new(),
             windows: windows::Windows::new(),
+            appearance: appearance::Appearance::new(),
+            extras: extras::Extras::new(),
             files: files::Files::new(),
         }
     }

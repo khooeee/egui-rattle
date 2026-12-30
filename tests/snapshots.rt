@@ -1,5 +1,6 @@
 use crate::browser::Browser;
 use demo::PAGES;
+use demo::look::Look;
 use egui::input::*;
 use egui::{Canvas, Event, Rect, Ui};
 
@@ -12,6 +13,8 @@ unsafe extern "C" {
         label: *const u8,
         len: usize,
         scale: u32,
+        background: u32,
+        surface: u32,
     );
 }
 
@@ -22,6 +25,7 @@ extern "C" fn render(canvas: *const Canvas) {
 
 fn save(b: &mut Browser, label: &str) {
     b.paint();
+    let colors = b.ui.canvas.theme.palette();
     unsafe {
         eg_test_gallery(
             &b.ui.canvas,
@@ -31,6 +35,8 @@ fn save(b: &mut Browser, label: &str) {
             label.as_bytes().as_ptr(),
             label.len(),
             b.ui.host.scale as u32,
+            colors.background,
+            colors.surface,
         );
     }
 }
@@ -74,9 +80,15 @@ fn run_scale(scale: f32) {
             }
             assert_eq!(images, 2);
         }
+        // Pages without an original are saved under their own name.
         let file = page.file.trim_end_matches(".rs").replace('/', "-");
-        save(&mut b, if file.is_empty() { "files" } else { &file });
+        let own = page.name.to_lowercase().replace(' ', "_");
+        save(&mut b, if file.is_empty() { &own } else { &file });
     }
+    b.app.pages.appearance.look = Look::load("light 3 compact 130");
+    b.page("Widget Gallery");
+    save(&mut b, "restyled");
+    b.app.pages.appearance.look = Look::new();
     b.page("Drag and Drop");
     let [x, y] = b.control("Item A").center();
     let [to, line] = b.control("Item F").center();

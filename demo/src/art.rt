@@ -1,4 +1,4 @@
-use egui::{ACCENT, Rect, Ui};
+use egui::{Rect, Ui};
 
 pub fn logo() -> egui::Texture {
     // A small RGBA texture shared by the image and image button examples.
@@ -18,16 +18,4 @@ pub fn logo() -> egui::Texture {
 pub fn mark(ui: &mut Ui, r: Rect, logo: &egui::Texture) {
     ui.canvas.fill(r, r.w * 0.22, 0x23443f);
     ui.canvas.texture(r, logo);
-}
-
-pub fn spinner(ui: &mut Ui, r: Rect, tick: u32) {
-    let xs = [0.0, 7.0, 10.0, 7.0, 0.0, -7.0, -10.0, -7.0];
-    let ys = [-10.0, -7.0, 0.0, 7.0, 10.0, 7.0, 0.0, -7.0];
-    let opacity = ui.canvas.opacity;
-    for i in 0..8 {
-        let age = (tick as usize / 90 + 8 - i) % 8;
-        ui.canvas.opacity = opacity * (8 - age) as f32 / 8.0;
-        ui.canvas.fill(Rect::new(r.x + 13.0 + xs[i], r.y + 13.0 + ys[i], 5.0, 5.0), 2.5, ACCENT);
-    }
-    ui.canvas.opacity = opacity;
 }

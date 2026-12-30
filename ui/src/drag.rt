@@ -73,7 +73,8 @@ impl<'a> Drag<'a> {
         if self.clamping == Clamping::Never { value } else { value.max(a).min(b) }
     }
 
-    // As many decimals as this value needs, up to the precision of a drag.
+    // Enough decimals for one step of a drag, and up to two more when the
+    // value needs them.
     pub fn format(&self, value: f64) -> String {
         if let Some(write) = self.write {
             return write(value);
@@ -87,8 +88,9 @@ impl<'a> Drag<'a> {
         if let Some(n) = self.decimals {
             return format_number(value, n);
         }
-        let most = decimals_for(self.speed) + 2;
-        for n in self.min_decimals..most {
+        let least = decimals_for(self.speed);
+        let most = least + 2;
+        for n in least.max(self.min_decimals)..most {
             if (value - format_number(value, n).parse::<f64>().unwrap_or(value)).abs() < 1.0e-9 {
                 return format_number(value, n);
             }

@@ -1,8 +1,10 @@
 use crate::browser::Browser;
 use crate::{screen, width};
 use demo::Board;
+use demo::look::Look;
+use demo::pages::extras::Size;
 use egui::input::*;
-use egui::{Event, Rect, Shape, Ui, ViewportCommand};
+use egui::{Event, HostCommand, Rect, Shape, Shortcut, Ui, ViewportCommand};
 
 fn board() {
     let mut board = Board::new();
@@ -53,8 +55,57 @@ fn windows() {
     assert_eq!(b.app.pages.painting.lines.len(), 1);
 }
 
+fn looks() {
+    let mut b = Browser::new(Ui::new(width));
+    assert!(!b.ui.canvas.theme.is_light());
+    b.ui.host.light = true;
+    b.paint();
+    assert!(b.ui.canvas.theme.is_light());
+    b.click("Dark");
+    b.page("Appearance");
+    for name in ["Pink", "Compact", "Zoom in", "Zoom in"] {
+        b.click(name);
+        b.paint();
+    }
+    assert!(!b.ui.canvas.theme.is_light() && b.ui.canvas.theme.palette().accent == 0xff9fcb);
+    assert!(b.ui.style.control == 24.0 && b.ui.zoom == 1.2);
+    let saved = b.app.pages.appearance.look.save();
+    assert_eq!(saved, "dark 3 compact 100");
+    for (text, kept) in [
+        (saved.as_str(), "dark 3 compact 100"),
+        ("light", "light 0 normal 100"),
+        ("", "system 0 normal 100"),
+        ("light 99 compact 900", "light 0 compact 150"),
+    ] {
+        assert_eq!(Look::load(text).save(), kept);
+    }
+    b.click("Restore defaults");
+    assert!(b.ui.zoom == 1.0 && b.app.pages.appearance.look.save() == "system 0 normal 100");
+}
+
+fn extras() {
+    let mut b = Browser::new(Ui::new(width));
+    b.page("More Widgets");
+    let mut save = Event::at(KEY, 0.0, 0.0);
+    save.key = Shortcut::command('s').key;
+    save.modifiers = COMMAND;
+    b.send(save, "");
+    assert_eq!(b.app.pages.extras.saved, 1);
+    assert!(b.ui.commands.iter().any(|c| matches!(c, HostCommand::Announce(_, false))));
+    b.click("Save");
+    b.click("Large");
+    assert!(b.app.pages.extras.saved == 2 && b.app.pages.extras.size == Size::Large);
+    b.click("Binary byte");
+    b.key(SELECT_ALL);
+    b.text("11110000");
+    b.key(ENTER);
+    assert_eq!(b.app.pages.extras.mask, 240);
+}
+
 pub fn run() {
     board();
     windows();
-    println!("Board reordering and shared painting preview passed");
+    looks();
+    extras();
+    println!("Board, painting preview, appearance and extra widgets passed");
 }

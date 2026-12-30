@@ -113,7 +113,7 @@ impl Flow {
                 self.wrap_line();
             }
             let w = if self.overflow { width } else { width.min(self.width()) };
-            let cross = if s.wrap { self.line } else { self.region.h };
+            let cross = if s.wrap { self.line } else { self.line.max(self.region.h) };
             let h = if s.justify { height.max(cross) } else { height };
             let y = self.y + (cross - h).max(0.0) * s.align;
             self.line = self.line.max(h);

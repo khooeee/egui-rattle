@@ -100,6 +100,10 @@ impl Canvas {
     }
 
     pub fn stroke(&mut self, rect: Rect, radius: f32, color: u32, width: f32) {
+        // The painter reads a width of zero as a filled box.
+        if width <= 0.0 {
+            return;
+        }
         let d = self.draw(rect, color, radius, width);
         self.shapes.push(Shape::Box(d));
     }

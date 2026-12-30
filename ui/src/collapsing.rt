@@ -18,8 +18,8 @@ impl<'a> Collapsing<'a> {
         Self { title, default_open: false, open: None, enabled: true, indent: true }
     }
 
-    pub fn open() -> Self {
-        Self { default_open: true, ..Self::new("") }
+    pub fn open(title: &'a str) -> Self {
+        Self { default_open: true, ..Self::new(title) }
     }
 
     pub fn show(&self, ui: &mut Ui, body: impl FnOnce(&mut Ui)) -> Response {

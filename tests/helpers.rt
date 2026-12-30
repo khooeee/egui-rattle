@@ -43,6 +43,23 @@ fn choices() {
     assert!(signed < -3 && signed >= -12);
 }
 
+fn decimals() {
+    // One drag step sets the least number of decimals.
+    let fine = Drag::new().speed(0.01);
+    assert_eq!(fine.format(0.4f32.wide()), "0.40");
+    assert_eq!(fine.format(0.4567), "0.4567");
+    assert_eq!(Drag::new().format(0.1f32.wide() + 1.0), "1.1");
+    assert_eq!(Drag::new().format(3.0), "3");
+    for v in [0.0, 1.0e-20, -0.3, 16777217.0, 3.4e38, 0.1 + 0.2, f32::INFINITY, f32::MIN_POSITIVE] {
+        assert_eq!(f32::narrow(v.wide()), v);
+    }
+    // An outline without a width draws nothing.
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    ui.canvas.stroke(screen(), 5.0, FG, 0.0);
+    assert!(ui.canvas.shapes.is_empty());
+}
+
 fn regions() {
     let mut ui = Ui::new(width);
     ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
@@ -56,10 +73,26 @@ fn regions() {
         },
     );
     assert!(left == 0.0 && right == 400.0);
+    // Content taller than a control stays visible and moves what follows.
+    let mut tall = [Rect::new(0.0, 0.0, 0.0, 0.0); 3];
+    let row = ui.row(|ui| {
+        tall[0] = ui.allocate(10.0, 70.0);
+        assert!(ui.canvas.clip.h >= 70.0);
+        tall[1] = ui.button("Middle").rect;
+    });
+    assert!(row.h == 70.0 && tall[1].center()[1] == tall[0].center()[1]);
+    ui.sides(
+        |ui| {
+            ui.allocate(10.0, 50.0);
+        },
+        |_| {},
+    );
+    tall[2] = ui.allocate(10.0, 10.0);
+    assert_eq!(tall[2].y, tall[0].y + 70.0 + 8.0 + 50.0 + 8.0);
     let nodes = ui.accessibility.len();
     ui.invisible(|ui| hidden = ui.button("Later").rect.h);
     assert!(hidden == 30.0 && ui.accessibility.len() == nodes && ui.enabled);
-    assert_eq!(ui.allocate(1.0, 1.0).y, 76.0);
+    assert_eq!(ui.allocate(1.0, 1.0).y, tall[2].y + 18.0 + 38.0);
     let region = ui.remaining();
     let used = ui.scope(region, Layout::down(), |ui| {
         ui.min_size(120.0, 40.0);
@@ -131,6 +164,7 @@ fn rows() {
 pub fn run() {
     choices();
     regions();
+    decimals();
     rows();
     println!("Choices, number types, row sides and scrolling helpers passed");
 }

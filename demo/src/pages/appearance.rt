@@ -1,0 +1,102 @@
+// The theme, colors, sizes and zoom of the whole app.
+use crate::look::{ACCENTS, Look};
+use egui::{Button, Frame, Grid, Rgba, Slider, Stroke, Ui};
+
+pub struct Appearance {
+    pub look: Look,
+    on: bool,
+    level: u32,
+    text: String,
+}
+
+const ROWS: [&str; 5] = ["Theme", "Accent color", "Spacing", "Text size", "Zoom"];
+
+impl Appearance {
+    pub fn new() -> Self {
+        Self { look: Look::new(), on: true, level: 60, text: String::from("Sample text") }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.paragraph("These settings restyle every page. The gallery remembers them, apart from the zoom.");
+        let grid = Grid { gap: [20.0, 10.0], ..Grid::new(2) };
+        grid.show(ui, ROWS.len(), |ui, row, col| {
+            if col == 0 {
+                ui.label(ROWS[row]);
+            } else {
+                ui.row(|ui| self.setting(ui, row));
+            }
+        });
+        if ui.button("Restore defaults").clicked() {
+            self.look = Look::new();
+            ui.zoom = 1.0;
+            ui.request_repaint();
+        }
+        Frame::group().show(ui, |ui| self.sample(ui));
+    }
+
+    fn setting(&mut self, ui: &mut Ui, row: usize) {
+        let look = &mut self.look;
+        match row {
+            0 => {
+                if look.choose_mode(ui) {
+                    ui.repaint_viewport(1);
+                }
+            }
+            1 => {
+                let light = look.theme(ui).is_light();
+                for (i, (name, dark_colors, light_colors)) in ACCENTS.iter().enumerate() {
+                    let color = Rgba::rgb(if light { light_colors[0] } else { dark_colors[0] });
+                    let ring = if i == look.accent { 3.0 } else { 0.0 };
+                    let stroke = Stroke { width: ring, color: Rgba::rgb(egui::FG) };
+                    let button = Button { fill: Some(color), stroke: Some(stroke), ..Button::new(name) };
+                    if button.show(ui).clicked() {
+                        look.accent = i;
+                        ui.repaint_viewport(1);
+                    }
+                }
+            }
+            2 => {
+                ui.radio_value(&mut look.compact, false, "Normal");
+                ui.radio_value(&mut look.compact, true, "Compact");
+            }
+            3 => {
+                let r = ui.slide_number(
+                    &mut look.text,
+                    Slider { step: 5.0, ..Slider::new(80.0, 150.0) }.suffix("%"),
+                );
+                ui.accessible_label(r, "Text size");
+            }
+            _ => {
+                let r = ui.button("−");
+                ui.accessible_label(r, "Zoom out");
+                let less = r.clicked();
+                ui.label(&format!("{:.0}%", ui.zoom * 100.0));
+                let r = ui.button("+");
+                ui.accessible_label(r, "Zoom in");
+                let more = r.clicked();
+                if less || more {
+                    let step = if more { 1.0 } else { -1.0 };
+                    ui.zoom = ((ui.zoom * 10.0 + step).round() / 10.0).clamp(0.5, 3.0);
+                    ui.request_repaint();
+                }
+                ui.weak("Or press ⌘+, ⌘− and ⌘0");
+            }
+        }
+    }
+
+    fn sample(&mut self, ui: &mut Ui) {
+        ui.heading("A sample of the controls");
+        ui.paragraph("Drag over this text to select it, then press ⌘C.");
+        ui.row(|ui| {
+            if ui.button("Button").clicked() {
+                self.on = !self.on;
+            }
+            ui.checkbox(&mut self.on, "Checkbox");
+            ui.toggle(&mut self.on);
+            ui.link("Link");
+        });
+        ui.slider(&mut self.level, 100, "%");
+        ui.text_edit_singleline(&mut self.text, "Type here");
+        ui.progress_bar(self.level as f32 / 100.0);
+    }
+}
