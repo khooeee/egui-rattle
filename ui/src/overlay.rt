@@ -71,6 +71,9 @@ impl Ui {
         }
         let hover = self.input.hover;
         self.input.begin(event);
+        if event.kind == DOWN || (self.input.active == 0 && self.input.released == 0) {
+            self.drag = None;
+        }
         if restore != 0 {
             self.input.focus = restore;
         }
@@ -112,6 +115,9 @@ impl Ui {
     }
 
     pub fn end(&mut self) {
+        if self.input.active == 0 {
+            self.drag = None;
+        }
         let o = &mut self.overlays;
         if !o.seen {
             o.popup = 0;

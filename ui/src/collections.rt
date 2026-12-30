@@ -1,0 +1,128 @@
+use crate::input::{DOWN, END, HOME, LEFT, RIGHT, UP};
+use crate::{ACCENT, BASE, FG, LINE, Rect, Response, Ui};
+
+impl Ui {
+    // The active tab follows keyboard focus when using the arrow keys.
+    pub fn tabs(&mut self, selected: &mut u32, titles: &[&str]) -> bool {
+        if titles.is_empty() {
+            return false;
+        }
+        let prev = *selected;
+        let last = titles.len() as u32 - 1;
+        *selected = (*selected).min(last);
+        let mut ids = Vec::new();
+        let mut follow = false;
+        self.columns(titles.len(), 30.0, |ui, i| {
+            let r = ui.selectable_value(selected, i as u32, titles[i]);
+            ids.push(r.id);
+            match ui.key(r) {
+                LEFT => *selected = (i as u32).saturating_sub(1),
+                RIGHT => *selected = (i as u32 + 1).min(last),
+                HOME => *selected = 0,
+                END => *selected = last,
+                _ => return,
+            }
+            follow = true;
+        });
+        if follow {
+            self.input.focus = ids[*selected as usize];
+        }
+        prev != *selected
+    }
+
+    pub fn tree_node(&mut self, title: &str, open: &mut bool, body: impl FnOnce(&mut Ui)) -> Response {
+        let mut r = self.button(&format!("{}  {}", if *open { "▾" } else { "▸" }, title));
+        let before = *open;
+        if r.clicked() {
+            *open = !*open;
+        }
+        match self.key(r) {
+            LEFT => *open = false,
+            RIGHT => *open = true,
+            _ => {}
+        }
+        r.changed = before != *open;
+        if *open {
+            self.with_id(r.id, 0x71, |ui| ui.indent(body));
+        }
+        r
+    }
+
+    // Column labels stay fixed while only visible body rows run their closures.
+    pub fn table(
+        &mut self,
+        titles: &[&str],
+        rows: u32,
+        height: f32,
+        offset: &mut f32,
+        mut cell: impl FnMut(&mut Ui, u32, usize),
+    ) {
+        if titles.is_empty() || height <= 0.0 {
+            return;
+        }
+        let seed = self.next_id();
+        let area = self.allocate(self.available_width(), height);
+        let head = Rect::new(area.x, area.y, area.w, 32.0f32.min(height));
+        self.canvas.fill(head, 6.0, BASE);
+        let row_width = (area.w - 14.0).max(0.0);
+        let w = row_width / titles.len() as f32;
+        for (i, title) in titles.iter().enumerate() {
+            self.canvas.text(
+                Rect::new(head.x + i as f32 * w + 6.0, head.y, w - 8.0, head.h),
+                title,
+                13.0,
+                true,
+                FG,
+            );
+        }
+        let body = Rect::new(area.x, area.y + 32.0, area.w, height - 32.0);
+        self.scroll_area(body, rows.saturating_mul(36), offset, |ui| {
+            let top = ui.allocate(0.0, 0.0).y;
+            let clip = ui.canvas.clip;
+            let first = ((clip.y - top).max(0.0) / 36.0) as u32;
+            let end = (((clip.y + clip.h - top) / 36.0).ceil() as u32).min(rows);
+            for row in first..end {
+                let y = top + 36.0 * row as f32;
+                if row % 2 == 1 {
+                    ui.canvas.fill(Rect::new(area.x, y, row_width, 36.0), 3.0, BASE);
+                }
+                ui.with_id(seed, row, |ui| {
+                    ui.grid_row(area.x, y, w, titles.len(), |ui, col| cell(ui, row, col));
+                });
+            }
+        });
+        self.canvas.stroke(area, 6.0, LINE, 1.0);
+    }
+
+    fn grid_row(&mut self, x: f32, y: f32, w: f32, n: usize, mut cell: impl FnMut(&mut Ui, usize)) {
+        let seed = self.next_id();
+        for i in 0..n {
+            let rect = Rect::new(x + i as f32 * w + 6.0, y + 3.0, w - 8.0, 30.0);
+            self.with_id(seed, i as u32, |ui| ui.panel(rect, |ui| cell(ui, i)));
+        }
+    }
+
+    pub fn drag_source(&mut self, r: Response, payload: u32) {
+        if r.held && self.event().kind == DOWN {
+            self.drag = Some(payload);
+        }
+    }
+
+    pub fn drag_payload(&self) -> Option<u32> {
+        if self.input.dragged { self.drag } else { None }
+    }
+
+    // Check clipping and stacking even over the empty part of a destination.
+    pub fn drop_target(&mut self, rect: Rect) -> Option<u32> {
+        let e = self.event();
+        if !self.enabled
+            || self.input.layer != self.input.hover_layer
+            || !rect.intersect(self.canvas.clip).contains(e.x, e.y)
+            || self.drag_payload().is_none()
+        {
+            return None;
+        }
+        self.canvas.stroke(rect, 6.0, ACCENT, 2.0);
+        if e.kind == UP { self.drag.take() } else { None }
+    }
+}

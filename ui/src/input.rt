@@ -103,7 +103,7 @@ pub(crate) struct Input {
     pressed_x: f32,
     pressed_y: f32,
     pressed_at: u32,
-    dragged: bool,
+    pub dragged: bool,
     click: u32,
 }
 

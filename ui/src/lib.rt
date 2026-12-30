@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 
+mod collections;
 mod document;
 mod edit;
 mod ime;

@@ -40,6 +40,7 @@ pub struct Ui {
     pub ime_text: String,
     pub(crate) scroll_grab: f32,
     pub(crate) lower_handle: bool,
+    pub(crate) drag: Option<u32>,
     pub(crate) drag_origin: f32,
 }
 
@@ -58,6 +59,7 @@ impl Ui {
             scroll_grab: 0.0,
             lower_handle: false,
             drag_origin: 0.0,
+            drag: None,
             next: 1,
             enabled: true,
             measure,
@@ -143,6 +145,13 @@ impl Ui {
             l.y += height + 8.0;
         }
         rect
+    }
+
+    pub(crate) fn indent(&mut self, body: impl FnOnce(&mut Ui)) {
+        let x = self.layout.x;
+        self.layout.x += 16.0;
+        body(self);
+        self.layout.x = x;
     }
 
     pub fn panel(&mut self, region: Rect, content: impl FnOnce(&mut Ui)) {
