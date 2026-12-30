@@ -3,7 +3,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 
 target=${1:-gallery}
-window='mac/Window.m ../mac/TextInput.m ../mac/Accessibility.m ../mac/Host.m ../mac/Preferences.m'
+window='mac/Window.m ../mac/TextInput.m ../mac/Accessibility.m ../mac/Host.m ../mac/Preferences.m ../mac/Files.m ../mac/Pointer.m ../mac/Desktop.m'
 case "$target" in
     app)
         if [[ $# != 2 || ! -f "$2" || "$2" != *.rt ]]; then
@@ -53,11 +53,11 @@ fi
 if [[ -n "$bridge" ]]; then
     cat >> "$manifest" <<CRATES
 metal ../mac/metal.rt core std egui
-native c:../mac/Painter.m ../mac/Text.m ../mac/Snapshot.m ../mac/Composition.m ../$bridge $cflags
+native c:../mac/Painter.m ../mac/Text.m ../mac/Snapshot.m ../mac/Composition.m ../mac/Images.m ../mac/Glyphs.m ../$bridge $cflags
 CRATES
     deps+=' metal'
     CC+=' -fobjc-arc -framework AppKit -framework Metal -framework MetalKit'
-    CC+=' -framework CoreText -framework CoreGraphics -framework QuartzCore'
+    CC+=' -framework CoreText -framework CoreGraphics -framework QuartzCore -framework UniformTypeIdentifiers'
 fi
 if [[ "$target" == gallery || "$target" == app ]]; then
     echo 'egui_mac ../mac/runner.rt core std egui metal' >> "$manifest"

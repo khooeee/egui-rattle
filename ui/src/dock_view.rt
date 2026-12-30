@@ -96,7 +96,7 @@ impl Frame {
             }
         }
         let on = *active == id;
-        ui.describe(r, crate::access::RADIO, label, if on { "1" } else { "0" });
+        ui.describe(r, crate::access::TAB, label, if on { "1" } else { "0" });
         if r.hovered {
             ui.cursor = Cursor::Grab;
         }

@@ -129,6 +129,7 @@ pub(crate) fn fit(mut rect: Rect, screen: Rect) -> Rect {
 impl Ui {
     pub(crate) fn start_input(&mut self, mut event: Event) {
         self.capture_completion(&mut event);
+        self.access_edit = None;
         let o = &mut self.overlays;
         o.layers.clear();
         o.keep = false;
@@ -178,6 +179,10 @@ impl Ui {
                     3 => LEFT,
                     _ => 0,
                 };
+            }
+            // Assistive apps can select or replace text in a field.
+            if live && matches!(event.modifiers, 4 | 6) {
+                self.access_edit = Some((id, event.modifiers, event.replace_at, event.replace_len));
             }
             event.modifiers = 0;
         }

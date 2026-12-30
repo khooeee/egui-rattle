@@ -11,9 +11,10 @@ typedef struct {
     float delta_x;
 } EGEvent;
 
-enum { Paint, Move, Down, Up, Wheel, Key, Text, Blur, Mark, ViewportClosed, Access };
+enum { Paint, Move, Down, Up, Wheel, Key, Text, Blur, Mark, ViewportClosed, Access,
+       AuxDown, AuxUp, Zoom, Rotate, FilesOver, FilesDropped, FilesChosen, Screenshot };
 enum { Backspace = 1, Delete, Left, Right, Home, End, Tab, Enter, Escape,
-       SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey, UndoKey, RedoKey, PageUpKey, PageDownKey };
+       SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey, UndoKey, RedoKey, PageUpKey, PageDownKey, PasteKey };
 typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 
 @class EGComposition;
@@ -30,6 +31,11 @@ typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 @property (nonatomic, strong) EGComposition *composition;
 @property (nonatomic) uint32_t editorID;
 @property (nonatomic) NSRect caret;
+@property (nonatomic) uint32_t cursorKind;
+// The screenshot request in progress, and the last captured frame.
+@property (nonatomic) uint32_t captureRequest;
+@property (nonatomic) BOOL capturing;
+@property (nonatomic, strong) id<MTLTexture> captured;
 - (void)send:(EGEvent)event text:(NSString *)text;
 @end
 

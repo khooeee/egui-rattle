@@ -15,6 +15,9 @@ impl Ui {
         self.columns(titles.len(), 30.0, |ui, i| {
             let r = ui.selectable_value(selected, i as u32, titles[i]);
             ids.push(r.id);
+            if let Some(node) = ui.accessibility.iter_mut().rev().find(|n| n.id == r.id) {
+                node.role = crate::access::TAB;
+            }
             match ui.key(r) {
                 LEFT => *selected = (i as u32).saturating_sub(1),
                 RIGHT => *selected = (i as u32 + 1).min(last),

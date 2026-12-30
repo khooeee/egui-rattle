@@ -39,6 +39,7 @@ static NSString *const shader =
 "                      texture2d<float> tex [[texture(0)]]) {\n"
 "  constexpr sampler s(filter::linear, address::clamp_to_edge);\n"
 "  float4 c = p.color;\n"
+"  if (p.kind == 7) return tex.sample(s, v.uv) * c.a;\n"
 "  if (p.kind == 2) c *= tex.sample(s, v.uv);\n"
 "  else if (p.kind == 1 || p.kind == 5) c.a *= tex.sample(s, v.uv).r;\n"
 "  else if (p.kind == 3) {\n"
@@ -160,7 +161,7 @@ static __weak EGPainter *active;
 }
 - (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn {
     CGFloat zoom = d.zoom > 0 ? d.zoom : 1;
-    id<MTLTexture> texture = [_text textureFor:s size:size weight:weight scale:_scale*zoom];
+    id<MTLTexture> texture = [_text textureFor:s size:size weight:weight scale:_scale*zoom color:d.color];
     if (!texture) return;
     CGFloat x = (d.rect.x - 2*zoom) * _scale, y = (d.rect.y + d.rect.h/2) * _scale - texture.height/2.;
     // Snap upright text to whole pixels. A rotated line has no pixel grid.
@@ -169,7 +170,7 @@ static __weak EGPainter *active;
     d.rect.w = texture.width / _scale;
     d.rect.h = texture.height / _scale;
     if (turn) [self draw:d kind:5 texture:texture segment:(vector_float4){cosf(turn[0]), sinf(turn[0]), turn[1], turn[2]}];
-    else [self draw:d kind:1 texture:texture];
+    else [self draw:d kind:texture.pixelFormat == MTLPixelFormatR8Unorm ? 1 : 7 texture:texture];
 }
 - (void)image:(EGDraw)d pixels:(const uint8_t *)rgba width:(uint32_t)w height:(uint32_t)h {
     NSUInteger length = (NSUInteger)w * h * 4;

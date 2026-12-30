@@ -25,6 +25,11 @@ pub struct Ui {
     pub(crate) memory: crate::memory::Memory,
     pub(crate) galleys: Vec<crate::galley::Galley>,
     pub(crate) next: u32,
+    pub host: crate::Host,
+    pub commands: Vec<crate::HostCommand>,
+    pub screenshot: Option<crate::Texture>,
+    pub(crate) files_over: Vec<String>,
+    pub(crate) access_edit: Option<(u32, u32, u32, u32)>,
     pub(crate) picking: Option<crate::color_edit::Picking>,
     pub(crate) completing: Option<crate::completion::Completing>,
     pub(crate) typing: Option<crate::drag::Typing>,
@@ -74,6 +79,11 @@ impl Ui {
             drag_origin_y: 0.0,
             drag: None,
             next: 1,
+            host: crate::Host { scale: 1.0, glyphs: None, char_name: None, decode: None },
+            commands: Vec::new(),
+            screenshot: None,
+            files_over: Vec::new(),
+            access_edit: None,
             picking: None,
             completing: None,
             typing: None,
@@ -118,6 +128,8 @@ impl Ui {
         self.copied.clear();
         self.text_input.clear();
         self.text_input.push_str(text);
+        self.commands.clear();
+        self.receive_files();
     }
 
     pub fn screen(&self) -> Rect {

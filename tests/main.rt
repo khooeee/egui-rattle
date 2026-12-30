@@ -12,6 +12,7 @@ mod edit;
 mod flexible;
 mod gallery;
 mod graphics;
+mod host;
 mod layout;
 mod navigation;
 mod numbers;
@@ -155,6 +156,7 @@ fn main() {
     navigation::run();
     widgets::run();
     gallery::run();
+    host::run();
     layout::run();
     flexible::run();
     scrolling::run();

@@ -30,7 +30,52 @@
         selector == @selector(accessibilityPerformDecrement))
         return [self.accessibilityRole isEqual:NSAccessibilitySliderRole];
     if (selector == @selector(accessibilityPerformPress)) return self.widget != 0;
+    if (selector == @selector(setAccessibilitySelectedTextRange:) || selector == @selector(setAccessibilitySelectedText:) ||
+        selector == @selector(accessibilitySelectedTextRange) || selector == @selector(accessibilityStringForRange:) ||
+        selector == @selector(accessibilityNumberOfCharacters) || selector == @selector(accessibilitySelectedText))
+        return [self.accessibilityRole isEqual:NSAccessibilityTextFieldRole] ||
+               [self.accessibilityRole isEqual:NSAccessibilityTextAreaRole];
     return [super isAccessibilitySelectorAllowed:selector];
+}
+@end
+
+// The focused editor publishes its text and selection for input methods too.
+@implementation EGControl (Editing)
+- (BOOL)isEditor {
+    return [self.accessibilityRole isEqual:NSAccessibilityTextFieldRole] ||
+           [self.accessibilityRole isEqual:NSAccessibilityTextAreaRole];
+}
+- (NSString *)words { return [self.accessibilityValue isKindOfClass:NSString.class] ? self.accessibilityValue : @""; }
+- (void)setText:(NSString *)text action:(uint32_t)action range:(NSRange)range {
+    if (!self.isEditor || !self.widget || !self.accessibilityEnabled) return;
+    [self.view.window makeFirstResponder:self.view];
+    [self.view send:(EGEvent){.kind=Access, .key=self.widget, .modifiers=action,
+        .replace_at=(uint32_t)range.location, .replace_len=(uint32_t)range.length} text:text];
+}
+- (NSInteger)accessibilityNumberOfCharacters { return self.words.length; }
+- (NSRange)accessibilitySelectedTextRange {
+    NSRange range = self.focused && self.isEditor ? self.view.selectedRange : NSMakeRange(0, 0);
+    return range.location == NSNotFound ? NSMakeRange(0, 0) : range;
+}
+- (void)setAccessibilitySelectedTextRange:(NSRange)range { [self setText:nil action:4 range:range]; }
+- (NSString *)accessibilityStringForRange:(NSRange)range {
+    NSUInteger n = self.words.length;
+    if (range.location > n) return nil;
+    return [self.words substringWithRange:NSMakeRange(range.location, MIN(range.length, n - range.location))];
+}
+- (NSString *)accessibilitySelectedText { return [self accessibilityStringForRange:self.accessibilitySelectedTextRange]; }
+- (void)setAccessibilitySelectedText:(NSString *)text { [self setText:text action:6 range:NSMakeRange(0, 0)]; }
+- (NSRange)accessibilityVisibleCharacterRange { return NSMakeRange(0, self.words.length); }
+- (NSInteger)accessibilityLineForIndex:(NSInteger)index {
+    NSString *before = [self accessibilityStringForRange:NSMakeRange(0, index)];
+    return [before componentsSeparatedByString:@"\n"].count - 1;
+}
+- (NSInteger)accessibilityInsertionPointLineNumber {
+    return [self accessibilityLineForIndex:self.accessibilitySelectedTextRange.location];
+}
+- (NSRect)accessibilityFrameForRange:(NSRange)range {
+    if (!self.focused || !self.isEditor) return self.accessibilityFrame;
+    return [self.view firstRectForCharacterRange:range actualRange:NULL];
 }
 @end
 
@@ -43,6 +88,9 @@ static NSAccessibilityRole roleName(uint32_t kind) {
         case 6: return NSAccessibilityRadioButtonRole;
         case 7: return NSAccessibilityTextAreaRole;
         case 8: return NSAccessibilityStaticTextRole;
+        case 9: return NSAccessibilityPopUpButtonRole;
+        case 10: return NSAccessibilityRadioButtonRole;
+        case 11: return NSAccessibilityImageRole;
         default: return NSAccessibilityButtonRole;
     }
 }
@@ -66,13 +114,14 @@ void eg_access(uint32_t identifier, uint32_t widget, uint32_t kind, uint32_t fla
         control.accessibilityParent = view;
         control.accessibilityRole = roleName(kind);
         control.accessibilityElement = YES;
+        if (kind == 10) control.accessibilitySubrole = NSAccessibilityTabButtonSubrole;
     }
     control.accessibilityFrameInParentSpace =
         NSMakeRect(rect.x, NSHeight(view.bounds)-rect.y-rect.h, rect.w, rect.h);
     control.accessibilityLabel = [[NSString alloc] initWithBytes:label length:n encoding:NSUTF8StringEncoding];
     control.accessibilityEnabled = (flags & 1) != 0;
     NSString *text = [[NSString alloc] initWithBytes:value length:m encoding:NSUTF8StringEncoding];
-    id val = (kind == 2 || kind == 6) ? (id)@(text.boolValue) : text;
+    id val = (kind == 2 || kind == 6 || kind == 10) ? (id)@(text.intValue) : text;
     BOOL changed = control.accessibilityValue && ![control.accessibilityValue isEqual:val];
     control.accessibilityValue = val;
     BOOL focused = (flags & 2) != 0;

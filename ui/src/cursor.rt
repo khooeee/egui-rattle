@@ -17,4 +17,5 @@ pub enum Cursor {
     ZoomOut,
     ResizeDownRight,
     ResizeDownLeft,
+    Alias,
 }
