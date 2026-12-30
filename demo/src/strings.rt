@@ -1,0 +1,37 @@
+// Adapted from egui_demo_lib 0.38.1 dancing_strings.rs, MIT. See LICENSE-egui.
+use egui::{FG, Ui};
+
+pub(crate) fn show(ui: &mut Ui, colored: &mut bool, paused: &mut bool, phase: &mut u32) {
+    ui.horizontal(30.0, |ui| {
+        ui.checkbox(colored, "Colored");
+        ui.checkbox(paused, "Pause");
+    });
+    if !*paused {
+        if ui.event().kind == egui::input::PAINT {
+            *phase = ui.time_ms;
+        }
+        ui.request_repaint();
+    }
+    let area = ui.allocate(ui.available_width(), ui.available_height());
+    ui.canvas.fill(area, 8.0, 0x10151f);
+    let rect = area.inset(10.0);
+    for mode in [2.0f32, 3.0, 5.0] {
+        let amplitude = (*phase as f64 * 0.0015 * mode as f64).sin() as f32 / mode;
+        let mut previous = [rect.x, rect.y + 0.5 * rect.h];
+        for i in 1..=120 {
+            let t = i as f32 / 120.0;
+            let y = amplitude * (t * std::f32::consts::PI * mode).sin();
+            let p = [rect.x + rect.w * t, rect.y + rect.h * (0.5 + 0.5 * y)];
+            let u = (2.0 * t - 1.0).abs();
+            let color = if *colored {
+                ((91.0 + 154.0 * u) as u32) << 16
+                    | ((206.0 - 37.0 * u) as u32) << 8
+                    | (250.0 - 66.0 * u) as u32
+            } else {
+                FG
+            };
+            ui.canvas.line(previous, p, 10.0 / mode, color);
+            previous = p;
+        }
+    }
+}

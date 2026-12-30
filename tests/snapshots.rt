@@ -38,7 +38,9 @@ impl Scene {
     }
 
     fn save(&mut self, label: &str) {
-        self.send(Event::at(PAINT, -1.0, -1.0), "");
+        let mut e = Event::at(PAINT, -1.0, -1.0);
+        e.time_ms = 1360;
+        self.send(e, "");
         unsafe {
             eg_test_gallery(
                 &self.ui.canvas,
@@ -103,4 +105,28 @@ pub fn run() {
     s.send(Event::at(TEXT, 0.0, 0.0), "入力");
     s.click(105.0, 177.0);
     s.save("menu");
+    s.send(Event::at(BLUR, -1.0, -1.0), "");
+    s.click(655.0, 137.0);
+    s.click(348.0, 44.0);
+    assert!(s.gallery.demos.open);
+    s.click(81.0, 203.0);
+    s.save("table");
+    s.click(253.0, 155.0);
+    assert_eq!(s.gallery.demos.tab, 1);
+    s.send(Event::at(DOWN, 75.0, 248.0), "");
+    s.send(Event::at(MOVE, 320.0, 292.0), "");
+    s.send(Event::at(UP, 320.0, 292.0), "");
+    assert_eq!(s.gallery.demos.board.columns[1], vec![4, 5, 0, 6]);
+    s.save("board");
+    s.click(403.0, 155.0);
+    assert_eq!(s.gallery.demos.tab, 2);
+    for (kind, x, y) in [(DOWN, 155.0, 490.0), (MOVE, 280.0, 610.0), (UP, 535.0, 335.0)] {
+        s.send(Event::at(kind, x, y), "");
+    }
+    assert_eq!(s.gallery.demos.drawing.lines[0].len(), 3);
+    s.save("painting");
+    s.click(569.0, 155.0);
+    assert_eq!(s.gallery.demos.tab, 3);
+    s.save("strings");
+    assert!(s.ui.repaint);
 }

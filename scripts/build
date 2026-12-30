@@ -47,7 +47,7 @@ egui ../ui/src/lib.rt core std rules
 CRATES
 deps='core os std egui rules'
 if [[ "$target" != app ]]; then
-    echo 'demo ../demo/src/lib.rt core std egui' >> "$manifest"
+    echo 'demo ../demo/src/lib.rt core std egui rules' >> "$manifest"
     deps+=' demo'
 fi
 if [[ -n "$bridge" ]]; then

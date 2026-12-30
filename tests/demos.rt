@@ -1,0 +1,67 @@
+use crate::{screen, width};
+use demo::{Board, Gallery};
+use egui::input::*;
+use egui::{Event, Rect, Shape, Ui, ViewportCommand};
+
+fn board() {
+    let mut board = Board::new();
+    let mut ui = Ui::new(width);
+    for (kind, key) in [(PAINT, 0), (ACCESS, 8100), (KEY, DOWN_KEY), (KEY, RIGHT), (KEY, UP_KEY)] {
+        let mut e = Event::at(kind, 0.0, 0.0);
+        e.key = key;
+        ui.begin(screen(), e, "");
+        board.show(&mut ui);
+        ui.end();
+        if key == DOWN_KEY {
+            assert_eq!(board.columns[0], vec![1, 0, 2, 3]);
+        }
+        if key == RIGHT {
+            assert_eq!(board.columns[1], vec![4, 0, 5, 6]);
+        }
+    }
+    assert_eq!(board.columns[1], vec![0, 4, 5, 6]);
+    board.move_item(0, 1, 999);
+    assert_eq!(board.columns[1], vec![4, 5, 6, 0]);
+    board.move_item(5, 2, 1);
+    assert_eq!(board.columns[2], vec![7, 5, 8, 9, 10]);
+    assert_eq!(board.columns[1], vec![4, 6, 0]);
+}
+
+fn windows() {
+    let mut g = Gallery::new();
+    let mut ui = Ui::new(width);
+    let screen = Rect::new(0.0, 0.0, 740.0, 800.0);
+    g.demos.open = true;
+    for kind in [PAINT, DOWN, UP] {
+        ui.begin(screen, Event::at(kind, 168.0, 114.0), "");
+        g.show(&mut ui, screen, 0);
+        ui.end();
+    }
+    assert_eq!(g.demos.tab, 2);
+    assert!(matches!(ui.viewports[0], ViewportCommand::Open(1, _)));
+    for (kind, x, y) in [(DOWN, 65.0, 280.0), (UP, 400.0, 530.0)] {
+        ui.begin(screen, Event::at(kind, x, y), "");
+        g.show(&mut ui, screen, 0);
+        ui.end();
+        assert!(matches!(ui.viewports[0], ViewportCommand::Repaint(1)));
+    }
+    assert_eq!(g.demos.drawing.lines[0].len(), 2);
+    let mut preview = Ui::new(width);
+    for kind in [PAINT, DOWN, UP] {
+        let mut e = Event::at(kind, 36.0, 34.0);
+        e.viewport = 1;
+        let child = Rect::new(0.0, 0.0, 480.0, 360.0);
+        preview.begin(child, e, "");
+        g.show(&mut preview, child, 0);
+        preview.end();
+        assert!(preview.canvas.shapes.iter().any(|s| matches!(s, Shape::Line(_, _))));
+    }
+    assert!(matches!(preview.viewports[0], ViewportCommand::Close(1)));
+    assert_eq!(g.demos.drawing.lines.len(), 1);
+}
+
+pub fn run() {
+    board();
+    windows();
+    println!("Board reordering and shared painting preview passed");
+}
