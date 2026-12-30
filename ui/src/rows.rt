@@ -20,6 +20,9 @@ pub(crate) struct Rows {
     // Extra points between graphemes, and breaks inside words.
     pub spacing: f32,
     pub anywhere: bool,
+    // Horizontal alignment within a span.
+    pub align: f32,
+    pub span: f32,
 }
 
 impl Rows {
@@ -35,6 +38,8 @@ impl Rows {
             password: false,
             spacing: 0.0,
             anywhere: false,
+            align: 0.0,
+            span: 0.0,
         }
     }
 
@@ -90,6 +95,13 @@ impl Rows {
         }
         let gaps = if self.spacing != 0.0 { (self.index(b) - self.index(a)) as f32 } else { 0.0 };
         ui.style_width(&s[a..b], self.size, self.style) + gaps * self.spacing
+    }
+
+    pub fn shift(&self, ui: &Ui, s: &str, row: Row) -> f32 {
+        if self.align == 0.0 {
+            return 0.0;
+        }
+        ((self.span - self.width_of(ui, s, row.start, row.end)) * self.align).max(0.0)
     }
 
     pub fn at_x(&self, ui: &Ui, s: &str, row: Row, x: f32) -> usize {

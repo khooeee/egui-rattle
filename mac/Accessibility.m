@@ -102,7 +102,7 @@ void eg_access_begin(uint32_t identifier) {
     view.nextChildren = [NSMutableArray array];
 }
 
-void eg_access(uint32_t identifier, uint32_t widget, uint32_t kind, uint32_t flags,
+void eg_access(uint32_t identifier, uint32_t widget, uint32_t kind, uint32_t row, uint32_t flags,
                EGRect rect, const uint8_t *label, size_t n, const uint8_t *value, size_t m) {
     EGView *view = EGViewport(identifier);
     NSNumber *key = widget ? @(widget) : @(UINT32_MAX + (uint64_t)view.nextChildren.count + 1);
@@ -127,6 +127,14 @@ void eg_access(uint32_t identifier, uint32_t widget, uint32_t kind, uint32_t fla
     BOOL focused = (flags & 2) != 0;
     BOOL gained = focused && !control.focused;
     control.focused = focused;
+    // A row precedes its visible cells. Keep the controls independently
+    // navigable and associate them with the row for accessibility clients.
+    control.accessibilityLinkedUIElements = nil;
+    EGControl *owner = row ? view.nextControls[@(row)] : nil;
+    if (owner && owner != control) {
+        NSArray *linked = owner.accessibilityLinkedUIElements ?: @[];
+        owner.accessibilityLinkedUIElements = [linked arrayByAddingObject:control];
+    }
     view.nextControls[key] = control;
     [view.nextChildren addObject:control];
     if (gained) NSAccessibilityPostNotification(control, NSAccessibilityFocusedUIElementChangedNotification);

@@ -16,6 +16,8 @@ pub const ROW: u32 = 12;
 pub struct Node {
     pub id: u32,
     pub role: u32,
+    // The owning row for a table cell, or zero outside a row.
+    pub row: u32,
     pub rect: Rect,
     pub enabled: bool,
     pub focused: bool,
@@ -33,6 +35,7 @@ impl Ui {
         self.accessibility.push(Node {
             id: r.id,
             role,
+            row: 0,
             rect,
             enabled: self.enabled,
             focused: r.focused,

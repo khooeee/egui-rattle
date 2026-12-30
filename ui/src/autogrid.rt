@@ -36,6 +36,7 @@ impl Grid {
         let mut heights = vec![20.0f32; rows];
         let opacity = ui.canvas.opacity;
         if !fits {
+            ui.measuring = true;
             ui.canvas.opacity = 0.0;
         }
         let mut total = 0.0;

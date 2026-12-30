@@ -25,7 +25,7 @@ impl Ui {
             preview.push_str(&ed.marked);
             preview.push_str(&text[b..]);
             layout = Rows::new(&preview);
-            layout.layout(self, &preview, opt.width(area), opt.style, opt.password);
+            opt.layout(&mut layout, self, &preview, area);
             (preview.as_str(), &layout, a + ed.marked_selection.1, a + ed.marked_selection.0)
         };
         let (lo, hi) = rules::selection(cursor, anchor);
@@ -42,7 +42,7 @@ impl Ui {
         }
         ed.x = ed.x.min(rows.max_width + 2.0 - area.w).max(0.0);
         ed.y = ed.y.min(rows.lines.len() as f32 * LINE_HEIGHT - area.h).max(0.0);
-        let origin = area.x - ed.x;
+        let left = area.x - ed.x;
         let first = (ed.y / LINE_HEIGHT) as usize;
         let mut top = area.y + first as f32 * LINE_HEIGHT - ed.y;
         for row in &rows.lines[first..] {
@@ -50,6 +50,7 @@ impl Ui {
                 break;
             }
             let (start, end) = (row.start, row.end);
+            let origin = left + rows.shift(self, s, *row);
             if r.focused && lo < hi && lo <= end && hi > start {
                 let l = rows.width_of(self, s, start, lo.max(start));
                 let right = rows.width_of(self, s, start, hi.min(end));
@@ -86,7 +87,8 @@ impl Ui {
             top += LINE_HEIGHT;
         }
         if r.focused && !opt.read_only {
-            let caret = Rect::new(origin + x.min(area.w + ed.x - 1.5), area.y + y - ed.y, 1.5, LINE_HEIGHT);
+            let x = x + rows.shift(self, s, rows.lines[i]);
+            let caret = Rect::new(left + x.min(area.w + ed.x - 1.5), area.y + y - ed.y, 1.5, LINE_HEIGHT);
             self.canvas.fill(caret, 0.0, ACCENT);
             if opt.password {
                 self.ime_text.push_str(&"•".repeat(utf16_len(s) as usize));

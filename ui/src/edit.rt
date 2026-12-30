@@ -3,7 +3,7 @@ use crate::input::*;
 use crate::{Rect, Response, TextInput, Ui};
 
 #[derive(Clone, Copy)]
-pub struct TextEdit {
+pub struct TextEdit<'a> {
     pub height: f32,
     pub multiline: bool,
     pub wrap: bool,
@@ -11,10 +11,14 @@ pub struct TextEdit {
     pub read_only: bool,
     pub style: u32,
     // Each pair is a UTF-8 end offset and color for the next run.
-    pub highlight: Option<fn(&str) -> Vec<(usize, u32)>>,
+    pub highlight: Option<&'a dyn Fn(&str) -> Vec<(usize, u32)>>,
+    // From 0 at the leading edge and the top to 1 at the opposite edges.
+    pub align: [f32; 2],
+    // Space inside the frame for a leading and a trailing decoration.
+    pub inset: [f32; 2],
 }
 
-impl TextEdit {
+impl<'a> TextEdit<'a> {
     pub fn singleline() -> Self {
         Self {
             height: 32.0,
@@ -24,6 +28,8 @@ impl TextEdit {
             read_only: false,
             style: 0,
             highlight: None,
+            align: [0.0; 2],
+            inset: [0.0; 2],
         }
     }
 
@@ -35,12 +41,27 @@ impl TextEdit {
         Self { wrap: false, style: 4, ..Self::multiline(height) }
     }
 
+    pub(crate) fn layout(&self, rows: &mut crate::rows::Rows, ui: &Ui, text: &str, area: Rect) {
+        rows.layout(ui, text, self.width(area), self.style, self.password);
+        rows.align = self.align[0];
+        rows.span = area.w - 2.0;
+    }
+
     pub(crate) fn width(&self, area: Rect) -> f32 {
         if self.multiline && self.wrap { (area.w - 2.0).max(1.0) } else { 0.0 }
     }
 }
 
 impl Ui {
+    pub fn forget_editor(&mut self, id: u32) {
+        self.editors.retain(|e| e.id != id);
+        if self.input.focus == id {
+            self.input.focus = 0;
+            self.ime = TextInput::empty();
+            self.ime_text.clear();
+        }
+    }
+
     pub fn clear_editor_memory(&mut self) {
         self.editors.clear();
         self.ime = TextInput::empty();
@@ -92,7 +113,7 @@ impl Ui {
         }
         if let Some((_, action, at, len)) = self.access_edit.filter(|a| a.0 == r.id) {
             let start = crate::ime::byte_at(text, at);
-            let end = crate::ime::byte_at(text, at + len);
+            let end = crate::ime::byte_at(text, at.saturating_add(len));
             if action == 4 {
                 self.select_text(r.id, start, end);
             } else if !options.read_only {
@@ -100,17 +121,23 @@ impl Ui {
                 r.changed = self.replace_selection(r.id, text, &insert);
             }
         }
-        let area = Rect::new(rect.x + 9.0, rect.y + 6.0, (rect.w - 18.0).max(1.0), rect.h - 12.0);
+        let edge = [options.inset[0] + 9.0, options.inset[1] + 9.0];
+        let view =
+            Rect::new(rect.x + edge[0], rect.y + 6.0, (rect.w - edge[0] - edge[1]).max(1.0), rect.h - 12.0);
+        let mut area = view;
         let event = self.event();
         let mut ed = match self.editors.iter().position(|ed| ed.id == r.id) {
             Some(i) => self.editors.remove(i),
             None => Editor::new(r.id, text),
         };
         ed.sync(text);
-        ed.rows.layout(self, text, options.width(area), options.style, options.password);
+        options.layout(&mut ed.rows, self, text, area);
         if !r.focused || event.kind == DOWN {
             ed.marked.clear();
         }
+        let spare = view.h - ed.rows.lines.len() as f32 * crate::motion::LINE_HEIGHT;
+        area.y += (spare * options.align[1]).max(0.0);
+        area.h -= area.y - view.y;
         if options.multiline && self.scroll_wheel(r.id, rect) {
             ed.y += event.delta;
             ed.x += event.delta_x;
@@ -127,7 +154,7 @@ impl Ui {
             let edited = ed.edit(text, event, &self.text_input, options, &mut self.copied);
             r.changed |= edited;
             if edited {
-                ed.rows.layout(self, text, options.width(area), options.style, options.password);
+                options.layout(&mut ed.rows, self, text, area);
             }
             if !options.multiline && self.key(r) == ENTER {
                 self.input.focus = 0;
@@ -139,7 +166,7 @@ impl Ui {
         self.canvas.fill(rect, 7.0, 0x10151f);
         self.outline(r);
         let clip = self.canvas.clip;
-        self.canvas.clip = clip.intersect(area);
+        self.canvas.clip = clip.intersect(view);
         self.paint_editor(&mut ed, text, hint, area, r, options);
         self.canvas.clip = clip;
         if options.multiline {

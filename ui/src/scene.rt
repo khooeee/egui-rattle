@@ -132,7 +132,8 @@ impl Scene {
                 (area.w - used.w * self.zoom) * 0.5 - used.x * self.zoom,
                 (area.h - used.h * self.zoom) * 0.5 - used.y * self.zoom,
             ];
-            self.ready = true;
+            // Nested grids determine their final size on the next pass.
+            self.ready = !ui.measuring;
             ui.request_repaint();
         }
         self.content = used;

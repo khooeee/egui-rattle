@@ -6,11 +6,11 @@ struct Pad {
     ui: Ui,
     text: String,
     width: f32,
-    options: TextEdit,
+    options: TextEdit<'static>,
 }
 
 impl Pad {
-    fn new(text: &str, columns: u32, options: TextEdit) -> Self {
+    fn new(text: &str, columns: u32, options: TextEdit<'static>) -> Self {
         let mut pad = Self {
             ui: Ui::new(width),
             text: String::from(text),

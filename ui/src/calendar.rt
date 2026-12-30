@@ -1,0 +1,153 @@
+use crate::{ACCENT, BASE, FG, MUTED, Popup, Rect, Response, Ui};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Date {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+}
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+impl Date {
+    // Days since 1970-01-01 in the Gregorian calendar.
+    pub fn days(self) -> i64 {
+        let y = self.year as i64 - (self.month <= 2) as i64;
+        let era = y.div_euclid(400);
+        let year = y.rem_euclid(400);
+        let month = (self.month as i64 + 9) % 12;
+        let day = (153 * month + 2) / 5 + self.day as i64 - 1;
+        era * 146097 + year * 365 + year / 4 - year / 100 + day - 719468
+    }
+
+    pub fn from_days(days: i64) -> Self {
+        let z = days + 719468;
+        let era = z.div_euclid(146097);
+        let doe = z.rem_euclid(146097);
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + (month <= 2) as i64;
+        Self { year: year as i32, month: month as u32, day: (doy - (153 * mp + 2) / 5 + 1) as u32 }
+    }
+
+    // Zero is Monday.
+    pub fn weekday(self) -> u32 {
+        (self.days() + 3).rem_euclid(7) as u32
+    }
+
+    // The same day in another month, or that month's last day.
+    pub fn add_months(self, count: i32) -> Self {
+        let at = self.year * 12 + self.month as i32 - 1 + count;
+        let first = Self { year: at.div_euclid(12), month: at.rem_euclid(12) as u32 + 1, day: 1 };
+        let next = Self { year: (at + 1).div_euclid(12), month: (at + 1).rem_euclid(12) as u32 + 1, day: 1 };
+        let length = (next.days() - first.days()) as u32;
+        Self { day: self.day.min(length), ..first }
+    }
+
+    pub fn text(self) -> String {
+        format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
+    }
+}
+
+impl Ui {
+    // A button with the date that opens a calendar. The arrow keys move the
+    // focused button by days and weeks.
+    pub fn date_picker(&mut self, label: &str, date: &mut Date) -> Response {
+        let before = *date;
+        let rect = self.allocate(122.0, 30.0);
+        let mut r = self.interact(rect);
+        let step = match self.key(r) {
+            crate::input::LEFT => -1,
+            crate::input::RIGHT => 1,
+            crate::input::UP_KEY => -7,
+            crate::input::DOWN_KEY => 7,
+            _ => 0,
+        };
+        *date = Date::from_days(date.days() + step);
+        self.describe(r, crate::access::POPUP_BUTTON, label, &date.text());
+        self.canvas.fill(rect, 7.0, if r.lit() { 0x355064 } else { BASE });
+        self.outline(r);
+        self.canvas.text(
+            Rect::new(rect.x + 12.0, rect.y, rect.w - 14.0, rect.h),
+            &date.text(),
+            14.0,
+            true,
+            FG,
+        );
+        let popup = Popup { width: 270.0, close: crate::CloseOn::ClickOutside, ..Popup::menu() };
+        popup.show(self, r, |ui| ui.calendar(date));
+        r.changed = before != *date;
+        r
+    }
+
+    fn calendar(&mut self, date: &mut Date) {
+        self.row(|ui| {
+            for (label, name, months) in [
+                ("«", "Previous year", -12),
+                ("‹", "Previous month", -1),
+                ("›", "Next month", 1),
+                ("»", "Next year", 12),
+            ] {
+                if months == 1 {
+                    let title = format!("{} {}", MONTHS[date.month as usize - 1], date.year);
+                    let slot = ui.allocate(102.0, 30.0);
+                    let x = ((slot.w - ui.measure(&title, 12.0, true)) * 0.5).max(0.0);
+                    ui.canvas.text(Rect::new(slot.x + x, slot.y, slot.w - x, 30.0), &title, 12.0, true, FG);
+                }
+                let r = ui.button(label);
+                ui.accessible_label(r, name);
+                if r.clicked() {
+                    *date = date.add_months(months);
+                    ui.request_repaint();
+                }
+            }
+        });
+        let grid = self.allocate(252.0, 7.0 * 28.0);
+        let cell =
+            |i: u32| Rect::new(grid.x + (i % 7) as f32 * 36.0, grid.y + (i / 7) as f32 * 28.0, 34.0, 26.0);
+        for (i, name) in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].iter().enumerate() {
+            self.canvas.text(cell(i as u32).inset(4.0), name, 11.0, true, MUTED);
+        }
+        let first = Date { day: 1, ..*date };
+        let start = first.days() - first.weekday() as i64;
+        for i in 0..42 {
+            let day = Date::from_days(start + i as i64);
+            let at = cell(i + 7);
+            let r = self.interact(at);
+            let on = day == *date;
+            self.describe(r, crate::access::BUTTON, &day.text(), "");
+            if on || r.hovered || r.focused {
+                self.canvas.fill(at, 5.0, if on { 0x204942 } else { 0x355064 });
+            }
+            let text = day.day.to_string();
+            let x = (at.w - self.measure(&text, 13.0, on)) * 0.5;
+            let color = if on {
+                ACCENT
+            } else if day.month == date.month {
+                FG
+            } else {
+                MUTED
+            };
+            self.canvas.text(Rect::new(at.x + x, at.y, at.w - x, at.h), &text, 13.0, on, color);
+            if r.clicked() {
+                *date = day;
+                self.close_popup();
+            }
+        }
+    }
+}

@@ -156,6 +156,10 @@ impl Dock {
         self.root.remove(id);
         let leaf = self.root.leaf(target).unwrap();
         if let DockAt::Split(side) = at {
+            // Keep the drop target visible next to the moved tab.
+            if let Node::Tabs(_, active) = leaf {
+                *active = target;
+            }
             let rest = mem::replace(leaf, Node::empty());
             *leaf = Node::Split(side, 0.5, Box::new(Node::Tabs(vec![id], id)), Box::new(rest));
         } else if let Node::Tabs(ids, selected) = leaf {

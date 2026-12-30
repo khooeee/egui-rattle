@@ -19,12 +19,18 @@ pub struct Ui {
     pub time_ms: u32,
     pub url: String,
     pub repaint: bool,
+    // A grid is still measuring its cells. Defer presentation until the next frame.
+    pub measuring: bool,
+    // Milliseconds until the next frame, unless input arrives first.
+    pub repaint_after: Option<u32>,
     pub(crate) input: Input,
     pub(crate) overlays: crate::overlay::Overlays,
     pub(crate) layout: Flow,
     pub(crate) memory: crate::memory::Memory,
     pub(crate) galleys: Vec<crate::galley::Galley>,
     pub(crate) next: u32,
+    pub(crate) group: u32,
+    pub(crate) seen: Option<Vec<(u32, Rect)>>,
     pub host: crate::Host,
     pub commands: Vec<crate::HostCommand>,
     pub screenshot: Option<crate::Texture>,
@@ -65,6 +71,8 @@ impl Ui {
             time_ms: 0,
             url: String::new(),
             repaint: false,
+            measuring: false,
+            repaint_after: None,
             input: Input::new(),
             overlays: crate::overlay::Overlays::new(),
             layout: Flow::new(empty, Layout::down()),
@@ -79,6 +87,8 @@ impl Ui {
             drag_origin_y: 0.0,
             drag: None,
             next: 1,
+            group: 1,
+            seen: None,
             host: crate::Host { scale: 1.0, glyphs: None, char_name: None, decode: None },
             commands: Vec::new(),
             screenshot: None,
@@ -107,6 +117,8 @@ impl Ui {
         self.time_ms = event.time_ms;
         self.url.clear();
         self.repaint = false;
+        self.measuring = false;
+        self.repaint_after = None;
         self.start_input(event);
         self.wheel.begin(self.input.event, self.input.hover_layer);
         self.scroll_request = None;
@@ -141,6 +153,9 @@ impl Ui {
     pub fn request_repaint(&mut self) {
         self.repaint = true;
     }
+    pub fn request_repaint_after(&mut self, ms: u32) {
+        self.repaint_after = Some(self.repaint_after.map_or(ms, |before| before.min(ms)));
+    }
 
     pub fn event(&self) -> Event {
         self.input.event
@@ -157,28 +172,17 @@ impl Ui {
         self.layout.width()
     }
 
-    // Use an explicit starting ID for conditional or reordered groups.
-    pub fn set_next_id(&mut self, id: u32) {
-        self.next = id.max(1);
-    }
-
-    pub(crate) fn next_id(&mut self) -> u32 {
-        let id = self.next;
-        self.next = self.next.wrapping_add(1).max(1);
-        id
-    }
-
-    pub(crate) fn with_id(&mut self, seed: u32, index: u32, content: impl FnOnce(&mut Ui)) {
-        let parent = self.next;
-        self.next = (seed.wrapping_mul(0x9e3779b1) ^ index.wrapping_mul(0x85ebca77)).max(1);
-        content(self);
-        self.next = parent;
-    }
-
     pub fn interact(&mut self, rect: Rect) -> Response {
         let id = self.next_id();
+        self.note_id(id, rect);
         let mut r = self.input.interact(id, rect, self.canvas.clip, self.enabled, true);
-        if self.reach && self.enabled && rect.w > 0.0 && rect.intersect(self.canvas.clip).h <= 0.0 {
+        let visible = rect.intersect(self.canvas.clip);
+        if self.reach
+            && self.enabled
+            && rect.w > 0.0
+            && rect.h > 0.0
+            && (visible.h <= 0.0 || visible.w <= 0.0)
+        {
             self.input.hits.push(Hit { id, rect: EMPTY, layer: self.input.layer, focusable: true });
             if self.input.focus == id && self.event().kind == KEY && self.event().key == TAB {
                 self.scroll_to(rect, None);

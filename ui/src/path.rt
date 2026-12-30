@@ -12,9 +12,6 @@ impl Stroke {
     }
 }
 
-// One fading pixel on each side of an edge. Matches egui's feathering.
-const FEATHER: f32 = 0.8;
-
 fn direction(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
     let (x, y) = (b[0] - a[0], b[1] - a[1]);
     let n = (x * x + y * y).sqrt();
@@ -87,13 +84,13 @@ impl Mesh {
         if points.len() < 3 || color.0[3] == 0 {
             return;
         }
-        let side = if clockwise(points) { 0.5 } else { -0.5 };
+        let side = if clockwise(points) { 0.5 } else { -0.5 } * self.feather;
         let path = joints(points, true);
         let n = path.len() as u32;
         let first = self.vertices.len() as u32;
         for (p, normal) in &path {
-            self.point(along(*p, *normal, -side * FEATHER), color);
-            self.point(along(*p, *normal, side * FEATHER), color.fade(0.0));
+            self.point(along(*p, *normal, -side), color);
+            self.point(along(*p, *normal, side), color.fade(0.0));
         }
         for i in 2..n {
             self.triangle(first, first + 2 * (i - 1), first + 2 * i);
@@ -112,9 +109,10 @@ impl Mesh {
         }
         let path = joints(points, closed);
         let n = path.len() as u32;
-        let color = stroke.color.fade((stroke.width / FEATHER).min(1.0));
-        let outer = (stroke.width.max(FEATHER) + FEATHER) * 0.5;
-        let inner = (outer - FEATHER).max(0.0);
+        let soft = self.feather;
+        let color = stroke.color.fade((stroke.width / soft).min(1.0));
+        let outer = (stroke.width.max(soft) + soft) * 0.5;
+        let inner = (outer - soft).max(0.0);
         let first = self.vertices.len() as u32;
         for (p, normal) in &path {
             self.point(along(*p, *normal, outer), color.fade(0.0));

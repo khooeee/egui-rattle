@@ -59,6 +59,13 @@ pub fn run() {
     // Only visible rows are built. The last column takes the spare width.
     assert_eq!((g.drawn[0], g.drawn.len()), (0, 8));
     assert_eq!(g.table.columns[2].width, 300.0 - 14.0 - 180.0 - 24.0);
+    let row = g.ui.accessibility.iter().find(|n| n.label == "Row 1").unwrap().id;
+    assert_eq!(g.ui.accessibility.iter().filter(|n| n.row == row).count(), 3);
+    let mut press = Event::at(ACCESS, 0.0, 0.0);
+    press.key = row;
+    press.modifiers = 1;
+    g.send(press);
+    assert_eq!(g.chosen, Some(0));
     g.at(DOWN, 104.0, 100.0);
     g.at(MOVE, 134.0, 100.0);
     g.at(UP, 134.0, 100.0);

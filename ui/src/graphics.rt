@@ -42,11 +42,28 @@ pub struct Span<'a> {
     pub face: u32,
     // Paint a code background behind inline text.
     pub code: bool,
+    pub background: Option<u32>,
+    pub underline: Option<u32>,
+    pub strike: Option<u32>,
+    // Align small text with the top of its line.
+    pub raised: bool,
 }
 
 impl<'a> Span<'a> {
     pub fn new(text: &'a str, size: f32, color: u32) -> Self {
-        Self { text, size, color, bold: false, italic: false, face: 0, code: false }
+        Self {
+            text,
+            size,
+            color,
+            bold: false,
+            italic: false,
+            face: 0,
+            code: false,
+            background: None,
+            underline: None,
+            strike: None,
+            raised: false,
+        }
     }
     pub fn style(&self) -> u32 {
         (self.face << 2) | (self.italic as u32) << 1 | self.bold as u32

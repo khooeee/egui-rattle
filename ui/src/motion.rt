@@ -60,11 +60,12 @@ impl Editor {
                     self.place(pos, extend);
                     return;
                 }
-                let x =
-                    self.target_x.unwrap_or_else(|| self.rows.width_of(ui, text, line.start, self.cursor));
+                let x = self.target_x.unwrap_or_else(|| {
+                    self.rows.shift(ui, text, line) + self.rows.width_of(ui, text, line.start, self.cursor)
+                });
                 let target = if up { n.saturating_sub(count) } else { n.saturating_add(count).min(last) };
                 let row = self.rows.lines[target];
-                self.place(self.rows.at_x(ui, text, row, x), extend);
+                self.place(self.rows.at_x(ui, text, row, x - self.rows.shift(ui, text, row)), extend);
                 self.previous = self.cursor == row.end;
                 self.target_x = Some(x);
             }
@@ -79,7 +80,7 @@ impl Editor {
     pub fn pointer(&mut self, ui: &Ui, text: &str, area: Rect, event: Event) {
         let i = ((event.y - area.y + self.y).max(0.0) / LINE_HEIGHT) as usize;
         let row = self.rows.lines[i.min(self.rows.lines.len() - 1)];
-        let x = event.x - area.x + self.x;
+        let x = event.x - area.x + self.x - self.rows.shift(ui, text, row);
         let at = self.rows.at_x(ui, text, row, x);
         let down = event.kind == DOWN;
         let extend = event.modifiers & SHIFT != 0;

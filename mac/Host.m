@@ -17,10 +17,10 @@ void EGWindowClosed(uint32_t identifier) {
     else [EGViewport(0) send:(EGEvent){.kind=ViewportClosed, .key=identifier} text:nil];
 }
 
-static BOOL createWindow(uint32_t identifier, NSString *title, void *state, Frame frame, NSString *snapshot) {
+static BOOL createWindow(uint32_t identifier, NSString *title, void *state, Frame frame, NSString *snapshot, NSSize size) {
     id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
     if (!gpu) return NO;
-    NSRect rect = identifier ? NSMakeRect(0,0,560,480) : NSMakeRect(0,0,740,800);
+    NSRect rect = NSMakeRect(0, 0, MAX(480, size.width), MAX(360, size.height));
     NSWindow *window = [[NSWindow alloc] initWithContentRect:rect
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                   NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
@@ -64,24 +64,32 @@ void eg_window(uint32_t identifier, uint32_t action, const uint8_t *bytes, size_
         if (action == 1) [window close];
         else if (action == 2) [window.contentView setNeedsDisplay:YES];
         else if (window) [window makeKeyAndOrderFront:nil];
-        else createWindow(identifier, title, root.state, root.frameFn, nil);
+        else createWindow(identifier, title, root.state, root.frameFn, nil, NSMakeSize(560,480));
     });
 }
 
-void eg_present(uint32_t identifier, uint32_t light, uint32_t repaint) {
+void eg_present(uint32_t identifier, uint32_t light, uint32_t delay, uint32_t measuring) {
     EGView *view = EGViewport(identifier);
+    // Skip at most one consecutive frame, even if the layout keeps changing.
+    view.measuring = measuring && !view.measuring;
     NSAppearanceName name = light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua;
     if (![view.window.appearance.name isEqual:name]) view.window.appearance = [NSAppearance appearanceNamed:name];
-    if (!repaint || view.scheduled) return;
-    view.scheduled = YES;
+    if (delay == UINT32_MAX) return;
+    // Animations run at up to 30 frames per second. The earliest wake wins.
+    int64_t wait = MAX((int64_t)delay * NSEC_PER_MSEC, (int64_t)NSEC_PER_SEC/30);
+    CFTimeInterval at = CACurrentMediaTime() + (double)wait/NSEC_PER_SEC;
+    if (view.wakeAt && view.wakeAt <= at) return;
+    view.wakeAt = at;
     __weak EGView *weakView = view;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC/30), dispatch_get_main_queue(), ^{
-        weakView.scheduled = NO;
-        weakView.needsDisplay = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, wait), dispatch_get_main_queue(), ^{
+        EGView *strong = weakView;
+        if (strong.wakeAt != at) return;
+        strong.wakeAt = 0;
+        strong.needsDisplay = YES;
     });
 }
 
-int32_t eg_run(void *state, Frame frame, const uint8_t *bytes, size_t len) {
+int32_t eg_run(void *state, Frame frame, const uint8_t *bytes, size_t len, uint32_t width, uint32_t height) {
     @autoreleasepool {
         NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
         BOOL snapshot = args.count > 1 && [args[1] isEqual:@"--snapshot"];
@@ -100,7 +108,7 @@ int32_t eg_run(void *state, Frame frame, const uint8_t *bytes, size_t len) {
         [item.submenu addItemWithTitle:[@"Quit " stringByAppendingString:title] action:@selector(terminate:) keyEquivalent:@"q"];
         NSApp.mainMenu = bar;
         windows = [NSMutableDictionary dictionary];
-        if (!createWindow(0, title, state, frame, snapshot ? args[2] : nil)) return 1;
+        if (!createWindow(0, title, state, frame, snapshot ? args[2] : nil, NSMakeSize(width, height))) return 1;
         [NSApp activate];
         [NSApp run];
         for (NSWindow *window in windows.allValues) {

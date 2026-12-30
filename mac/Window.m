@@ -195,6 +195,12 @@ static uint32_t modifiers(NSEvent *e) {
     self.frameFn(self.state, paint, self.bounds.size.width, self.bounds.size.height, "", 0);
     [self.painter end];
     [encoder endEncoding];
+    // A measurement pass can contain invisible cells. Leave the last
+    // drawable on screen and keep any pending snapshot request for redraw.
+    if (self.measuring) {
+        [commands commit];
+        return;
+    }
     BOOL capture = self.snapshotPath || self.capturing;
     id<MTLTexture> frame = capture ? EGCopyFrame(drawable.texture, commands) : nil;
     [commands presentDrawable:drawable];

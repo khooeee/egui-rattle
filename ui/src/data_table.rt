@@ -131,18 +131,27 @@ impl DataTable {
                     let (y, h) = style.span(&tops, row);
                     let line = Rect::new(top.x, top.y + y, width, h);
                     ui.with_id(seed, row as u32 + 1, |ui| {
-                        if let Some(r) = decorate(ui, style, row, line, view) {
+                        let r = decorate(ui, style, row, line, view);
+                        if r.clicked() {
                             clicked = Some((row, r));
                         }
+                        let start = ui.accessibility.len();
                         let mut x = line.x + GAP * 0.5;
                         for col in 0..n {
                             let space = Rect::new(x, line.y, columns[col].width, h);
-                            ui.with_id(seed ^ row as u32 * 31, col as u32, |ui| {
+                            ui.with_id(r.id, col as u32, |ui| {
                                 let rules = Layout { gap: 6.0, ..Layout::row() };
                                 let used = ui.scope(space, rules, |ui| cell(ui, Some(row), col));
                                 natural[col] = natural[col].max(used.x + used.w - x);
                             });
                             x += columns[col].width + GAP;
+                        }
+                        if style.clickable {
+                            for node in &mut ui.accessibility[start..] {
+                                if node.layer == ui.input.layer && node.row == 0 {
+                                    node.row = r.id;
+                                }
+                            }
                         }
                     });
                 }
@@ -247,13 +256,13 @@ fn visible(style: &TableStyle, tops: &[f32], from: f32, to: f32) -> (usize, usiz
     }
 }
 
-fn decorate(ui: &mut Ui, style: &TableStyle, row: usize, line: Rect, view: Rect) -> Option<Response> {
+fn decorate(ui: &mut Ui, style: &TableStyle, row: usize, line: Rect, view: Rect) -> Response {
     let across = Rect { x: view.x, w: view.w, ..line };
     let selected = style.selected.map_or(false, |f| f(row));
-    let r = ui.sense(if style.clickable { across } else { Rect { w: 0.0, ..line } });
+    let r = if style.clickable { ui.interact(across) } else { ui.sense(Rect { w: 0.0, ..line }) };
     if selected {
         ui.canvas.fill(across, 3.0, 0x204942);
-    } else if r.hovered {
+    } else if r.hovered || r.focused {
         ui.canvas.faded(0.5, |c| c.fill(across, 3.0, 0x355064));
     } else if style.striped && row % 2 == 1 {
         ui.canvas.fill(across, 3.0, 0x1b2431);
@@ -265,5 +274,5 @@ fn decorate(ui: &mut Ui, style: &TableStyle, row: usize, line: Rect, view: Rect)
         let value = if selected { "Selected" } else { "" };
         ui.describe(r, crate::access::ROW, &format!("Row {}", row + 1), value);
     }
-    if r.clicked() { Some(r) } else { None }
+    r
 }

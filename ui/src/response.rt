@@ -1,0 +1,56 @@
+use crate::Rect;
+
+#[derive(Clone, Copy)]
+pub struct Response {
+    pub id: u32,
+    pub rect: Rect,
+    pub hovered: bool,
+    pub held: bool,
+    pub focused: bool,
+    pub changed: bool,
+    // The pointer is over this widget even while it is disabled.
+    pub over: bool,
+    pub highlighted: bool,
+    pub(crate) clicked: bool,
+    pub(crate) clicks: u32,
+    pub(crate) secondary: bool,
+}
+
+impl Response {
+    // A widget that nobody interacts with.
+    pub fn blank(rect: Rect) -> Self {
+        Self {
+            id: 0,
+            rect,
+            hovered: false,
+            held: false,
+            focused: false,
+            changed: false,
+            over: false,
+            highlighted: false,
+            clicked: false,
+            clicks: 0,
+            secondary: false,
+        }
+    }
+    pub fn clicked(&self) -> bool {
+        self.clicked
+    }
+    pub fn changed(&self) -> bool {
+        self.changed
+    }
+    // A second quick click also reports clicked(), as in egui.
+    pub fn double_clicked(&self) -> bool {
+        self.clicked && self.clicks == 2
+    }
+    pub fn triple_clicked(&self) -> bool {
+        self.clicked && self.clicks == 3
+    }
+    // A press and release of the right button, or a two-finger click.
+    pub fn secondary_clicked(&self) -> bool {
+        self.secondary
+    }
+    pub(crate) fn lit(&self) -> bool {
+        self.hovered || self.highlighted
+    }
+}

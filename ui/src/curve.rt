@@ -52,3 +52,27 @@ pub fn rotate(points: &mut [[f32; 2]], pivot: [f32; 2], angle: f32) {
         *p = [pivot[0] + x * cos - y * sin, pivot[1] + x * sin + y * cos];
     }
 }
+
+// The outline of a box with round corners.
+pub fn rounded(r: crate::Rect, radius: f32) -> Vec<[f32; 2]> {
+    let radius = radius.min(r.w * 0.5).min(r.h * 0.5).max(0.0);
+    if radius <= 0.0 {
+        return vec![[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+    }
+    let steps = (radius.sqrt() * 2.0).ceil().max(2.0) as u32;
+    let centers = [
+        [r.x + radius, r.y + radius],
+        [r.x + r.w - radius, r.y + radius],
+        [r.x + r.w - radius, r.y + r.h - radius],
+        [r.x + radius, r.y + r.h - radius],
+    ];
+    let mut out = Vec::new();
+    for (corner, c) in centers.iter().enumerate() {
+        for i in 0..=steps {
+            let turn = corner as f64 + 2.0 + i as f64 / steps as f64;
+            let angle = turn * std::f64::consts::FRAC_PI_2;
+            out.push([c[0] + radius * angle.cos() as f32, c[1] + radius * angle.sin() as f32]);
+        }
+    }
+    out
+}
