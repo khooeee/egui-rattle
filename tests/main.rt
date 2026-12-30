@@ -9,6 +9,7 @@ mod edit;
 mod gallery;
 mod layout;
 mod overlays;
+mod unicode;
 mod widgets;
 
 fn width(s: &str, size: f32, _bold: bool) -> f32 {
@@ -133,6 +134,7 @@ fn trace() {
 
 fn main() {
     trace();
+    unicode::run();
     collections::run();
     demos::run();
     desktop::run();

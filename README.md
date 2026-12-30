@@ -129,4 +129,4 @@ cargo-rattle prove
 
 ## License
 
-See [LICENSE](LICENSE) for this port and [LICENSE-egui](LICENSE-egui) for the upstream MIT notice.
+See [LICENSE](LICENSE) for this port and [LICENSE-egui](LICENSE-egui) for the upstream MIT notice. Unicode 17.0 text boundary data and conformance cases are distributed under [Unicode-3.0](LICENSE-Unicode). The checked-in data builds offline. To verify it against the original Unicode files, use `scripts/unicode-data --fetch --check`.

@@ -16,6 +16,7 @@ mod overlay;
 mod paint;
 mod scroll;
 mod slider;
+pub mod text;
 mod ui;
 mod widgets;
 mod window;

@@ -1,0 +1,4 @@
+# Fixed-width Unicode interval records require LF, including on checkouts with autocrlf.
+ui/src/breaks.txt text eol=lf
+tests/graphemes.txt text eol=lf
+tests/words.txt text eol=lf

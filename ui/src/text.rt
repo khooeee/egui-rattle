@@ -1,0 +1,193 @@
+// Unicode 17.0 UAX #29. See LICENSE-Unicode and scripts/unicode-data.
+// Each fixed-width line is the start of an interval in hex, its packed
+// grapheme/Indic/emoji class and word class. MPE supports include_str!.
+const DATA: &str = include_str!("breaks.txt");
+fn hex(bytes: &[u8]) -> u32 {
+    let mut n = 0;
+    for b in bytes {
+        n = n * 16 + if *b <= b'9' { (*b - b'0') as u32 } else { (*b - b'a' + 10) as u32 };
+    }
+    n
+}
+
+fn classes(c: char) -> (u8, u8) {
+    let cp = c as u32;
+    // The common path avoids searching the full Unicode interval table.
+    if cp < 128 {
+        return match c {
+            '\n' => (LF, LF),
+            '\r' => (CR, CR),
+            '\u{0b}' | '\u{0c}' => (CONTROL, CONTROL),
+            ' ' => (0, SPACE),
+            '"' => (0, DOUBLE),
+            '\'' => (0, QUOTE),
+            ',' | ';' => (0, MID_NUMBER),
+            '.' => (0, MID_BOTH),
+            ':' => (0, MID_LETTER),
+            '_' => (0, CONNECT),
+            'a'..='z' | 'A'..='Z' => (0, LETTER),
+            '0'..='9' => (0, NUMBER),
+            _ if cp < 32 || cp == 127 => (CONTROL, 0),
+            _ => (0, 0),
+        };
+    }
+    let mut lo = 0;
+    let data = DATA.as_bytes();
+    let mut hi = data.len() / 13;
+    while lo + 1 < hi {
+        let i = (lo + hi) / 2;
+        let r = i * 13;
+        let base = hex(&data[r..r + 6]);
+        if base <= cp {
+            lo = i;
+        } else {
+            hi = i;
+        }
+    }
+    let r = lo * 13;
+    (hex(&data[r + 7..r + 9]) as u8, hex(&data[r + 10..r + 12]) as u8)
+}
+
+const CR: u8 = 1;
+const LF: u8 = 2;
+const CONTROL: u8 = 3;
+const EXTEND: u8 = 4;
+const JOIN: u8 = 5;
+const FLAG: u8 = 6;
+const PREPEND: u8 = 7;
+const SPACING: u8 = 8;
+const L: u8 = 9;
+const V: u8 = 10;
+const T: u8 = 11;
+const LV: u8 = 12;
+const LVT: u8 = 13;
+
+fn control(n: u8) -> bool {
+    n >= CR && n <= CONTROL
+}
+
+fn combined(a: u8, b: u8) -> bool {
+    (a == L && matches!(b, L | V | LV | LVT))
+        || (matches!(a, LV | V) && matches!(b, V | T))
+        || (matches!(a, LVT | T) && b == T)
+        || matches!(b, EXTEND | JOIN | SPACING)
+        || a == PREPEND
+}
+
+// Extended grapheme cluster boundaries expressed as UTF-8 byte offsets.
+pub fn graphemes(s: &str) -> Vec<usize> {
+    let mut out = vec![0];
+    let mut prev = 0;
+    let mut odd = false;
+    let mut picture = false;
+    let mut joined = false;
+    let mut consonant = false;
+    let mut linked = false;
+    for (i, c) in s.char_indices() {
+        let props = classes(c).0;
+        let g = props & 15;
+        let indic = props & 48;
+        let emoji = (props & 64) != 0;
+        let join = if control(prev) || control(g) {
+            prev == CR && g == LF
+        } else {
+            combined(prev, g) || (indic == 16 && linked) || (emoji && joined) || (g == FLAG && odd)
+        };
+        if i > 0 && !join {
+            out.push(i);
+        }
+        joined = picture && g == JOIN;
+        if g != EXTEND {
+            picture = emoji;
+        }
+        if indic == 32 {
+            linked = consonant;
+        } else if indic != 48 {
+            consonant = indic == 16;
+            linked = false;
+        }
+        odd = g == FLAG && !odd;
+        prev = g;
+    }
+    if !s.is_empty() {
+        out.push(s.len());
+    }
+    out
+}
+
+const FORMAT: u8 = 5;
+const ZWJ: u8 = 6;
+const LETTER: u8 = 7;
+const HEBREW: u8 = 8;
+const NUMBER: u8 = 9;
+const KANA: u8 = 10;
+const CONNECT: u8 = 11;
+const MID_LETTER: u8 = 12;
+const MID_NUMBER: u8 = 13;
+const MID_BOTH: u8 = 14;
+const QUOTE: u8 = 15;
+const DOUBLE: u8 = 16;
+const REGIONAL: u8 = 17;
+const SPACE: u8 = 18;
+
+fn skip(n: u8) -> bool {
+    matches!(n, EXTEND | FORMAT | ZWJ)
+}
+fn letter(n: u8) -> bool {
+    matches!(n, LETTER | HEBREW)
+}
+fn core_word(n: u8) -> bool {
+    letter(n) || matches!(n, NUMBER | KANA)
+}
+
+fn bridge(a: u8, b: u8, c: u8) -> bool {
+    (letter(a) && matches!(b, MID_LETTER | MID_BOTH | QUOTE) && letter(c))
+        || (a == NUMBER && matches!(b, MID_NUMBER | MID_BOTH | QUOTE) && c == NUMBER)
+        || (a == HEBREW && b == DOUBLE && c == HEBREW)
+}
+
+fn pair(a: u8, b: u8) -> bool {
+    ((letter(a) || a == NUMBER) && (letter(b) || b == NUMBER))
+        || (a == HEBREW && b == QUOTE)
+        || (a == KANA && b == KANA)
+        || (a == CONNECT && (core_word(b) || b == CONNECT))
+        || (core_word(a) && b == CONNECT)
+}
+
+// The immediate neighbor matters for newline, space and emoji rules. The
+// remaining rules skip format characters and combining marks on either side.
+pub fn words(s: &str) -> Vec<usize> {
+    let mut out = vec![0];
+    let mut raw = 0;
+    let mut prev = 0;
+    let mut before = 0;
+    let mut odd = false;
+    for (i, c) in s.char_indices() {
+        let (g, b) = classes(c);
+        let join = if control(raw) || control(b) {
+            raw == CR && b == LF
+        } else if skip(b) || (raw == ZWJ && (g & 64) != 0) || (raw == SPACE && b == SPACE) {
+            true
+        } else if pair(prev, b) || bridge(before, prev, b) || (odd && b == REGIONAL) {
+            true
+        } else if matches!(b, MID_LETTER | MID_NUMBER | MID_BOTH | QUOTE | DOUBLE) {
+            let next = s[i + c.len_utf8()..].chars().map(|ch| classes(ch).1).find(|k| !skip(*k)).unwrap_or(0);
+            bridge(prev, b, next)
+        } else {
+            false
+        };
+        if i > 0 && !join {
+            out.push(i);
+        }
+        if !skip(b) || control(raw) || i == 0 {
+            before = prev;
+            prev = b;
+            odd = b == REGIONAL && !odd;
+        }
+        raw = b;
+    }
+    if !s.is_empty() {
+        out.push(s.len());
+    }
+    out
+}
