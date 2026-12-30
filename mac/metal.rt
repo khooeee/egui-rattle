@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 mod images;
 use egui::{Canvas, Draw, Placement, Shape, Vertex};
-pub use images::{char_name, copy_image, decode, glyphs, host};
+pub use images::{char_name, copy_image, decode, decode_film, glyphs, host};
 
 unsafe extern "C" {
     fn eg_rect(d: Draw);

@@ -2,7 +2,7 @@ use crate::{screen, width};
 use egui::access::PROGRESS;
 use egui::input::*;
 use egui::{
-    Button, Collapsing, Curve, Drag, Event, Fit, Image, ProgressBar, Radix, Rect, Slider, Texture, Ui,
+    Button, Collapsing, Curve, Drag, Event, Film, Fit, Image, ProgressBar, Radix, Rect, Slider, Texture, Ui,
 };
 
 fn at(kind: u32, x: f32, y: f32, ms: u32) -> Event {
@@ -166,7 +166,28 @@ fn pictures() {
     });
 }
 
+fn films() {
+    let dot = |c: u8| Texture::new(1, 1, vec![c, 0, 0, 255]).unwrap();
+    assert!(Film::new(Vec::new()).is_none());
+    let film = Film::new(vec![(dot(1), 50), (dot(2), 5), (dot(3), 200)]).unwrap();
+    // Very short frames slow down to 100 ms, and the film loops.
+    for (ms, shade, left) in [(0, 1, 50), (49, 1, 1), (50, 2, 100), (150, 3, 200), (349, 3, 1), (350, 1, 50)]
+    {
+        let (texture, next) = film.at(ms);
+        assert_eq!((texture.pixels()[0], next), (shade, left));
+    }
+    let mut ui = Ui::new(width);
+    let mut e = Event::at(PAINT, 0.0, 0.0);
+    e.time_ms = 60;
+    ui.begin(Rect::new(0.0, 0.0, 100.0, 100.0), e, "");
+    assert_eq!(ui.film(&film, "Dots").rect.w, 1.0);
+    assert_eq!(ui.repaint_after, Some(90));
+    ui.host.still = true;
+    assert_eq!(ui.film_frame(&film).pixels()[0], 1);
+}
+
 pub fn run() {
+    films();
     animations();
     sections();
     numbers();

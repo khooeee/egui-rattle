@@ -18,7 +18,9 @@ typedef struct { float x, y; uint8_t color[4]; } EGVertex;
 @end
 
 // The caller releases fonts and lines.
-@class NSColor;
+@class NSColor, NSImage;
+// Straight RGBA pixels, as the portable textures expect.
+NSData *EGPixels(NSImage *image, uint32_t width, uint32_t height);
 CTFontRef EGFont(CGFloat size, uint32_t style);
 CTLineRef EGLine(const uint8_t *bytes, size_t length, CGFloat size, uint32_t style, NSColor *color);
 uint32_t EGStyle(uint32_t style);

@@ -1,8 +1,8 @@
 // Widgets and helpers that no page of the original demo shows.
 use crate::art;
 use egui::{
-    Button, Collapsing, Curve, Drag, Fit, Image, MUTED, Popup, ProgressBar, Radix, Rect, Rgba, Shortcut,
-    Texture, Ui,
+    Button, Collapsing, Curve, Drag, Film, Fit, Frame, Image, MUTED, Popup, ProgressBar, Radix, Rect, Rgba,
+    Shortcut, Texture, Ui, Window,
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -21,10 +21,18 @@ pub struct Extras {
     done: f32,
     far: bool,
     logo: Texture,
+    film: Film,
+    bubble: Window,
 }
 
 impl Extras {
     pub fn new() -> Self {
+        let mut bubble = Window::new(7300, Rect::new(620.0, 560.0, 200.0, 90.0));
+        bubble.open = false;
+        bubble.title_bar = false;
+        bubble.frame = false;
+        bubble.auto_size = true;
+        bubble.min_width = 60.0;
         Self {
             saved: 0,
             size: Size::Medium,
@@ -34,6 +42,8 @@ impl Extras {
             done: 0.4,
             far: false,
             logo: art::logo(),
+            film: art::film(),
+            bubble,
         }
     }
 
@@ -41,6 +51,11 @@ impl Extras {
         if ui.consume(Shortcut::command('s')) {
             self.save(ui);
         }
+        self.bubble.show(ui, "Bubble", |ui| {
+            Frame { fill: Rgba::rgb(egui::SELECTED), ..Frame::group() }.show(ui, |ui| {
+                ui.label("Drag me anywhere");
+            });
+        });
         ui.scrolled(|ui| {
             Collapsing::open("Buttons").show(ui, |ui| self.buttons(ui));
             Collapsing::open("Choices and numbers").show(ui, |ui| self.numbers(ui));
@@ -77,6 +92,7 @@ impl Extras {
         ui.sides(
             |ui| {
                 ui.label(&format!("Saved {} times", self.saved));
+                ui.checkbox(&mut self.bubble.open, "Floating bubble");
             },
             |ui| {
                 ui.button("At the right");
@@ -115,6 +131,7 @@ impl Extras {
             base.show(ui);
             Image { tint: egui::ACCENT, background: Rgba([90, 100, 120, 90]), radius: 12.0, ..base }.show(ui);
             Image { angle: self.turn, ..base }.show(ui);
+            ui.film(&self.film, "Moving bars");
             // Only the middle of the picture.
             Image { uv: [0.35, 0.2, 0.3, 0.6], fit: Fit::Exact([28.0, 56.0]), ..base }.show(ui);
             let r =

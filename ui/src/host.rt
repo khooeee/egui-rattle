@@ -18,6 +18,8 @@ pub struct Host {
     // Decode an image file, including SVG, at a pixel size. Zero keeps the
     // natural size.
     pub decode: Option<fn(&[u8], u32, u32) -> Option<Texture>>,
+    // All frames of an animated image, with their times in milliseconds.
+    pub decode_film: Option<fn(&[u8]) -> Vec<(Texture, u32)>>,
 }
 
 pub struct FileDialog {
@@ -54,6 +56,7 @@ impl Host {
         glyphs: None,
         char_name: None,
         decode: None,
+        decode_film: None,
     };
 }
 

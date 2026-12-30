@@ -95,6 +95,29 @@ fn images() {
     );
 }
 
+// A GIF with a red and then a blue pixel, shown for 70 and 250 ms.
+const GIF: [u8; 63] = [
+    71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 0x91, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0x21, 0xf9, 4, 0,
+    7, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x21, 0xf9, 4, 0, 25, 0, 0, 0, 0x2c, 0, 0,
+    0, 0, 1, 0,
+];
+const REST: [u8; 9] = [1, 0, 0, 2, 2, 0x4c, 1, 0, 0x3b];
+
+fn films() {
+    let mut bytes = GIF.to_vec();
+    bytes.extend_from_slice(&REST);
+    let frames = metal::decode_film(&bytes);
+    assert_eq!(frames.iter().map(|f| f.1).collect::<Vec<u32>>(), vec![70, 250]);
+    for ((texture, _), color) in frames.iter().zip([[255u8, 0, 0, 255], [0, 0, 255, 255]]) {
+        assert_eq!((texture.width(), texture.height()), (1, 1));
+        for c in 0..4 {
+            assert!(texture.pixels()[c].abs_diff(color[c]) < 3);
+        }
+    }
+    assert!(metal::decode_film(b"not a picture").is_empty());
+    assert!(metal::decode(&bytes, 0, 0).is_some());
+}
+
 pub fn run() {
     let mut c = Canvas::new(Rect::new(0.0, 0.0, 200.0, 100.0));
     let red = Rgba::rgb(0xff0000);
@@ -139,5 +162,6 @@ pub fn run() {
         ],
     );
     images();
+    films();
     println!("Gradients, paths, shadows, clipping and rotated text passed");
 }

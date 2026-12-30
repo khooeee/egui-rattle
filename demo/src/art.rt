@@ -1,4 +1,4 @@
-use egui::{Rect, Ui};
+use egui::{Film, Rect, Texture, Ui};
 
 pub fn logo() -> egui::Texture {
     // A small RGBA texture shared by the image and image button examples.
@@ -18,4 +18,24 @@ pub fn logo() -> egui::Texture {
 pub fn mark(ui: &mut Ui, r: Rect, logo: &egui::Texture) {
     ui.canvas.fill(r, r.w * 0.22, 0x23443f);
     ui.canvas.texture(r, logo);
+}
+
+// Bars that rise and fall in turn, twelve frames in all.
+pub fn film() -> Film {
+    let mut frames = Vec::new();
+    for step in 0..12 {
+        let mut data = vec![0u8; 48 * 48 * 4];
+        for bar in 0..4 {
+            let turn = (step as f32 / 12.0 + bar as f32 / 4.0) * std::f32::consts::TAU;
+            let top = 24 - (turn.sin() * 16.0) as usize;
+            for y in top..44 {
+                for x in 0..8 {
+                    let i = (y * 48 + 4 + bar * 11 + x) * 4;
+                    data[i..i + 4].copy_from_slice(&[122, 228, 205, 255]);
+                }
+            }
+        }
+        frames.push((Texture::new(48, 48, data).unwrap(), 80));
+    }
+    Film::new(frames).unwrap()
 }

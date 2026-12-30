@@ -1,0 +1,64 @@
+use crate::{Image, Response, Texture, Ui};
+
+// An animated image, such as a GIF. Keep it in app state.
+#[derive(Clone)]
+pub struct Film {
+    // Each frame and the milliseconds that it stays on screen.
+    frames: Vec<(Texture, u32)>,
+    length: u32,
+}
+
+impl Film {
+    pub fn new(frames: Vec<(Texture, u32)>) -> Option<Self> {
+        // Browsers also slow down frames that ask for less than 20 ms.
+        let frames: Vec<(Texture, u32)> =
+            frames.into_iter().map(|(t, ms)| (t, if ms < 20 { 100 } else { ms.min(60_000) })).collect();
+        let length = frames.iter().fold(0u32, |sum, f| sum.saturating_add(f.1));
+        if frames.is_empty() { None } else { Some(Self { frames, length }) }
+    }
+
+    pub fn frames(&self) -> &[(Texture, u32)] {
+        &self.frames
+    }
+
+    // The frame at this time, and how long until the next one. It loops.
+    pub fn at(&self, ms: u32) -> (&Texture, u32) {
+        let mut left = ms % self.length;
+        for (texture, time) in &self.frames {
+            if left < *time {
+                return (texture, *time - left);
+            }
+            left -= *time;
+        }
+        (&self.frames[0].0, self.frames[0].1)
+    }
+}
+
+impl Ui {
+    // Decode a picture in any format that the host reads. Do this once, not
+    // on every frame.
+    pub fn load_image(&self, bytes: &[u8]) -> Option<Texture> {
+        self.host.decode.and_then(|decode| decode(bytes, 0, 0))
+    }
+
+    pub fn load_film(&self, bytes: &[u8]) -> Option<Film> {
+        self.host.decode_film.and_then(|decode| Film::new(decode(bytes)))
+    }
+
+    pub fn film(&mut self, film: &Film, alt: &str) -> Response {
+        let now = self.film_frame(film);
+        let own = [now.width() as f32, now.height() as f32];
+        Image { max_size: own, alt, ..Image::new(&now) }.show(self)
+    }
+
+    // The current picture, to show with any image options. It holds still when
+    // the user asked the system for less motion.
+    pub fn film_frame(&mut self, film: &Film) -> Texture {
+        if self.host.still || film.frames.len() == 1 {
+            return film.frames[0].0.clone();
+        }
+        let (texture, left) = film.at(self.time_ms);
+        self.request_repaint_after(left);
+        texture.clone()
+    }
+}
