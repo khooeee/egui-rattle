@@ -11,6 +11,7 @@ pub const STATIC_TEXT: u32 = 8;
 pub const POPUP_BUTTON: u32 = 9;
 pub const TAB: u32 = 10;
 pub const IMAGE: u32 = 11;
+pub const ROW: u32 = 12;
 
 pub struct Node {
     pub id: u32,

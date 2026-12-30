@@ -105,7 +105,7 @@ impl ScrollArea {
             ui.canvas.clip = clip.intersect(view);
             let width = self.wide.max(view.w);
             let origin = [view.x - self.offset[0], view.y - self.offset[1]];
-            let height = if self.vertical { 1.0e6 } else { view.h };
+            let height = if self.vertical { 1.0e9 } else { view.h };
             let region = Rect::new(origin[0], origin[1], width, height);
             let overflow = std::mem::replace(&mut ui.layout.overflow, self.horizontal);
             let used = ui.scope(region, Layout::down(), body);

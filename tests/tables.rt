@@ -1,0 +1,90 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Column, DataTable, Event, Heights, Rect, TableStyle, Ui};
+
+struct Grid {
+    ui: Ui,
+    table: DataTable,
+    rows: usize,
+    heights: Vec<f32>,
+    drawn: Vec<usize>,
+    chosen: Option<usize>,
+}
+
+impl Grid {
+    fn send(&mut self, e: Event) {
+        self.ui.begin(screen(), e, "");
+        self.drawn.clear();
+        let chosen = self.chosen;
+        let selected = |row: usize| chosen == Some(row);
+        let mut style = TableStyle::new(self.rows);
+        style.clickable = true;
+        style.selected = Some(&selected);
+        if !self.heights.is_empty() {
+            style.heights = Heights::Each(&self.heights);
+        }
+        let area = Rect::new(0.0, 0.0, 300.0, 200.0);
+        let drawn = &mut self.drawn;
+        let hit = self.table.show(&mut self.ui, area, &style, |ui, row, col| {
+            if let Some(row) = row {
+                if col == 0 {
+                    drawn.push(row);
+                }
+            }
+            ui.label(&"x".repeat(5 + col * 2));
+        });
+        self.ui.end();
+        if let Some((row, _)) = hit {
+            self.chosen = Some(row);
+        }
+    }
+    fn at(&mut self, kind: u32, x: f32, y: f32) {
+        self.send(Event::at(kind, x, y));
+    }
+}
+
+pub fn run() {
+    let columns = vec![Column::new(100.0), Column::new(80.0), Column::fill(60.0)];
+    let mut g = Grid {
+        ui: Ui::new(width),
+        table: DataTable::new(columns),
+        rows: 100_000,
+        heights: Vec::new(),
+        drawn: Vec::new(),
+        chosen: None,
+    };
+    for _ in 0..3 {
+        g.at(PAINT, 0.0, 0.0);
+    }
+    // Only visible rows are built. The last column takes the spare width.
+    assert_eq!((g.drawn[0], g.drawn.len()), (0, 8));
+    assert_eq!(g.table.columns[2].width, 300.0 - 14.0 - 180.0 - 24.0);
+    g.at(DOWN, 104.0, 100.0);
+    g.at(MOVE, 134.0, 100.0);
+    g.at(UP, 134.0, 100.0);
+    assert_eq!(g.table.columns[0].width, 130.0);
+    assert_eq!(g.table.columns[2].width, 60.0);
+    let mut twice = Event::at(DOWN, 134.0, 100.0);
+    twice.clicks = 2;
+    g.send(twice);
+    twice.kind = UP;
+    g.send(twice);
+    assert_eq!(g.table.columns[0].width, 38.0);
+    g.at(DOWN, 20.0, 28.0 + 24.0 * 2.0 + 5.0);
+    g.at(UP, 20.0, 28.0 + 24.0 * 2.0 + 5.0);
+    assert_eq!(g.chosen, Some(2));
+    g.table.scroll_to(50_000, Some(0.5));
+    g.at(PAINT, 0.0, 0.0);
+    g.at(PAINT, 0.0, 0.0);
+    assert!(g.drawn[0] < 50_000 && *g.drawn.last().unwrap() > 50_000);
+    // Rows of different heights keep their own positions.
+    g.rows = 1000;
+    g.heights = (0..1000).map(|i| if i % 2 == 0 { 20.0 } else { 40.0 }).collect();
+    g.table.scroll_to(501, Some(0.0));
+    for _ in 0..3 {
+        g.at(PAINT, 0.0, 0.0);
+    }
+    assert_eq!(g.table.area.offset[1], 250.0 * 60.0 + 20.0);
+    assert_eq!(g.drawn[0], 501);
+    println!("Column resizing, row selection, scroll targets and mixed heights passed");
+}

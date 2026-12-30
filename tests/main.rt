@@ -17,6 +17,7 @@ mod navigation;
 mod numbers;
 mod overlays;
 mod scrolling;
+mod tables;
 mod unicode;
 mod widgets;
 
@@ -157,6 +158,7 @@ fn main() {
     layout::run();
     flexible::run();
     scrolling::run();
+    tables::run();
     numbers::run();
     overlays::run();
     clicks();
