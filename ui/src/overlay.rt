@@ -269,6 +269,7 @@ impl Ui {
             self.input.hits.append(&mut layer.hits);
         }
         o.layers.clear();
+        self.move_focus();
     }
 
     pub(crate) fn wheel_over(&self, area: Rect) -> bool {

@@ -178,7 +178,7 @@ impl<'a> Slider<'a> {
         r
     }
 
-    fn keys(&self, ui: &Ui, r: Response, value: &mut f64, length: f64) {
+    fn keys(&self, ui: &mut Ui, r: Response, value: &mut f64, length: f64) {
         let up = match ui.key(r) {
             RIGHT | UP_KEY => 1.0,
             LEFT | DOWN_KEY => -1.0,

@@ -18,7 +18,7 @@ impl Ui {
             if let Some(node) = ui.accessibility.iter_mut().rev().find(|n| n.id == r.id) {
                 node.role = crate::access::TAB;
             }
-            match ui.key(r) {
+            match ui.sideways_key(r) {
                 LEFT => *selected = (i as u32).saturating_sub(1),
                 RIGHT => *selected = (i as u32 + 1).min(last),
                 HOME => *selected = 0,
@@ -39,7 +39,7 @@ impl Ui {
         if r.clicked() {
             *open = !*open;
         }
-        match self.key(r) {
+        match self.sideways_key(r) {
             LEFT => *open = false,
             RIGHT => *open = true,
             _ => {}

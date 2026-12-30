@@ -14,6 +14,10 @@ pub struct Response {
     pub(crate) clicked: bool,
     pub(crate) clicks: u32,
     pub(crate) secondary: bool,
+    pub(crate) middle: bool,
+    pub(crate) elsewhere: bool,
+    pub(crate) gained_focus: bool,
+    pub(crate) lost_focus: bool,
 }
 
 impl Response {
@@ -31,6 +35,10 @@ impl Response {
             clicked: false,
             clicks: 0,
             secondary: false,
+            middle: false,
+            elsewhere: false,
+            gained_focus: false,
+            lost_focus: false,
         }
     }
     pub fn clicked(&self) -> bool {
@@ -49,6 +57,40 @@ impl Response {
     // A press and release of the right button, or a two-finger click.
     pub fn secondary_clicked(&self) -> bool {
         self.secondary
+    }
+    pub fn middle_clicked(&self) -> bool {
+        self.middle
+    }
+    // A click landed outside this widget, on another one or on nothing.
+    pub fn clicked_elsewhere(&self) -> bool {
+        self.elsewhere
+    }
+    pub fn gained_focus(&self) -> bool {
+        self.gained_focus
+    }
+    // Also reported when Enter finishes a single-line field.
+    pub fn lost_focus(&self) -> bool {
+        self.lost_focus
+    }
+    // Treat two widgets as one, such as an icon next to its label.
+    pub fn union(self, other: Self) -> Self {
+        Self {
+            id: self.id,
+            rect: self.rect.union(other.rect),
+            hovered: self.hovered || other.hovered,
+            held: self.held || other.held,
+            focused: self.focused || other.focused,
+            changed: self.changed || other.changed,
+            over: self.over || other.over,
+            highlighted: self.highlighted || other.highlighted,
+            clicked: self.clicked || other.clicked,
+            clicks: self.clicks.max(other.clicks),
+            secondary: self.secondary || other.secondary,
+            middle: self.middle || other.middle,
+            elsewhere: self.elsewhere && other.elsewhere,
+            gained_focus: self.gained_focus || other.gained_focus,
+            lost_focus: self.lost_focus || other.lost_focus,
+        }
     }
     pub(crate) fn lit(&self) -> bool {
         self.hovered || self.highlighted

@@ -213,6 +213,17 @@ impl Ui {
         if self.dragging(r) { [self.input.dx, self.input.dy] } else { [0.0, 0.0] }
     }
 
+    // True once, when movement becomes a drag rather than a click.
+    pub fn drag_started(&self, r: Response) -> bool {
+        self.input.drag_began && self.dragging(r)
+    }
+
+    // How far the pointer moved since the button went down.
+    pub fn drag_total(&self, r: Response) -> [f32; 2] {
+        let [x, y] = self.input.pressed;
+        if self.dragging(r) { [self.input.x - x, self.input.y - y] } else { [0.0, 0.0] }
+    }
+
     pub fn pointer(&self) -> [f32; 2] {
         [self.input.x, self.input.y]
     }

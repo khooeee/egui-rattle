@@ -1,4 +1,3 @@
-use crate::input::KEY;
 use crate::{ACCENT, BASE, FG, LINE, Rect, Response, Ui};
 
 impl Ui {
@@ -128,9 +127,5 @@ impl Ui {
         let label = format!("{}%", (p * 100.0 + 0.5) as u32);
         self.canvas.text(Rect::new(rect.x + 9.0, rect.y, rect.w - 9.0, rect.h), &label, 12.0, true, FG);
         r
-    }
-
-    pub(crate) fn key(&self, r: Response) -> u32 {
-        if r.focused && self.input.event.kind == KEY { self.input.event.key } else { 0 }
     }
 }

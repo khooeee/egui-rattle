@@ -2,8 +2,6 @@ use crate::document::Editor;
 use crate::input::*;
 use crate::{Rect, Ui};
 
-pub(crate) const LINE_HEIGHT: f32 = 20.0;
-
 impl Editor {
     pub fn adjacent(&self, text: &str, flags: u32, forward: bool) -> usize {
         if flags & COMMAND != 0 {
@@ -41,7 +39,7 @@ impl Editor {
             UP_KEY | DOWN_KEY | PAGE_UP | PAGE_DOWN => {
                 let up = event.key == UP_KEY || event.key == PAGE_UP;
                 let count = if event.key == PAGE_UP || event.key == PAGE_DOWN {
-                    ((area.h / LINE_HEIGHT) as usize).max(1)
+                    ((area.h / self.rows.height) as usize).max(1)
                 } else {
                     1
                 };
@@ -78,7 +76,7 @@ impl Editor {
     }
 
     pub fn pointer(&mut self, ui: &Ui, text: &str, area: Rect, event: Event) {
-        let i = ((event.y - area.y + self.y).max(0.0) / LINE_HEIGHT) as usize;
+        let i = ((event.y - area.y + self.y).max(0.0) / self.rows.height) as usize;
         let row = self.rows.lines[i.min(self.rows.lines.len() - 1)];
         let x = event.x - area.x + self.x - self.rows.shift(ui, text, row);
         let at = self.rows.at_x(ui, text, row, x);

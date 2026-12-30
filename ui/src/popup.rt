@@ -218,11 +218,11 @@ impl Ui {
 
     // A menu item without a frame. Long labels wrap.
     pub fn menu_item(&mut self, label: &str) -> Response {
-        self.item(label, false)
+        self.item(label, "")
     }
 
     pub fn submenu(&mut self, label: &str, options: Popup, body: impl FnOnce(&mut Ui)) -> Response {
-        let r = self.item(label, true);
+        let r = self.item(label, "▸");
         self.submenu_from(r, options, body);
         r
     }
@@ -232,7 +232,7 @@ impl Ui {
         if r.clicked() {
             self.overlays.keep = true;
         }
-        let right = self.input.event.kind == crate::input::KEY && self.key(r) == crate::input::RIGHT;
+        let right = r.focused && self.sideways_key(r) == crate::input::RIGHT;
         if (r.hovered && self.event().kind != crate::input::UP || r.clicked() || right) && !self.is_open(r.id)
         {
             let focus = self.input.focus;
@@ -243,15 +243,17 @@ impl Ui {
         side.contents(self, r.id, Some(r.rect), body);
     }
 
-    fn item(&mut self, label: &str, more: bool) -> Response {
+    // The tail sits at the right edge, such as a shortcut or an arrow.
+    pub(crate) fn item(&mut self, label: &str, tail: &str) -> Response {
         let text = crate::TextLayout::body();
-        let room = self.available_width() - if more { 40.0 } else { 20.0 };
+        let extra = if tail.is_empty() { 0.0 } else { self.measure(tail, 13.0, false) + 14.0 };
+        let room = self.available_width() - 20.0 - extra;
         let lines = self.text_rows(label, room, &text);
         let mut w = 0.0f32;
         for line in &lines {
             w = w.max(line.2);
         }
-        let rect = self.allocate(w + if more { 44.0 } else { 23.0 }, lines.len() as f32 * 20.0 + 8.0);
+        let rect = self.allocate(w + 23.0 + extra, lines.len() as f32 * 20.0 + 8.0);
         let r = self.interact(rect);
         self.describe(r, crate::access::BUTTON, label, "");
         if r.lit() || r.focused || self.is_open(r.id) {
@@ -261,9 +263,9 @@ impl Ui {
             let row = Rect::new(rect.x + 10.0, rect.y + 4.0 + i as f32 * 20.0, line.2 + 3.0, 20.0);
             self.canvas.text(row, &label[line.0..line.1], 14.0, false, FG);
         }
-        if more {
-            let arrow = Rect::new(rect.x + rect.w - 18.0, rect.y, 14.0, rect.h);
-            self.canvas.text(arrow, "▸", 12.0, false, FG);
+        if !tail.is_empty() {
+            let end = Rect::new(rect.x + rect.w - extra + 6.0, rect.y, extra - 6.0, rect.h);
+            self.canvas.text(end, tail, 13.0, false, crate::MUTED);
         }
         r
     }

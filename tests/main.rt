@@ -15,6 +15,7 @@ mod gallery;
 mod graphics;
 mod host;
 mod interactions;
+mod keyboard;
 mod layout;
 mod long_text;
 mod navigation;
@@ -170,6 +171,7 @@ fn main() {
     gallery::run();
     interactions::run();
     host::run();
+    keyboard::run();
     layout::run();
     long_text::run();
     flexible::run();

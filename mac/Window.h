@@ -12,9 +12,10 @@ typedef struct {
 } EGEvent;
 
 enum { Paint, Move, Down, Up, Wheel, Key, Text, Blur, Mark, ViewportClosed, Access,
-       AuxDown, AuxUp, Zoom, Rotate, FilesOver, FilesDropped, FilesChosen, Screenshot };
+       AuxDown, AuxUp, Zoom, Rotate, FilesOver, FilesDropped, FilesChosen, Screenshot, KeyState };
 enum { Backspace = 1, Delete, Left, Right, Home, End, Tab, Enter, Escape,
-       SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey, UndoKey, RedoKey, PageUpKey, PageDownKey, PasteKey };
+       SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey, UndoKey, RedoKey, PageUpKey, PageDownKey, PasteKey,
+       F1Key = 32 };
 typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 
 @class EGComposition;
@@ -39,6 +40,10 @@ typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 @property (nonatomic, strong) id<MTLTexture> captured;
 - (void)send:(EGEvent)event text:(NSString *)text;
 @end
+
+uint32_t EGModifiers(NSEvent *event);
+// The named key for a physical key, or zero.
+uint32_t EGKeyCode(uint16_t code);
 
 EGView *EGViewport(uint32_t identifier);
 void EGWindowClosed(uint32_t identifier);

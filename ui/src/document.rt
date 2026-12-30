@@ -156,7 +156,12 @@ impl Editor {
                 return false;
             }
             let (a, b) = rules::selection(self.cursor, self.anchor);
-            return self.replace(text, a, b, &insert);
+            let kept = if options.limit == usize::MAX {
+                String::new()
+            } else {
+                format!("{}{}", &text[..a], &text[b..])
+            };
+            return self.replace(text, a, b, options.fitting(&insert, &kept));
         }
         if event.kind != KEY {
             return false;
@@ -168,7 +173,20 @@ impl Editor {
         }
         match event.key {
             UNDO | REDO => return self.history(text, event.key == REDO),
-            ENTER if options.multiline => return self.replace(text, a, b, "\n"),
+            ENTER if options.multiline => {
+                let wanted = options.newline.map_or(false, |s| {
+                    s.key == ENTER && event.modifiers & (s.modifiers | COMMAND) == s.modifiers
+                });
+                if wanted {
+                    return self.replace(text, a, b, options.fitting("\n", text));
+                }
+            }
+            TAB if options.tabs && event.modifiers & CONTROL == 0 => {
+                if event.modifiers & SHIFT == 0 {
+                    return self.replace(text, a, b, options.fitting("\t", text));
+                }
+                return self.outdent(text);
+            }
             BACKSPACE | DELETE | CUT => {
                 let mut start = a;
                 let mut end = b;
@@ -183,6 +201,21 @@ impl Editor {
             _ => {}
         }
         false
+    }
+
+    // Remove one tab, or up to four spaces, from the start of the line.
+    fn outdent(&mut self, text: &mut String) -> bool {
+        let at = self.cursor;
+        let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        let line = &text[start..];
+        let spaces = line.bytes().take(4).take_while(|b| *b == b' ').count();
+        let n = if line.starts_with('\t') { 1 } else { spaces };
+        if n == 0 {
+            return false;
+        }
+        self.replace(text, start, start + n, "");
+        self.place(at.saturating_sub(n).max(start), false);
+        true
     }
 
     pub fn select_utf16(&mut self, text: &str, start: u32, length: u32) {
