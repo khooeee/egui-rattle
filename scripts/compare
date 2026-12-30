@@ -9,4 +9,4 @@ sed -n '/^trace /!p' .build/tests.log
 sed -n 's/^trace //p' .build/tests.log > .build/rattle.trace
 cargo run --quiet --locked --manifest-path tests/reference/Cargo.toml > .build/egui.trace
 diff -u .build/egui.trace .build/rattle.trace
-echo "Click trace matches egui 0.38.1"
+echo "Pointer and checkbox traces match egui 0.38.1"

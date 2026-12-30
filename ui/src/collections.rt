@@ -80,7 +80,8 @@ impl Ui {
             let top = ui.allocate(0.0, 0.0).y;
             let clip = ui.canvas.clip;
             let first = ((clip.y - top).max(0.0) / 36.0) as u32;
-            let end = (((clip.y + clip.h - top) / 36.0).ceil() as u32).min(rows);
+            let end = ((clip.y + clip.h - top) / 36.0).ceil() as u32;
+            let (first, end) = rules::visible_rows(first, end, rows);
             for row in first..end {
                 let y = top + 36.0 * row as f32;
                 if row % 2 == 1 {
@@ -100,6 +101,10 @@ impl Ui {
             let rect = Rect::new(x + i as f32 * w + 6.0, y + 3.0, w - 8.0, 30.0);
             self.with_id(seed, i as u32, |ui| ui.panel(rect, |ui| cell(ui, i)));
         }
+    }
+
+    pub fn drag_stopped(&self, r: Response) -> bool {
+        self.input.released == r.id
     }
 
     pub fn drag_source(&mut self, r: Response, payload: u32) {

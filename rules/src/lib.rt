@@ -83,3 +83,25 @@ pub fn selection(cursor: usize, anchor: usize) -> (usize, usize)
 {
     if cursor <= anchor { (cursor, anchor) } else { (anchor, cursor) }
 }
+
+// A drop below its source shifts up one slot after removal.
+#[total]
+pub fn insertion(request: u32, remaining: u32, shift: bool) -> u32
+    ensures fits { result ≤ remaining }
+    ensures exact { shift ≡ false → request ≤ remaining → result ≡ request }
+    ensures shifted { shift ≡ true → 0 < request → request ≤ remaining + 1 → result + 1 ≡ request }
+{
+    let index = if shift && request > 0 { request - 1 } else { request };
+    bound(index, remaining)
+}
+
+// A partial last page stops at the end of the table.
+#[total]
+pub fn visible_rows(first: u32, end: u32, total: u32) -> (u32, u32)
+    ensures valid { (result.0 ≤ result.1) × (result.1 ≤ total) }
+    ensures exact { first ≤ end → end ≤ total → (result.0 ≡ first) × (result.1 ≡ end) }
+    ensures empty { total ≤ first → result.0 ≡ result.1 }
+{
+    let stop = bound(end, total);
+    (bound(first, stop), stop)
+}

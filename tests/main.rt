@@ -104,11 +104,29 @@ fn layout() {
 
 fn trace() {
     let mut ui = Ui::new(width);
-    for line in include_str!("trace.txt").lines() {
+    let mut checked = false;
+    let mut checkbox = false;
+    for line in include_str!("trace.txt").lines().chain(["check"]).chain(include_str!("check.txt").lines()) {
+        if line == "check" {
+            ui = Ui::new(width);
+            checkbox = true;
+            continue;
+        }
         let v: Vec<u32> = line.split_whitespace().map(|t| t.parse::<u32>().unwrap()).collect();
         let mut event = Event::at(v[1], v[2] as f32, v[3] as f32);
         event.time_ms = v[0];
-        println!("trace {} {}", v[0], buttons(&mut ui, event));
+        let mut result = 0;
+        if checkbox {
+            ui.begin(screen(), event, "");
+            ui.panel(Rect::new(20.0, 15.0, 20.0, 30.0), |ui| {
+                let r = ui.checkbox(&mut checked, "");
+                result = checked as u32 + 2 * r.changed() as u32;
+            });
+            ui.end();
+        } else {
+            result = buttons(&mut ui, event);
+        }
+        println!("trace {} {}", v[0], result);
     }
 }
 
