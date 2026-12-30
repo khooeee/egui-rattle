@@ -181,6 +181,9 @@ impl Window {
             let movable = self.enabled && self.anchor.is_none() && self.drag != WindowDrag::Off;
             let whole = self.drag == WindowDrag::Anywhere || !self.title_bar;
             let surface = ui.sense(if movable && whole { r } else { Rect { w: 0.0, ..r } });
+            if let Some(hit) = ui.input.hits.last_mut().filter(|h| h.id == surface.id) {
+                hit.kind = Kind::Backdrop;
+            }
             let mut active = surface.held;
             if surface.held && ui.event().kind == DOWN {
                 self.grab(ui, surface.id, [0; 2]);

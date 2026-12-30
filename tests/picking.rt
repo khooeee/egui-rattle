@@ -1,0 +1,82 @@
+use crate::width;
+use egui::input::*;
+use egui::*;
+
+struct Page {
+    ui: Ui,
+    clicked: u32,
+    clicks: u32,
+}
+
+impl Page {
+    fn send(&mut self, e: Event) {
+        let ui = &mut self.ui;
+        ui.begin(Rect::new(0.0, 0.0, 400.0, 300.0), e, "");
+        // Every character is 5 points wide.
+        let line = TextLayout { line_height: 20.0, ..TextLayout::new(10.0, FG) };
+        ui.text_block("one two", &line);
+        ui.text_block("three\nfour", &line);
+        let button = ui.interact(Rect::new(0.0, 100.0, 100.0, 30.0));
+        self.clicked += button.clicked() as u32;
+        // A label on a clickable row belongs to the row.
+        let row = ui.interact(Rect::new(0.0, 200.0, 200.0, 20.0));
+        self.clicked += row.clicked() as u32;
+        ui.panel(row.rect, |ui| {
+            ui.text_block("row", &line);
+        });
+        ui.end();
+    }
+
+    fn point(&mut self, kind: u32, x: f32, y: f32) {
+        let mut e = Event::at(kind, x, y);
+        e.clicks = self.clicks;
+        self.send(Event::at(PAINT, x, y));
+        self.send(e);
+    }
+
+    fn copy(&mut self) -> String {
+        let mut e = Event::at(KEY, 0.0, 0.0);
+        e.key = COPY;
+        self.send(e);
+        self.ui.copied.clone()
+    }
+}
+
+pub fn run() {
+    let mut p = Page { ui: Ui::new(width), clicked: 0, clicks: 1 };
+    // Drag within one label, then on to the next one.
+    p.point(DOWN, 21.0, 10.0);
+    assert!(p.ui.cursor == Cursor::Text && !p.ui.has_picked_text());
+    p.point(MOVE, 36.0, 10.0);
+    assert_eq!(p.copy().as_str(), "two");
+    p.point(MOVE, 11.0, 50.0);
+    assert_eq!(p.copy().as_str(), "two\nthree\nfo");
+    // Back up past the start selects the other way.
+    p.point(MOVE, 6.0, 10.0);
+    assert_eq!(p.copy().as_str(), "ne ");
+    p.point(UP, 6.0, 10.0);
+    assert_eq!(p.copy().as_str(), "ne ");
+    // Two clicks take a word, three the whole label, Shift extends.
+    p.clicks = 2;
+    p.point(DOWN, 6.0, 10.0);
+    p.point(UP, 6.0, 10.0);
+    assert_eq!(p.copy().as_str(), "one");
+    p.clicks = 3;
+    p.point(DOWN, 6.0, 30.0);
+    p.point(UP, 6.0, 30.0);
+    assert_eq!(p.copy().as_str(), "three\nfour");
+    // Pressing anything else ends the selection, and buttons still work.
+    p.clicks = 1;
+    p.point(DOWN, 10.0, 110.0);
+    p.point(UP, 10.0, 110.0);
+    assert!(p.clicked == 1 && p.copy().is_empty());
+    p.point(DOWN, 5.0, 210.0);
+    p.point(UP, 5.0, 210.0);
+    assert!(p.clicked == 2 && !p.ui.has_picked_text());
+    // Turned off, labels ignore the pointer.
+    p.ui.style.selectable = false;
+    p.point(DOWN, 1.0, 10.0);
+    p.point(MOVE, 30.0, 10.0);
+    assert!(p.copy().is_empty() && p.ui.cursor == Cursor::Arrow);
+    println!("Selecting and copying label text passed");
+}

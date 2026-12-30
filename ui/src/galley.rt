@@ -1,3 +1,4 @@
+use crate::pick::Piece;
 use crate::rows::{Row, Rows};
 use crate::{FG, Rect, Ui};
 
@@ -116,6 +117,18 @@ impl Ui {
         let space = if filled { width } else { widest + 3.0 };
         let rect = self.allocate(space, rows as f32 * t.height());
         self.describe_text(rect, text);
+        if let Some(n) = self.touch_label(rect) {
+            let last = |i: usize| i + 1 == lines.len() || text[lines[i].1..lines[i + 1].0].contains('\n');
+            let piece = |i: usize| {
+                let (start, end, wide) = lines[i];
+                let w = if t.justify && !last(i) { rect.w } else { wide };
+                let x = if t.justify { rect.x } else { rect.x + (rect.w - wide).max(0.0) * t.align };
+                let line = Rect::new(x, rect.y + i as f32 * t.height(), w, t.height());
+                Piece { start, end, rect: line, size: t.size, style: t.style }
+            };
+            let pieces: Vec<Piece> = (0..rows).map(piece).collect();
+            self.pick_label(n, text, &pieces, false);
+        }
         for i in 0..rows {
             let y = rect.y + i as f32 * t.height();
             let clip = self.canvas.clip;

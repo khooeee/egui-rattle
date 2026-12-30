@@ -4,7 +4,7 @@ use crate::{Rect, Response, Ui};
 
 impl Input {
     pub fn advance_focus(&mut self, backwards: bool) {
-        self.hits.retain(|hit| hit.id != 0 && hit.focusable);
+        self.hits.retain(|hit| hit.id != 0 && hit.kind == Kind::Control);
         let n = self.hits.len();
         if n == 0 {
             self.focus = 0;
@@ -26,7 +26,8 @@ impl Input {
             return;
         };
         let mut best = (f32::INFINITY, 0);
-        for h in self.hits.iter().filter(|h| h.focusable && h.id != self.focus && h.rect.w > 0.0) {
+        for h in self.hits.iter().filter(|h| h.kind == Kind::Control && h.id != self.focus && h.rect.w > 0.0)
+        {
             let dx = gap([h.rect.x, h.rect.w], [from.x, from.w]);
             let dy = gap([h.rect.y, h.rect.h], [from.y, from.h]);
             let along = match key {
@@ -95,7 +96,7 @@ impl Ui {
             self.input.focus_toward(e.key);
         } else if first != 0 && e.key == DOWN_KEY {
             // Step into a menu that was just opened.
-            let hit = self.input.hits.iter().find(|h| h.focusable && h.layer >= first);
+            let hit = self.input.hits.iter().find(|h| h.kind == Kind::Control && h.layer >= first);
             self.input.focus = hit.map_or(0, |h| h.id);
         }
     }

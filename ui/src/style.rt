@@ -14,6 +14,8 @@ pub struct Style {
     pub gap: f32,
     pub indent: f32,
     pub radius: f32,
+    // Let the pointer select the text of labels, and Command-C copy it.
+    pub selectable: bool,
 }
 
 impl Style {
@@ -26,6 +28,7 @@ impl Style {
         gap: 8.0,
         indent: 16.0,
         radius: 7.0,
+        selectable: true,
     };
 
     // More on the screen, close to egui's own density.
@@ -38,6 +41,7 @@ impl Style {
         gap: 4.0,
         indent: 14.0,
         radius: 5.0,
+        selectable: true,
     };
 
     // Scale the text and the controls around it, but not the gaps.

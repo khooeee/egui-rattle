@@ -1,3 +1,4 @@
+use crate::pick::Piece;
 use crate::{Canvas, Rect, Shape, Ui};
 use std::rc::Rc;
 
@@ -85,6 +86,17 @@ impl Ui {
         }
         let rect = self.allocate(w + 3.0, h);
         self.describe_text(rect, &label);
+        if let Some(n) = self.touch_label(rect) {
+            let (mut x, mut start) = (rect.x, 0);
+            let mut pieces = Vec::new();
+            for (span, w) in spans.iter().zip(&widths) {
+                let end = start + span.text.len();
+                let part = Rect::new(x, rect.y, *w, rect.h);
+                pieces.push(Piece { start, end, rect: part, size: span.size, style: span.style() });
+                (x, start) = (x + w, end);
+            }
+            self.pick_label(n, &label, &pieces, false);
+        }
         let clip = self.canvas.clip;
         self.canvas.clip = clip.intersect(rect);
         let mut x = rect.x;

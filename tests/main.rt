@@ -22,6 +22,7 @@ mod long_text;
 mod navigation;
 mod numbers;
 mod overlays;
+mod picking;
 mod scrolling;
 mod style;
 mod tables;
@@ -178,6 +179,7 @@ fn main() {
     long_text::run();
     extras::run();
     flexible::run();
+    picking::run();
     scrolling::run();
     style::run();
     tables::run();

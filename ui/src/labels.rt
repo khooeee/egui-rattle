@@ -86,6 +86,7 @@ impl Ui {
             let slot = self.allocate(width.min(space), if span.raised { line.max(height) } else { height });
             let rect = Rect { h: height, ..slot };
             self.describe_text(rect, part);
+            self.pick_line(rect, part, span.size, style, true);
             self.span(span, part, rect, style);
             rest = &rest[end..];
         }

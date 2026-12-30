@@ -1,0 +1,194 @@
+use crate::input::*;
+use crate::{Rect, Ui, text};
+
+// Text that the pointer selected across labels. Labels count up in the order
+// that they are drawn, so a selection covers everything between two of them.
+#[derive(Clone, Copy)]
+pub(crate) struct Picked {
+    anchor: Spot,
+    head: Spot,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Spot {
+    label: u32,
+    byte: usize,
+    // A label with different text ends the selection.
+    hash: u32,
+}
+
+pub(crate) struct Labels {
+    pub count: u32,
+    pub picked: Option<Picked>,
+    // A label under the pointer took this drag.
+    found: bool,
+}
+
+// Part of a label's text and the space it fills.
+pub(crate) struct Piece {
+    pub start: usize,
+    pub end: usize,
+    pub rect: Rect,
+    pub size: f32,
+    pub style: u32,
+}
+
+const LABEL: u32 = 0x8000_0000;
+
+fn hash(text: &str) -> u32 {
+    text.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193))
+}
+
+impl Labels {
+    pub fn new() -> Self {
+        Self { count: 0, picked: None, found: false }
+    }
+
+    pub fn begin(&mut self, event: Event, over: bool) {
+        self.count = 0;
+        self.found = false;
+        if event.kind == DOWN && !over || event.kind == KEY && event.key == ESCAPE {
+            self.picked = None;
+        }
+    }
+}
+
+impl Ui {
+    // Returns this label's number if it is selected or under the pointer.
+    pub(crate) fn touch_label(&mut self, rect: Rect) -> Option<u32> {
+        let n = self.labels.count;
+        self.labels.count += 1;
+        if !self.style.selectable || !self.enabled {
+            return None;
+        }
+        let seen = rect.intersect(self.canvas.clip);
+        if seen.w > 0.0 && seen.h > 0.0 {
+            let id = LABEL | n;
+            self.input.hits.push(Hit { id, rect: seen, layer: self.input.layer, kind: Kind::Label });
+            let held = self.input.active == id;
+            if held || (self.input.hover == id && (self.input.active == 0 || self.input.picking)) {
+                self.cursor = crate::Cursor::Text;
+                return Some(n);
+            }
+        }
+        let p = self.labels.picked?;
+        let (low, high) = (p.anchor.label.min(p.head.label), p.anchor.label.max(p.head.label));
+        if (self.input.picking && self.input.active == LABEL | p.anchor.label) || (n >= low && n <= high) {
+            Some(n)
+        } else {
+            None
+        }
+    }
+
+    // Joined text continues the line of the label before it when copied.
+    pub(crate) fn pick_label(&mut self, n: u32, text: &str, pieces: &[Piece], joined: bool) {
+        let e = self.event();
+        let hash = hash(text);
+        let spot = |byte: usize| Spot { label: n, byte, hash };
+        let held = self.input.picking && e.kind == MOVE;
+        if self.input.picking && self.input.active == LABEL | n && e.kind == DOWN {
+            let at = self.byte_under(text, pieces);
+            let (a, b) = match e.clicks {
+                0 | 1 => (at, at),
+                2 => word(text, at),
+                _ => (0, text.len()),
+            };
+            let from = self.labels.picked.filter(|_| e.modifiers & SHIFT != 0);
+            self.labels.picked = Some(Picked { anchor: from.map_or(spot(a), |p| p.anchor), head: spot(b) });
+            self.request_repaint();
+        } else if held && self.input.dragged {
+            let inside = pieces.iter().any(|p| p.rect.contains(e.x, e.y));
+            if inside || (self.input.active == LABEL | n && !self.labels.found) {
+                let at = self.byte_under(text, pieces);
+                self.labels.found |= inside;
+                if let Some(p) = self.labels.picked.as_mut() {
+                    p.head = spot(at);
+                }
+                self.request_repaint();
+            }
+        }
+        let Some(p) = self.labels.picked else { return };
+        if [p.anchor, p.head].iter().any(|s| s.label == n && s.hash != hash) {
+            self.labels.picked = None;
+            return;
+        }
+        let key = |s: Spot| (s.label, s.byte);
+        let (low, high) = if key(p.anchor) <= key(p.head) { (p.anchor, p.head) } else { (p.head, p.anchor) };
+        if n < low.label || n > high.label {
+            return;
+        }
+        let start = if n == low.label { low.byte } else { 0 };
+        let end = if n == high.label { high.byte } else { text.len() };
+        if start < end {
+            self.paint_picked(text, pieces, start, end);
+        }
+        if e.kind == KEY && e.key == COPY && self.input.focus == 0 {
+            if n > low.label && !joined {
+                self.copied.push('\n');
+            }
+            self.copied.push_str(&text[start..end]);
+        }
+    }
+
+    pub(crate) fn pick_line(&mut self, rect: Rect, text: &str, size: f32, style: u32, joined: bool) {
+        if let Some(n) = self.touch_label(rect) {
+            let rect = Rect { w: self.style_width(text, size, style), ..rect };
+            self.pick_label(n, text, &[Piece { start: 0, end: text.len(), rect, size, style }], joined);
+        }
+    }
+
+    // The width up to a byte, stretched like the text in this piece.
+    fn piece_x(&self, text: &str, p: &Piece, byte: usize) -> f32 {
+        let full = self.style_width(&text[p.start..p.end], p.size, p.style);
+        let part = self.style_width(&text[p.start..byte.clamp(p.start, p.end)], p.size, p.style);
+        if full > 0.0 { part * p.rect.w / full } else { 0.0 }
+    }
+
+    fn byte_under(&self, text: &str, pieces: &[Piece]) -> usize {
+        let [x, y] = self.pointer();
+        let away = |p: &Piece| {
+            let dy = (p.rect.y - y).max(y - p.rect.y - p.rect.h).max(0.0);
+            let dx = (p.rect.x - x).max(x - p.rect.x - p.rect.w).max(0.0);
+            dy * 1000.0 + dx
+        };
+        let mut near: Option<&Piece> = None;
+        for p in pieces {
+            if near.map_or(true, |n| away(p) < away(n)) {
+                near = Some(p);
+            }
+        }
+        let Some(p) = near else { return 0 };
+        let mut last = (p.start, 0.0);
+        for i in text::graphemes(&text[p.start..p.end]) {
+            let at = self.piece_x(text, p, p.start + i);
+            if p.rect.x + at > x {
+                let middle = p.rect.x + (last.1 + at) * 0.5;
+                return if x > middle { p.start + i } else { last.0 };
+            }
+            last = (p.start + i, at);
+        }
+        p.end
+    }
+
+    fn paint_picked(&mut self, text: &str, pieces: &[Piece], start: usize, end: usize) {
+        for p in pieces {
+            if start < p.end && end > p.start {
+                let a = self.piece_x(text, p, start);
+                let b = self.piece_x(text, p, end);
+                let r = Rect::new(p.rect.x + a, p.rect.y, b - a, p.rect.h);
+                self.canvas.fill(r, 2.0, crate::SELECTED);
+            }
+        }
+    }
+
+    // The text selected across labels, if any.
+    pub fn has_picked_text(&self) -> bool {
+        self.labels.picked.map_or(false, |p| p.anchor != p.head)
+    }
+}
+
+fn word(text: &str, at: usize) -> (usize, usize) {
+    let stops = text::words(text);
+    let i = stops.iter().rposition(|s| *s <= at).unwrap_or(0).min(stops.len().max(2) - 2);
+    (stops.get(i).copied().unwrap_or(0), stops.get(i + 1).copied().unwrap_or(text.len()))
+}

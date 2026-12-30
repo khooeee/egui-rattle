@@ -78,6 +78,7 @@ mod panel;
 mod path;
 pub use panel::{Panel, Side};
 pub use path::Stroke;
+mod pick;
 mod place;
 pub use place::RectAlign;
 mod popup;

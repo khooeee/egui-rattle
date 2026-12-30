@@ -4,11 +4,22 @@ use std::mem;
 pub use crate::event::*;
 pub use crate::response::Response;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Kind {
+    Control,
+    // Follows the pointer without a stop in the focus order.
+    Area,
+    // The body of a window or menu, beneath everything in it.
+    Backdrop,
+    // Selectable text.
+    Label,
+}
+
 pub(crate) struct Hit {
     pub layer: u32,
     pub id: u32,
     pub rect: Rect,
-    pub focusable: bool,
+    pub kind: Kind,
 }
 
 pub(crate) struct Input {
@@ -20,6 +31,9 @@ pub(crate) struct Input {
     pub active: u32,
     pub released: u32,
     pub hover: u32,
+    hover_kind: Kind,
+    // The button went down on a label and is still held.
+    pub picking: bool,
     pub x: f32,
     pub y: f32,
     pressed_at: u32,
@@ -58,6 +72,8 @@ impl Input {
             active: 0,
             released: 0,
             hover: 0,
+            hover_kind: Kind::Area,
+            picking: false,
             x: -1.0,
             y: -1.0,
             pressed_at: 0,
@@ -103,12 +119,14 @@ impl Input {
         }
         self.hover = 0;
         self.hover_layer = 0;
+        self.hover_kind = Kind::Area;
         let mut focus_exists = false;
         let mut active_exists = false;
         for hit in &self.hits {
-            if hit.rect.contains(self.x, self.y) {
+            if hit.rect.contains(self.x, self.y) && !self.yields(hit) {
                 self.hover = hit.id;
                 self.hover_layer = hit.layer;
+                self.hover_kind = hit.kind;
             }
             if hit.id == self.focus {
                 focus_exists = true;
@@ -126,7 +144,8 @@ impl Input {
         if event.kind == DOWN {
             self.active = self.hover;
             // Pressing plain text or an empty spot drops the keyboard focus.
-            let focusable = self.hits.iter().any(|h| h.id == self.hover && h.focusable);
+            let focusable = self.hits.iter().any(|h| h.id == self.hover && h.kind == Kind::Control);
+            self.picking = self.hover_kind == Kind::Label;
             self.focus = if focusable { self.hover } else { 0 };
             self.pressed = [self.x, self.y];
             self.pressed_at = event.time_ms;
@@ -154,6 +173,7 @@ impl Input {
             self.click = rules::release(self.active, self.hover, self.dragged || expired);
             self.click_ended = !self.dragged && !expired;
             self.active = 0;
+            self.picking = false;
         }
         let owned = self.focus != 0 && self.focus == self.tab_owner && event.modifiers & CONTROL == 0;
         if event.kind == KEY && event.key == TAB && !owned {
@@ -169,6 +189,7 @@ impl Input {
             self.active = 0;
             self.aux = 0;
             self.hover = 0;
+            self.picking = false;
         }
         self.tab_owner = 0;
         self.focus_before = mem::replace(&mut self.focus_seen, self.focus);
@@ -176,6 +197,21 @@ impl Input {
         self.clicked_layer =
             self.hits.iter().rev().find(|h| h.id == self.click && h.id != 0).map_or(0, |h| h.layer);
         self.hits.clear();
+    }
+
+    // A label on top of another widget leaves the pointer to that widget. A
+    // hint without a backdrop lets it through to whatever the hint covers.
+    fn yields(&self, hit: &Hit) -> bool {
+        hit.kind == Kind::Label
+            && if self.hover_layer == hit.layer {
+                self.hover != 0 && matches!(self.hover_kind, Kind::Control | Kind::Area)
+            } else {
+                hit.layer != 0
+            }
+    }
+
+    pub fn over_label(&self) -> bool {
+        self.hover_kind == Kind::Label
     }
 
     pub fn cancel_click(&mut self) {
@@ -186,14 +222,15 @@ impl Input {
     // A blank part of an overlay shields the widgets beneath it without
     // adding a stop to the keyboard focus order.
     pub fn cover(&mut self, rect: Rect) {
-        self.hits.push(Hit { id: 0, rect, layer: self.layer, focusable: false });
+        self.hits.push(Hit { id: 0, rect, layer: self.layer, kind: Kind::Backdrop });
     }
 
     pub fn interact(&mut self, id: u32, rect: Rect, clip: Rect, enabled: bool, focusable: bool) -> Response {
         let visible = rect.intersect(clip);
         let live = enabled && visible.w > 0.0 && visible.h > 0.0;
         if live {
-            self.hits.push(Hit { id, rect: visible, layer: self.layer, focusable });
+            let kind = if focusable { Kind::Control } else { Kind::Area };
+            self.hits.push(Hit { id, rect: visible, layer: self.layer, kind });
         }
         let (clicked, pending) = rules::dispatch(self.click, id, live);
         self.click = pending;

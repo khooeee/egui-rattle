@@ -1,5 +1,5 @@
 use crate::arrange::Flow;
-use crate::input::{Hit, Input, KEY, TAB};
+use crate::input::{Hit, Input, KEY, Kind, TAB};
 use crate::{ACCENT, Canvas, Event, FG, LINE, Layout, Rect, Response, Style};
 
 const EMPTY: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
@@ -29,6 +29,7 @@ pub struct Ui {
     pub(crate) overlays: crate::overlay::Overlays,
     pub(crate) layout: Flow,
     pub(crate) memory: crate::memory::Memory,
+    pub(crate) labels: crate::pick::Labels,
     pub(crate) galleys: Vec<crate::galley::Galley>,
     pub(crate) next_galley: usize,
     pub(crate) next: u32,
@@ -86,6 +87,7 @@ impl Ui {
             overlays: crate::overlay::Overlays::new(),
             layout: Flow::new(empty, Layout::down()),
             memory: crate::memory::Memory::new(),
+            labels: crate::pick::Labels::new(),
             galleys: Vec::new(),
             next_galley: 0,
             wheel: crate::scroll_state::Wheel::new(),
@@ -136,6 +138,7 @@ impl Ui {
         self.reach = false;
         self.layout = Flow::new(screen, self.resolve(Layout::down()));
         self.memory.begin();
+        self.labels.begin(self.input.event, self.input.over_label());
         // Forget paragraphs that the previous frame did not draw.
         self.galleys.retain(|g| g.fresh);
         self.next_galley = 0;
@@ -196,7 +199,7 @@ impl Ui {
             && rect.h > 0.0
             && (visible.h <= 0.0 || visible.w <= 0.0)
         {
-            self.input.hits.push(Hit { id, rect: EMPTY, layer: self.input.layer, focusable: true });
+            self.input.hits.push(Hit { id, rect: EMPTY, layer: self.input.layer, kind: Kind::Control });
             if self.input.focus == id && self.event().kind == KEY && self.event().key == TAB {
                 self.scroll_to(rect, None);
             }
@@ -286,6 +289,7 @@ impl Ui {
         let w = self.measure(text, size, false) + 3.0;
         let rect = self.allocate(w, self.style.control);
         self.describe_text(rect, text);
+        self.pick_line(rect, text, size, 0, false);
         self.canvas.text(rect, text, size, false, FG);
     }
 
