@@ -26,6 +26,13 @@ impl Ui {
         lo
     }
 
+    // Reset even when the app's new text is identical to the old text.
+    pub fn clear_editor_memory(&mut self) {
+        self.editors.clear();
+        self.ime = TextInput::empty();
+        self.ime_text.clear();
+    }
+
     pub fn text_edit_singleline(&mut self, text: &mut String, hint: &str) -> Response {
         self.text_field(text, hint, 32.0, false)
     }

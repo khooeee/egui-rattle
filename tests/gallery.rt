@@ -7,6 +7,7 @@ fn frame(ui: &mut Ui, demo: &mut Gallery, e: Event, text: &str) {
     let area = Rect::new(0.0, 0.0, 740.0, 800.0);
     ui.begin(area, e, text);
     demo.show(ui, area, 0);
+    ui.end();
 }
 
 fn click(ui: &mut Ui, demo: &mut Gallery, x: f32, y: f32) {
@@ -66,8 +67,46 @@ pub fn run() {
         let screen = Rect::new(0.0, 0.0, w, 1100.0);
         ui.begin(screen, Event::at(PAINT, 0.0, 0.0), "");
         g.show(&mut ui, screen, 0);
+        ui.end();
         assert!(shows(&ui, "Gallery source  ↗"));
         assert!(shows(&ui, "Welcome to the widget gallery!"));
     }
-    println!("Gallery passed");
+    frame(&mut ui, &mut g, Event::at(PAINT, -1.0, -1.0), "");
+    click(&mut ui, &mut g, 451.0, 43.0);
+    assert!(shows(&ui, "Write a note…"));
+    click(&mut ui, &mut g, 244.0, 220.0);
+    frame(&mut ui, &mut g, Event::at(TEXT, 0.0, 0.0), "First\nnote");
+    assert!(shows(&ui, "2 words"));
+    click(&mut ui, &mut g, 110.0, 254.0);
+    assert!(shows(&ui, "Write a note…"));
+    click(&mut ui, &mut g, 244.0, 220.0);
+    frame(&mut ui, &mut g, Event::at(TEXT, 0.0, 0.0), "Second");
+    click(&mut ui, &mut g, 110.0, 215.0);
+    assert!(shows(&ui, "First") && shows(&ui, "note"));
+    click(&mut ui, &mut g, 105.0, 177.0);
+    assert!(shows(&ui, "All notes"));
+    for kind in [DOWN, UP] {
+        frame(&mut ui, &mut g, Event::at(kind, 120.0, 256.0), "");
+    }
+    assert_eq!(ui.copied.as_str(), "Inbox\nFirst\nnote\n\nIdeas\nSecond");
+    click(&mut ui, &mut g, 655.0, 137.0);
+    assert!(!shows(&ui, "Inbox"));
+    click(&mut ui, &mut g, 451.0, 43.0);
+    assert!(shows(&ui, "First"));
+    // An empty field can still hold an undo step. Reset must discard it.
+    click(&mut ui, &mut g, 244.0, 220.0);
+    let mut k = Event::at(KEY, 0.0, 0.0);
+    for key in [SELECT_ALL, DELETE] {
+        k.key = key;
+        frame(&mut ui, &mut g, k, "");
+    }
+    assert!(shows(&ui, "Write a note…"));
+    click(&mut ui, &mut g, 664.0, 763.0);
+    assert!(!shows(&ui, "Inbox"));
+    click(&mut ui, &mut g, 451.0, 43.0);
+    click(&mut ui, &mut g, 244.0, 220.0);
+    k.key = UNDO;
+    frame(&mut ui, &mut g, k, "");
+    assert!(shows(&ui, "Write a note…"));
+    println!("Gallery and notebook passed");
 }

@@ -8,6 +8,8 @@ pub struct Window {
     id: u32,
     pub open: bool,
     pub rect: Rect,
+    pub min_width: f32,
+    pub min_height: f32,
     handle: u32,
     resize: bool,
     dx: f32,
@@ -16,7 +18,17 @@ pub struct Window {
 
 impl Window {
     pub fn new(id: u32, rect: Rect) -> Self {
-        Self { id, rect, open: true, handle: 0, resize: false, dx: 0.0, dy: 0.0 }
+        Self {
+            id,
+            rect,
+            min_width: 156.0,
+            min_height: 94.0,
+            open: true,
+            handle: 0,
+            resize: false,
+            dx: 0.0,
+            dy: 0.0,
+        }
     }
 
     fn position(&mut self, ui: &Ui) {
@@ -32,8 +44,8 @@ impl Window {
                 r.y = event.y - self.dy;
             }
         }
-        r.w = r.w.max(156.0);
-        r.h = r.h.max(94.0);
+        r.w = r.w.max(self.min_width.max(156.0));
+        r.h = r.h.max(self.min_height.max(94.0));
         *r = fit(*r, screen);
     }
 
