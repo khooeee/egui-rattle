@@ -2,6 +2,7 @@
 use egui::input::*;
 use egui::{Event, Rect, Ui};
 
+mod edit;
 mod gallery;
 mod layout;
 mod overlays;
@@ -111,6 +112,7 @@ fn trace() {
 
 fn main() {
     trace();
+    edit::run();
     widgets::run();
     gallery::run();
     layout::run();

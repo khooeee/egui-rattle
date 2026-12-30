@@ -8,6 +8,7 @@ pub const WHEEL: u32 = 4;
 pub const KEY: u32 = 5;
 pub const TEXT: u32 = 6;
 pub const BLUR: u32 = 7;
+pub const MARK: u32 = 8;
 
 pub const BACKSPACE: u32 = 1;
 pub const DELETE: u32 = 2;
@@ -24,6 +25,8 @@ pub const CUT: u32 = 12;
 pub const UP_KEY: u32 = 13;
 pub const DOWN_KEY: u32 = 14;
 pub const SPACE: u32 = 15;
+pub const UNDO: u32 = 16;
+pub const REDO: u32 = 17;
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -35,11 +38,28 @@ pub struct Event {
     pub delta: f32,
     pub modifiers: u32,
     pub time_ms: u32,
+    // UTF-16 offsets. replace_at is one-based, zero uses the current selection.
+    pub replace_at: u32,
+    pub replace_len: u32,
+    pub mark_at: u32,
+    pub mark_len: u32,
 }
 
 impl Event {
     pub fn at(kind: u32, x: f32, y: f32) -> Self {
-        Self { kind, key: 0, x, y, delta: 0.0, modifiers: 0, time_ms: 0 }
+        Self {
+            kind,
+            key: 0,
+            x,
+            y,
+            delta: 0.0,
+            modifiers: 0,
+            time_ms: 0,
+            replace_at: 0,
+            replace_len: 0,
+            mark_at: 0,
+            mark_len: 0,
+        }
     }
 }
 

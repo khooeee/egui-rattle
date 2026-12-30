@@ -35,7 +35,9 @@ pub struct Ui {
     measure: fn(&str, f32, bool) -> f32,
     pub text_input: String,
     pub copied: String,
-    pub(crate) editor: crate::edit::Editor,
+    pub(crate) editors: Vec<crate::document::Editor>,
+    pub ime: crate::TextInput,
+    pub ime_text: String,
     pub(crate) scroll_grab: f32,
     pub(crate) lower_handle: bool,
     pub(crate) drag_origin: f32,
@@ -59,7 +61,9 @@ impl Ui {
             next: 1,
             enabled: true,
             measure,
-            editor: crate::edit::Editor::new(),
+            editors: Vec::new(),
+            ime: crate::TextInput::empty(),
+            ime_text: String::new(),
             copied: String::new(),
             text_input: String::new(),
         }
@@ -77,6 +81,8 @@ impl Ui {
         self.canvas.opacity = 1.0;
         self.enabled = true;
         self.next = 1;
+        self.ime = crate::TextInput::empty();
+        self.ime_text.clear();
         self.copied.clear();
         self.text_input.clear();
         self.text_input.push_str(text);

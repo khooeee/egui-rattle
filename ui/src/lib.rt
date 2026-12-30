@@ -1,6 +1,9 @@
 #![dialect(Rust)]
 
+mod document;
 mod edit;
+mod ime;
+pub use ime::TextInput;
 pub mod input;
 mod layout;
 mod overlay;

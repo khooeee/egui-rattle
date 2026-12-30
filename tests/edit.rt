@@ -1,0 +1,136 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, Ui};
+
+fn event(kind: u32) -> Event {
+    Event::at(kind, 0.0, 0.0)
+}
+fn key(key: u32) -> Event {
+    let mut e = event(KEY);
+    e.key = key;
+    e
+}
+
+struct Fields {
+    ui: Ui,
+    a: String,
+    b: String,
+}
+
+impl Fields {
+    fn new() -> Self {
+        let mut fields = Self { ui: Ui::new(width), a: String::new(), b: String::new() };
+        fields.send(event(PAINT), "");
+        fields.send(key(TAB), "");
+        fields
+    }
+    fn send(&mut self, e: Event, s: &str) -> bool {
+        self.ui.begin(screen(), e, s);
+        let result = self.ui.text_edit_multiline(&mut self.a, "Notes", 66.0);
+        self.ui.text_edit_singleline(&mut self.b, "Title");
+        self.ui.end();
+        result.changed()
+    }
+}
+
+fn lines() {
+    let mut f = Fields::new();
+    assert!(f.send(event(TEXT), "one\r\ntwo"));
+    assert!(f.send(key(ENTER), ""));
+    f.send(event(TEXT), "é🙂");
+    assert_eq!(f.a.as_str(), "one\ntwo\né🙂");
+    f.send(key(UP_KEY), "");
+    assert_eq!(f.ui.ime.start, 6);
+    f.send(key(HOME), "");
+    f.send(key(DOWN_KEY), "");
+    assert_eq!(f.ui.ime.start, 8);
+    let mut shift = key(UP_KEY);
+    shift.modifiers = 1;
+    f.send(shift, "");
+    f.send(key(COPY), "");
+    assert_eq!(f.ui.copied.as_str(), "two\n");
+    assert!(f.send(key(CUT), ""));
+    assert_eq!(f.a.as_str(), "one\né🙂");
+    f.send(key(UNDO), "");
+    assert_eq!(f.a.as_str(), "one\ntwo\né🙂");
+    assert_eq!((f.ui.ime.start, f.ui.ime.end), (4, 8));
+    f.send(key(REDO), "");
+    f.send(key(UP_KEY), "");
+    f.send(key(END), "");
+    f.send(key(DELETE), "");
+    assert_eq!(f.a.as_str(), "oneé🙂");
+    f.send(key(UNDO), "");
+    f.send(event(TEXT), "!");
+    assert!(!f.send(key(REDO), ""));
+    assert_eq!(f.a.as_str(), "one!\né🙂");
+    f.send(Event::at(DOWN, 16.0, 12.0), "");
+    f.send(Event::at(MOVE, 16.0, 32.0), "");
+    f.send(Event::at(UP, 16.0, 32.0), "");
+    f.send(key(COPY), "");
+    assert_eq!(f.ui.copied.as_str(), "ne!\né");
+    f.send(event(TEXT), "a\nb\nc\nd\ne\nf");
+    assert!(f.ui.ime.caret.y + f.ui.ime.caret.h <= 66.0);
+}
+
+fn histories() {
+    let mut f = Fields::new();
+    f.send(event(TEXT), "hello");
+    f.send(key(TAB), "");
+    f.send(event(TEXT), "title");
+    f.send(key(TAB), "");
+    assert!(f.send(key(UNDO), ""));
+    assert_eq!(f.b.as_str(), "title");
+    assert!(f.a.is_empty());
+    f.send(key(REDO), "");
+    assert_eq!(f.a.as_str(), "hello");
+    f.a = String::from("external change");
+    assert!(!f.send(key(UNDO), ""));
+    assert_eq!(f.a.as_str(), "external change");
+    f.send(key(TAB), "");
+    f.send(key(UNDO), "");
+    assert!(f.b.is_empty());
+}
+
+fn composition() {
+    let mut f = Fields::new();
+    f.send(event(TEXT), "🙂cat");
+    let mut mark = event(MARK);
+    mark.replace_at = 3;
+    mark.replace_len = 3;
+    assert!(!f.send(mark, "n"));
+    mark = event(MARK);
+    mark.mark_at = 2;
+    mark.mark_len = 1;
+    assert!(!f.send(mark, "🙂こ"));
+    assert_eq!(f.a.as_str(), "🙂cat");
+    assert_eq!(f.ui.ime_text.as_str(), "🙂🙂こ");
+    assert_eq!((f.ui.ime.marked_start, f.ui.ime.marked_end), (2, 5));
+    assert_eq!((f.ui.ime.start, f.ui.ime.end), (4, 5));
+    assert!(f.send(event(TEXT), "猫"));
+    assert_eq!(f.a.as_str(), "🙂猫");
+    assert_eq!(f.ui.ime.marked_end, 0);
+    f.send(key(UNDO), "");
+    assert_eq!(f.a.as_str(), "🙂cat");
+    f.send(mark, "候補");
+    f.send(event(MARK), "");
+    assert_eq!(f.ui.ime_text.as_str(), "🙂cat");
+    f.send(mark, "仮");
+    f.send(event(BLUR), "");
+    assert_eq!(f.ui.ime.owner, 0);
+    f.send(key(TAB), "");
+    assert_eq!(f.ui.ime_text.as_str(), "🙂cat");
+    f.send(key(REDO), "");
+    assert_eq!(f.a.as_str(), "🙂猫");
+    let mut replace = event(TEXT);
+    replace.replace_at = 1;
+    replace.replace_len = 2;
+    f.send(replace, "子");
+    assert_eq!(f.a.as_str(), "子猫");
+}
+
+pub fn run() {
+    lines();
+    histories();
+    composition();
+    println!("Multiline editing, undo and IME passed");
+}
