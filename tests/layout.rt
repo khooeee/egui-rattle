@@ -1,0 +1,55 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, Rect, Ui};
+
+pub fn run() {
+    let mut ui = Ui::new(width);
+    let mut ids = [0; 5];
+    for columns in [3, 2] {
+        ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+        ui.panel(Rect::new(4.0, 5.0, 316.0, 200.0), |ui| {
+            ui.grid(columns, 5, 40.0, |ui, i| {
+                let r = ui.button("cell");
+                assert_eq!(r.rect.x, 4.0 + (i % columns) as f32 * (324.0 / columns as f32));
+                assert_eq!(r.rect.y, 5.0 + (i / columns) as f32 * 48.0);
+                if columns == 3 {
+                    ids[i] = r.id;
+                } else {
+                    assert_eq!(ids[i], r.id);
+                }
+                assert!(ui.canvas.clip.contains(r.rect.x, r.rect.y));
+            });
+            assert_eq!(ui.available_height(), if columns == 3 { 104.0 } else { 56.0 });
+        });
+        assert_eq!(ui.available_width(), 400.0);
+        assert_eq!(ui.available_height(), 300.0);
+        ui.columns(0, 30.0, |_, _| panic!("empty grid"));
+    }
+    let mut left = 120;
+    for e in [
+        Event::at(PAINT, 0.0, 0.0),
+        Event::at(DOWN, 125.0, 10.0),
+        Event::at(MOVE, 700.0, 10.0),
+        Event::at(UP, 700.0, 10.0),
+    ] {
+        ui.begin(screen(), e, "");
+        let mut sum = 0.0;
+        ui.split(&mut left, 80, 120.0, |ui, _| {
+            sum += ui.available_width();
+            ui.columns(2, 40.0, |ui, _| {
+                ui.button("A");
+            });
+        });
+        assert_eq!(sum, 390.0);
+    }
+    assert_eq!(left, 310);
+    let mut key = Event::at(KEY, 0.0, 0.0);
+    key.key = HOME;
+    ui.begin(screen(), key, "");
+    assert!(ui.split(&mut left, 80, 120.0, |_, _| {}).changed());
+    assert_eq!(left, 80);
+    ui.begin(Rect::new(0.0, 0.0, 91.0, 80.0), Event::at(PAINT, 0.0, 0.0), "");
+    ui.split(&mut left, 80, 80.0, |ui, i| assert_eq!(ui.available_width(), 40.0 + i as f32));
+    assert_eq!(left, 80);
+    println!("Grid, nested panels and resizing passed");
+}

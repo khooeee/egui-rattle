@@ -1,0 +1,73 @@
+use crate::input::{DOWN, END, HOME, LEFT, MOVE, RIGHT};
+use crate::{ACCENT, LINE, Rect, Response, Ui};
+
+impl Ui {
+    // Each cell is its own clipped vertical panel. The row-major index
+    // survives a change in column count, including responsive reflow.
+    pub fn grid(&mut self, columns: usize, items: usize, height: f32, mut cell: impl FnMut(&mut Ui, usize)) {
+        if items == 0 || columns == 0 {
+            return;
+        }
+        let seed = self.next_id();
+        let mut row = Rect::new(0.0, 0.0, 0.0, 0.0);
+        for index in 0..items {
+            let col = index % columns;
+            if col == 0 {
+                row = self.allocate(self.available_width(), height);
+            }
+            let pitch = (row.w + 8.0) / columns as f32;
+            let rect = Rect::new(row.x + col as f32 * pitch, row.y, pitch - 8.0, row.h);
+            self.with_id(seed, index as u32, |ui| ui.panel(rect, |ui| cell(ui, index)));
+        }
+    }
+
+    pub fn columns(&mut self, columns: usize, height: f32, cell: impl FnMut(&mut Ui, usize)) {
+        self.grid(columns, columns, height, cell);
+    }
+
+    // 'width' is the user's preferred width. A smaller viewport temporarily
+    // constrains it without overwriting that preference.
+    pub fn split(
+        &mut self,
+        width: &mut u32,
+        minimum: u32,
+        height: f32,
+        mut content: impl FnMut(&mut Ui, usize),
+    ) -> Response {
+        let row = self.allocate(self.available_width(), height);
+        let span = (row.w - 10.0).max(0.0) as u32;
+        let (left, _) = rules::split(span, *width, minimum);
+        let mut bar = Rect::new(row.x + left as f32, row.y, 10.0f32.min(row.w), row.h);
+        let mut r = self.interact(bar);
+        let event = self.event();
+        if r.held && event.kind == DOWN {
+            self.drag_origin = event.x - bar.x;
+        }
+        let request = if r.held && event.kind == MOVE {
+            (event.x - row.x - self.drag_origin).max(0.0) as u32
+        } else {
+            match self.key(r) {
+                LEFT => left.saturating_sub(8),
+                RIGHT => left.saturating_add(8),
+                HOME => 0,
+                END => span,
+                _ => left,
+            }
+        };
+        let (a, b) = rules::split(span, request, minimum);
+        if a != left {
+            *width = a;
+            r.changed = true;
+            bar.x = row.x + a as f32;
+            r.rect = bar;
+        }
+        let color = if r.held || r.hovered || r.focused { ACCENT } else { LINE };
+        self.canvas.fill(Rect::new(bar.x + 4.0, bar.y, 2.0, bar.h), 1.0, color);
+        let panels =
+            [Rect::new(row.x, row.y, a as f32, row.h), Rect::new(bar.x + bar.w, row.y, b as f32, row.h)];
+        for i in 0..2 {
+            self.with_id(r.id, i as u32, |ui| ui.panel(panels[i], |ui| content(ui, i)));
+        }
+        r
+    }
+}

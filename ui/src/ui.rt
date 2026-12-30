@@ -94,6 +94,10 @@ impl Ui {
         (self.measure)(text, size, bold)
     }
 
+    pub fn available_height(&self) -> f32 {
+        (self.layout.region.y + self.layout.region.h - self.layout.y).max(0.0)
+    }
+
     pub fn available_width(&self) -> f32 {
         (self.layout.region.x + self.layout.region.w - self.layout.x).max(0.0)
     }
@@ -103,9 +107,21 @@ impl Ui {
         self.next = id.max(1);
     }
 
-    pub fn interact(&mut self, rect: Rect) -> Response {
+    pub(crate) fn next_id(&mut self) -> u32 {
         let id = self.next;
         self.next = self.next.wrapping_add(1).max(1);
+        id
+    }
+
+    pub(crate) fn with_id(&mut self, seed: u32, index: u32, content: impl FnOnce(&mut Ui)) {
+        let parent = self.next;
+        self.next = (seed.wrapping_mul(0x9e3779b1) ^ index.wrapping_mul(0x85ebca77)).max(1);
+        content(self);
+        self.next = parent;
+    }
+
+    pub fn interact(&mut self, rect: Rect) -> Response {
+        let id = self.next_id();
         self.input.interact(id, rect, self.canvas.clip, self.enabled)
     }
 

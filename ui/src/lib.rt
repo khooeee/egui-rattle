@@ -2,6 +2,7 @@
 
 mod edit;
 pub mod input;
+mod layout;
 mod paint;
 mod scroll;
 mod slider;
