@@ -2,6 +2,14 @@
 #import "Painter.h"
 #import "Snapshot.h"
 
+static uint32_t modifiers(NSEvent *e) {
+    NSEventModifierFlags f = e.modifierFlags;
+    return ((f & NSEventModifierFlagShift) ? 1 : 0) |
+           ((f & NSEventModifierFlagOption) ? 2 : 0) |
+           ((f & NSEventModifierFlagCommand) ? 4 : 0) |
+           ((f & NSEventModifierFlagControl) ? 8 : 0);
+}
+
 @interface EGView ()
 @property (nonatomic, strong) EGPainter *painter;
 @property (nonatomic, strong) id<MTLCommandQueue> queue;
@@ -74,8 +82,12 @@
     CGPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     p.y = NSHeight(self.bounds) - p.y;
     self.pointer = p;
-    CGFloat dy = kind == Wheel ? -e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 20) : 0;
-    [self send:(EGEvent){.kind=kind, .x=p.x, .y=p.y, .delta=dy, .time_ms=(uint32_t)(uint64_t)(e.timestamp*1000.0)} text:nil];
+    CGFloat factor = kind == Wheel && !e.hasPreciseScrollingDeltas ? 20 : 1;
+    [self send:(EGEvent){.kind=kind, .x=p.x, .y=p.y,
+        .delta=kind == Wheel ? -e.scrollingDeltaY * factor : 0,
+        .delta_x=kind == Wheel ? -e.scrollingDeltaX * factor : 0,
+        .clicks=kind == Down || kind == Up ? (uint32_t)e.clickCount : 0,
+        .modifiers=modifiers(e), .time_ms=(uint32_t)(uint64_t)(e.timestamp*1000.0)} text:nil];
 }
 - (void)mouseDown:(NSEvent *)e { [self cancelComposition]; [self mouse:e kind:Down]; }
 - (void)mouseUp:(NSEvent *)e { [self mouse:e kind:Up]; }
@@ -112,6 +124,10 @@
         if ([s isEqual:@"x"]) key = Cut;
         if (e.keyCode == 123) key = Home;
         if (e.keyCode == 124) key = End;
+        if (e.keyCode == 126) key = UpKey;
+        if (e.keyCode == 125) key = DownKey;
+        if (e.keyCode == 51) key = Backspace;
+        if (e.keyCode == 117) key = Delete;
         if (!key) { [super keyDown:e]; return; }
     } else if ([e.characters isEqual:@" "]) {
         [self send:(EGEvent){.kind=Text, .key=SpaceKey} text:@" "];
@@ -126,6 +142,8 @@
             case 125: key = DownKey; break;
             case 115: key = Home; break;
             case 119: key = End; break;
+            case 116: key = PageUpKey; break;
+            case 121: key = PageDownKey; break;
             case 48: key = Tab; break;
             case 36: case 76: key = Enter; break;
             case 53: key = Escape; break;
@@ -133,7 +151,7 @@
         }
     }
     [self send:(EGEvent){.kind=Key, .key=key,
-        .modifiers=(e.modifierFlags & NSEventModifierFlagShift) != 0} text:nil];
+        .modifiers=modifiers(e)} text:nil];
 }
 - (void)insertText:(id)text {
     [self insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];

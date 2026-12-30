@@ -8,6 +8,7 @@ mod desktop;
 mod edit;
 mod gallery;
 mod layout;
+mod navigation;
 mod overlays;
 mod unicode;
 mod widgets;
@@ -139,6 +140,7 @@ fn main() {
     demos::run();
     desktop::run();
     edit::run();
+    navigation::run();
     widgets::run();
     gallery::run();
     layout::run();

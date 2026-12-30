@@ -7,11 +7,13 @@ typedef struct {
     float x, y, delta;
     uint32_t modifiers, time_ms;
     uint32_t replace_at, replace_len, mark_at, mark_len;
+    uint32_t clicks;
+    float delta_x;
 } EGEvent;
 
 enum { Paint, Move, Down, Up, Wheel, Key, Text, Blur, Mark, ViewportClosed, Access };
 enum { Backspace = 1, Delete, Left, Right, Home, End, Tab, Enter, Escape,
-       SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey, UndoKey, RedoKey };
+       SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey, UndoKey, RedoKey, PageUpKey, PageDownKey };
 typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 
 @class EGComposition;

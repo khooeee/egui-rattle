@@ -46,7 +46,7 @@ impl Ui {
             }
         }
         let key = self.key(r);
-        if range && event.modifiers != 0 {
+        if range && event.modifiers & SHIFT != 0 {
             *low = adjusted(*low, *high, key);
         } else {
             *high = adjusted(*high, limit, key).max(*low);

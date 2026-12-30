@@ -12,6 +12,11 @@ pub const MARK: u32 = 8;
 pub const VIEWPORT_CLOSED: u32 = 9;
 pub const ACCESS: u32 = 10;
 
+pub const SHIFT: u32 = 1;
+pub const OPTION: u32 = 2;
+pub const COMMAND: u32 = 4;
+pub const CONTROL: u32 = 8;
+
 pub const BACKSPACE: u32 = 1;
 pub const DELETE: u32 = 2;
 pub const LEFT: u32 = 3;
@@ -29,6 +34,8 @@ pub const DOWN_KEY: u32 = 14;
 pub const SPACE: u32 = 15;
 pub const UNDO: u32 = 16;
 pub const REDO: u32 = 17;
+pub const PAGE_UP: u32 = 18;
+pub const PAGE_DOWN: u32 = 19;
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -46,6 +53,8 @@ pub struct Event {
     pub replace_len: u32,
     pub mark_at: u32,
     pub mark_len: u32,
+    pub clicks: u32,
+    pub delta_x: f32,
 }
 
 impl Event {
@@ -63,6 +72,8 @@ impl Event {
             replace_len: 0,
             mark_at: 0,
             mark_len: 0,
+            clicks: 0,
+            delta_x: 0.0,
         }
     }
 }
@@ -204,7 +215,7 @@ impl Input {
             self.active = 0;
         }
         if event.kind == KEY && event.key == TAB {
-            self.advance_focus(event.modifiers != 0);
+            self.advance_focus(event.modifiers & SHIFT != 0);
         }
         // A typed Space can activate a widget or enter text. Pasting a
         // space has no key code and must never activate a focused button.

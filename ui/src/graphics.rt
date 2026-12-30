@@ -58,10 +58,7 @@ impl Ui {
         let mut w = 0.0;
         let mut h = 30.0f32;
         for span in spans {
-            let width = match self.styled_measure {
-                Some(f) => f(span.text, span.size, span.style()),
-                None => self.measure(span.text, span.size, span.bold),
-            };
+            let width = self.style_width(span.text, span.size, span.style());
             label.push_str(span.text);
             widths.push(width);
             w += width;
