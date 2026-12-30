@@ -51,5 +51,11 @@ pub fn run() {
     ui.begin(Rect::new(0.0, 0.0, 91.0, 80.0), Event::at(PAINT, 0.0, 0.0), "");
     ui.split(&mut left, 80, 80.0, |ui, i| assert_eq!(ui.available_width(), 40.0 + i as f32));
     assert_eq!(left, 80);
+    // A quick drag may reach AppKit as only a down and a distant up.
+    for e in [Event::at(PAINT, 0.0, 0.0), Event::at(DOWN, 82.0, 12.0), Event::at(UP, 177.0, 12.0)] {
+        ui.begin(screen(), e, "");
+        ui.split(&mut left, 80, 80.0, |_, _| {});
+    }
+    assert_eq!(left, 175);
     println!("Grid, nested panels and resizing passed");
 }

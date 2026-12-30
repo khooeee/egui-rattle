@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scripts/build
+bundle=".build/Rattle Gallery.app"
+mkdir -p "$bundle/Contents/MacOS"
+cp .build/gallery "$bundle/Contents/MacOS/gallery"
+cat > "$bundle/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleIdentifier</key><string>dev.egui-rattle.gallery</string>
+    <key>CFBundleName</key><string>Rattle Gallery</string>
+    <key>CFBundleExecutable</key><string>gallery</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+</dict></plist>
+PLIST
+codesign --force --sign - "$bundle"
+codesign --verify "$bundle"

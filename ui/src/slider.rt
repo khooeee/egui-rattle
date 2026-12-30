@@ -30,7 +30,7 @@ impl Ui {
         *high = rules::bound(*high, limit);
         *low = rules::bound(*low, *high);
         let event = self.event();
-        if r.held && (event.kind == MOVE || event.kind == DOWN) {
+        if (r.held && (event.kind == MOVE || event.kind == DOWN)) || self.input.released == r.id {
             let ratio = ((event.x - start) / width).max(0.0).min(1.0);
             let value = rules::bound((ratio * limit as f32 + 0.5) as u32, limit);
             if event.kind == DOWN {
@@ -86,7 +86,7 @@ impl Ui {
         if r.held && self.event().kind == DOWN {
             self.drag_origin = *value as f32 - self.input.x;
         }
-        if r.held && self.event().kind == MOVE {
+        if (r.held && self.event().kind == MOVE) || self.input.released == r.id {
             *value = rules::bound((self.drag_origin + self.input.x + 0.5).max(0.0) as u32, limit);
         }
         r.changed = old != *value;

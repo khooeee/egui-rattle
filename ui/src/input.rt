@@ -96,6 +96,7 @@ pub(crate) struct Input {
     pub event: Event,
     pub focus: u32,
     pub active: u32,
+    pub released: u32,
     pub hover: u32,
     pub x: f32,
     pub y: f32,
@@ -115,6 +116,7 @@ impl Input {
             event: Event::at(PAINT, -1.0, -1.0),
             focus: 0,
             active: 0,
+            released: 0,
             hover: 0,
             x: -1.0,
             y: -1.0,
@@ -148,6 +150,7 @@ impl Input {
     pub fn begin(&mut self, event: Event) {
         self.event = event;
         self.click = 0;
+        self.released = 0;
         if event.kind <= WHEEL {
             self.x = event.x;
             self.y = event.y;
@@ -192,6 +195,7 @@ impl Input {
         if event.kind == UP {
             // egui 0.38 defaults to six points of travel and a 0.8 second hold.
             let expired = event.time_ms.wrapping_sub(self.pressed_at) > 800;
+            self.released = self.active;
             self.click = rules::release(self.active, self.hover, self.dragged || expired);
             self.active = 0;
         }
