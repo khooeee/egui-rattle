@@ -1,0 +1,233 @@
+use crate::{browser::Browser, width};
+use egui::input::*;
+use egui::{Cursor, Event, HostCommand, Ui};
+
+fn editor(b: &mut Browser) {
+    b.page("Code Editor");
+    b.click("Code");
+    b.key(SELECT_ALL);
+    b.text("fn example() {}");
+    b.paint();
+    assert_eq!(b.app.pages.code_editor.code, "fn example() {}");
+    b.click("▸  Theme");
+    b.paint();
+    b.control("Keywords");
+    b.page("Code Example");
+    b.click("Increment");
+    assert_eq!(b.app.pages.code_example.age, 43.0);
+    b.page("Completion");
+    b.click("Type :smile …");
+    b.text(":rock");
+    b.paint();
+    b.key(ENTER);
+    assert_eq!(b.app.pages.completion.text, "🚀");
+    b.page("Text Edit");
+    b.click("Type something!");
+    b.key(SELECT_ALL);
+    b.text("Straße");
+    b.key(SELECT_ALL);
+    let mut e = Event::at(KEY, 0.0, 0.0);
+    e.modifiers = COMMAND;
+    e.key = 256 + 'y' as u32;
+    b.send(e, "");
+    assert_eq!(b.app.pages.text_edit.text, "STRASSE");
+    b.send(e, "");
+    assert_eq!(b.app.pages.text_edit.text, "strasse");
+    b.page("Text Layout");
+    b.click("Anywhere");
+    b.click("Fill the width of each row");
+    b.page("Undo Redo");
+    b.click("Checkbox with undo/redo");
+    assert!(b.app.pages.undo.state.checked);
+    b.paint();
+    b.click("Undo change");
+    assert!(!b.app.pages.undo.state.checked);
+    b.click("Redo change");
+    assert!(b.app.pages.undo.state.checked);
+    b.page("Font Book");
+    b.click("Filter characters");
+    b.text("!");
+    b.paint();
+    assert_eq!(b.app.pages.font_book.shown.len(), 1);
+    b.click("!");
+    assert_eq!(b.ui.copied, "!");
+}
+
+fn drawing(b: &mut Browser) {
+    b.page("Band");
+    assert!(b.ui.repaint);
+    b.click("Outside");
+    b.page("Bézier Curve");
+    b.click("Quadratic");
+    b.click("Control point 1");
+    let x = b.app.pages.bezier.points[0][0];
+    b.key(RIGHT);
+    assert_eq!(b.app.pages.bezier.points[0][0], x + 4.0);
+    b.page("Dancing Strings");
+    b.click("Colored");
+    b.click("Pause");
+    b.paint();
+    assert!(b.app.pages.strings.colored && !b.ui.repaint);
+    b.page("Frame");
+    let [x, y] = b.control("Inner margin").center();
+    for (kind, dx) in [(DOWN, 0.0), (MOVE, 22.0), (UP, 22.0)] {
+        b.send(Event::at(kind, x + dx, y), "");
+    }
+    assert!(b.app.pages.frame.frame.inner > 12.0);
+    b.page("Multi Touch");
+    for (kind, delta) in [(ZOOM, 1.5), (ROTATE, 0.25), (WHEEL, 50.0)] {
+        let mut e = Event::at(kind, 400.0, 350.0);
+        e.delta = delta;
+        b.send(e, "");
+    }
+    assert_eq!(b.app.pages.touch.zoom, 1.5);
+    assert_eq!(b.app.pages.touch.rotation, 0.25);
+    assert!(b.app.pages.touch.shift[1] < 0.0);
+    b.page("Scene");
+    let initial = b.app.pages.scene.scene.zoom;
+    let mut zoom = Event::at(ZOOM, 500.0, 400.0);
+    zoom.delta = 1.25;
+    b.send(zoom, "");
+    assert!(b.app.pages.scene.scene.zoom > initial);
+    b.page("Screenshot");
+    b.click("Take Screenshot");
+    assert!(matches!(b.ui.commands[0], HostCommand::Screenshot(7)));
+    let mut shot = Event::at(SCREENSHOT, 0.0, 0.0);
+    shot.key = 7;
+    b.ui.screenshot = egui::Texture::new(2, 2, vec![0; 16]);
+    b.send(shot, "");
+    assert!(b.app.pages.screenshot.image.is_some());
+}
+
+fn widgets(b: &mut Browser) {
+    b.page("Highlighting");
+    let [x, y] = b.control("Hover the button to highlight the label!").center();
+    b.send(Event::at(MOVE, x, y), "");
+    b.paint();
+    assert!(b.ui.canvas.shapes.iter().any(|s| matches!(s,
+        egui::Shape::Text(d,t,_,_) if t.starts_with("Hover me") && d.color==egui::ACCENT)));
+    b.page("Interactive Container");
+    b.click("Count");
+    b.click("+ 100");
+    assert_eq!(b.app.pages.container.count, 101);
+    b.click("Reset");
+    assert_eq!(b.app.pages.container.count, 0);
+    b.page("Misc Demos");
+    for i in 0..15 {
+        b.app.pages.misc.open = [false; 15];
+        b.app.pages.misc.open[i] = true;
+        b.paint();
+        if i == 1 {
+            assert!(!b.ui.accessibility.iter().any(|n| n.value.contains("hunter2")));
+        }
+    }
+    b.page("Panels");
+    b.click("Bottom panel");
+    assert!(!b.app.pages.panels.panels[3].collapsed);
+    b.page("Modals");
+    b.click("Open User Modal");
+    b.paint();
+    assert!(b.app.pages.modals.user);
+    b.click("Save");
+    b.paint();
+    assert!(b.app.pages.modals.save);
+    b.key(ESCAPE);
+    b.paint();
+    assert!(!b.app.pages.modals.save && b.app.pages.modals.user);
+    b.click("Cancel");
+    b.paint();
+    assert!(!b.app.pages.modals.user);
+    b.page("Popups");
+    b.click("Click, right-click and hover me!");
+    b.paint();
+    b.click("Open…");
+    assert_eq!(b.app.pages.popups.chosen, "Open…");
+    b.page("Scrolling");
+    b.click("Scroll to");
+    b.paint();
+    b.click("Scroll to bottom");
+    b.paint();
+    assert!(b.app.pages.scrolling.list.offset[1] > 100.0);
+    b.click("Stick to end");
+    b.paint();
+    assert!(b.app.pages.scrolling.tail_rows > 0);
+    b.page("Sliders");
+    b.click("Assign PI");
+    assert!((b.app.pages.sliders.value - std::f64::consts::PI).abs() < 0.0001);
+    b.click("Logarithmic");
+    assert!(!b.app.pages.sliders.logarithmic);
+    b.page("Table");
+    b.click("Thousands of mixed rows");
+    b.paint();
+    b.click("Reverse the order");
+    assert!(b.app.pages.table.reversed);
+    b.scroll(2500.0);
+    b.click_at(260.0, 380.0);
+    assert_eq!(b.app.pages.table.selected.len(), 1);
+    b.page("Tooltips");
+    b.click("Enabled");
+    assert!(!b.app.pages.tooltips.enabled);
+    b.page("Window Options");
+    b.click("Resizable");
+    assert!(!b.app.pages.window_options.window.resizable);
+    b.click("Close Window Options");
+    assert!(!b.app.pages.window_options.window.open);
+}
+
+fn diagnostics(b: &mut Browser) {
+    b.page("Clipboard Test");
+    b.click("Copy all");
+    assert_eq!(b.ui.copied, b.app.pages.clipboard.text);
+    b.click("Copy image");
+    assert!(matches!(b.ui.commands[0], HostCommand::CopyImage(_)));
+    b.page("Cursor Test");
+    let [x, y] = b.control("Crosshair").center();
+    b.send(Event::at(MOVE, x, y), "");
+    assert!(b.ui.cursor == Cursor::Crosshair);
+    b.page("Grid Test");
+    let [x, y] = b.control("Columns").center();
+    b.click_at(x, y);
+    assert_ne!(b.app.pages.grids.columns, 4.0);
+    b.page("ID Test");
+    assert_eq!(b.app.pages.ids.clashes, 1);
+    b.page("Input Event History");
+    b.key(LEFT);
+    b.key(LEFT);
+    assert_eq!(b.app.pages.events.history.entries.last().unwrap().details.len(), 2);
+    b.click("Clear");
+    assert!(b.app.pages.events.history.entries.is_empty());
+    b.page("Input Test");
+    b.click("Click");
+    assert_eq!(b.app.pages.inputs.history[1].entries.last().unwrap().summary, "Clicked");
+    b.page("Layout Test");
+    b.click("Horizontal wrapped");
+    assert!(b.app.pages.layouts.wrap);
+    b.page("Manual Layout Test");
+    b.click("Text field");
+    assert_eq!(b.app.pages.manual.kind, 2);
+    b.page("Tessellation Test");
+    let before = b.app.pages.tessellation.edges;
+    b.click("Show triangles");
+    assert_ne!(before, b.app.pages.tessellation.edges);
+    b.page("Window Resize Test");
+    b.click("Auto-sized");
+    assert!(!b.app.pages.windows.windows[0].open);
+    b.page("Files");
+    b.click("Open images…");
+    assert!(matches!(b.ui.commands[0], HostCommand::Open(41, _)));
+    let mut e = Event::at(FILES_CHOSEN, 0.0, 0.0);
+    e.key = 41;
+    b.send(e, "/tmp/a.png\0/tmp/b.svg");
+    assert_eq!(b.app.pages.files.paths.len(), 2);
+    b.send(Event::at(FILES_DROPPED, 500.0, 200.0), "/tmp/c.png");
+    assert_eq!(b.app.pages.files.paths[0], "/tmp/c.png");
+}
+
+pub fn run() {
+    let mut b = Browser::new(Ui::new(width));
+    editor(&mut b);
+    drawing(&mut b);
+    widgets(&mut b);
+    diagnostics(&mut b);
+    println!("Demo and diagnostic interactions passed");
+}

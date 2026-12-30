@@ -1,0 +1,85 @@
+use crate::App;
+use crate::catalog::{PAGES, TESTS};
+use egui::{ACCENT, FG, MUTED, Popup, Rect, Ui};
+
+impl App {
+    pub(crate) fn sidebar(&mut self, ui: &mut Ui) {
+        ui.set_next_id(100);
+        let mut light = self.light;
+        let r = ui.text_edit_singleline(&mut self.filter, "Filter");
+        ui.accessible_label(r, "Filter demos");
+        if ui.checkbox(&mut light, "Light theme").changed() {
+            self.light = light;
+            ui.repaint_viewport(1);
+        }
+        if ui.button("Notebook").clicked() {
+            self.notebook.window.open = true;
+        }
+        let hint = ui.remaining();
+        let list = Rect { h: (hint.h - 24.0).max(0.0), ..hint };
+        ui.panel(list, |ui| ui.scrolled(|ui| self.list(ui)));
+        let line = Rect::new(hint.x, hint.y + hint.h - 18.0, hint.w, 18.0);
+        ui.canvas.text(line, "⌘-click opens a new tab", 11.0, false, MUTED);
+    }
+
+    fn list(&mut self, ui: &mut Ui) {
+        let wanted = self.filter.trim().to_lowercase();
+        let visible = self.dock.visible();
+        let start = ui.remaining();
+        let mut y = start.y;
+        for i in 0..PAGES.len() {
+            let page = &PAGES[i];
+            if !wanted.is_empty() && !page.name.to_lowercase().contains(&wanted) {
+                continue;
+            }
+            if wanted.is_empty() && (i == 1 || i == TESTS || i == TESTS + 11) {
+                let title = Rect::new(start.x + 8.0, y + 8.0, start.w, 20.0);
+                ui.canvas.text(
+                    title,
+                    if i == 1 {
+                        "DEMOS"
+                    } else if i == TESTS {
+                        "TESTS"
+                    } else {
+                        "MAC"
+                    },
+                    11.0,
+                    true,
+                    MUTED,
+                );
+                y += 30.0;
+            }
+            let row = Rect::new(start.x, y, start.w - 6.0, 26.0);
+            y += 26.0;
+            ui.with_id(0x51de, i as u32, |ui| {
+                let r = ui.interact(row);
+                let on = visible.contains(&(i as u32));
+                ui.describe(r, egui::access::ROW, page.name, if on { "1" } else { "0" });
+                if on || r.hovered || r.focused {
+                    ui.canvas.fill(row, 5.0, if on { 0x204942 } else { 0x355064 });
+                }
+                let text = Rect::new(row.x + 8.0, row.y, row.w - 10.0, row.h);
+                ui.canvas.text(text, page.name, 13.0, on, if on { ACCENT } else { FG });
+                if r.clicked() {
+                    let more = ui.event().modifiers & egui::input::COMMAND != 0;
+                    self.open(i as u32, more);
+                }
+                Popup::menu().context(ui, r, |ui| {
+                    if ui.menu_item("Open").clicked() {
+                        self.open(i as u32, false);
+                    }
+                    if ui.menu_item("Open in new tab").clicked() {
+                        self.open(i as u32, true);
+                    }
+                    if on
+                        && (visible.len() > 1 || self.dock.group(i as u32).map_or(false, |g| g.len() > 1))
+                        && ui.menu_item("Close").clicked()
+                    {
+                        self.dock.close(i as u32);
+                    }
+                });
+            });
+        }
+        ui.allocate(1.0, y - start.y);
+    }
+}

@@ -1,0 +1,31 @@
+use egui::{FG, Slider, Ui};
+
+pub struct Boxes {
+    size: [f32; 2],
+    radius: f32,
+    stroke: f32,
+    count: f64,
+}
+
+impl Boxes {
+    pub fn new() -> Self {
+        Self { size: [64.0, 32.0], radius: 5.0, stroke: 2.0, count: 1.0 }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.slider_f32(&mut self.size[0], Slider::new(0.0, 500.0).text("Width"));
+        ui.slider_f32(&mut self.size[1], Slider::new(0.0, 500.0).text("Height"));
+        ui.slider_f32(&mut self.radius, Slider::new(0.0, 50.0).text("Corner radius"));
+        ui.slider_f32(&mut self.stroke, Slider::new(0.0, 10.0).text("Stroke width"));
+        Slider::new(0.0, 8.0).integer().text("Boxes").show(ui, &mut self.count);
+        ui.wrapped(|ui| {
+            for _ in 0..self.count as usize {
+                let r = ui.allocate(self.size[0], self.size[1]);
+                ui.canvas.faded(0.5, |c| c.fill(r, self.radius, FG));
+                if self.stroke > 0.0 {
+                    ui.canvas.stroke(r, self.radius, FG, self.stroke);
+                }
+            }
+        });
+    }
+}

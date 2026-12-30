@@ -1,0 +1,32 @@
+use egui::{Cursor, Ui};
+
+const CURSORS: [(Cursor, &str); 17] = [
+    (Cursor::Arrow, "Arrow"),
+    (Cursor::Text, "Text"),
+    (Cursor::Link, "Link"),
+    (Cursor::Crosshair, "Crosshair"),
+    (Cursor::Grab, "Grab"),
+    (Cursor::Grabbing, "Grabbing"),
+    (Cursor::ResizeHorizontal, "Resize horizontal"),
+    (Cursor::ResizeVertical, "Resize vertical"),
+    (Cursor::Forbidden, "Forbidden"),
+    (Cursor::Copy, "Copy"),
+    (Cursor::Context, "Context menu"),
+    (Cursor::VerticalText, "Vertical text"),
+    (Cursor::ZoomIn, "Zoom in"),
+    (Cursor::ZoomOut, "Zoom out"),
+    (Cursor::ResizeDownRight, "Resize down right"),
+    (Cursor::ResizeDownLeft, "Resize down left"),
+    (Cursor::Alias, "Alias"),
+];
+
+pub fn show(ui: &mut Ui) {
+    ui.heading("Hover to switch the pointer:");
+    ui.wrapped(|ui| {
+        for (cursor, name) in CURSORS {
+            if ui.button(name).hovered {
+                ui.cursor = cursor;
+            }
+        }
+    });
+}

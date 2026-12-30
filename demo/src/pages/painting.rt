@@ -1,0 +1,88 @@
+// Adapted from egui_demo_lib 0.38.1 painting.rs, MIT. See LICENSE-egui.
+use super::parts::stroke_edit;
+use egui::input::{DOWN, MOVE};
+use egui::{LINE, Rect, Rgba, Stroke, Ui};
+
+pub struct Painting {
+    pub lines: Vec<Vec<[f32; 2]>>,
+    pub stroke: Stroke,
+}
+
+impl Painting {
+    pub fn new() -> Self {
+        Self { lines: Vec::new(), stroke: Stroke::new(3.0, Rgba::rgb(0x19c864)) }
+    }
+
+    // The second window shows the same drawing.
+    pub fn show(&mut self, ui: &mut Ui, preview: bool) {
+        if !preview {
+            ui.row(|ui| {
+                let before = self.stroke;
+                ui.label("Stroke");
+                stroke_edit(ui, &mut self.stroke, "Stroke");
+                let undo = ui.button("Undo").clicked();
+                let clear = ui.button("Clear painting").clicked();
+                if undo {
+                    self.lines.pop();
+                }
+                if clear {
+                    self.lines.clear();
+                }
+                if undo || clear || before != self.stroke {
+                    ui.repaint_viewport(1);
+                }
+            });
+        }
+        let r = ui.allocate(ui.available_width(), ui.available_height());
+        ui.canvas.fill(r, 10.0, 0x10151f);
+        ui.canvas.stroke(r, 10.0, LINE, 1.0);
+        let paper = r.inset(4.0);
+        if paper.w <= 0.0 || paper.h <= 0.0 {
+            return;
+        }
+        if !preview {
+            self.draw(ui, paper);
+        }
+        ui.panel(paper, |ui| {
+            if self.lines.is_empty() {
+                let prompt = if preview { "Draw in the main window." } else { "Drag here to paint." };
+                let hint = Rect::new(paper.x + 16.0, paper.y + 8.0, paper.w - 32.0, 30.0);
+                ui.canvas.text(hint, prompt, 14.0, false, egui::MUTED);
+            }
+            for line in &self.lines {
+                let mut path = Vec::new();
+                for p in line {
+                    path.push([paper.x + p[0] * paper.w, paper.y + p[1] * paper.h]);
+                }
+                if path.len() == 1 {
+                    let (color, r) = (self.stroke.color, self.stroke.width * 0.5);
+                    ui.canvas.faded(color.alpha(), |c| c.circle(path[0], r, color.hex()));
+                }
+                ui.canvas.path(&path, false, Rgba::CLEAR, self.stroke);
+            }
+        });
+    }
+
+    fn draw(&mut self, ui: &mut Ui, paper: Rect) {
+        let response = ui.interact(paper);
+        if response.hovered {
+            ui.cursor = egui::Cursor::Crosshair;
+        }
+        let e = ui.event();
+        if response.held && e.kind == DOWN {
+            self.lines.push(Vec::new());
+        }
+        if (response.held && (e.kind == DOWN || e.kind == MOVE)) || ui.drag_stopped(response) {
+            if let Some(path) = self.lines.last_mut() {
+                let p = [
+                    ((e.x - paper.x) / paper.w).clamp(0.0, 1.0),
+                    ((e.y - paper.y) / paper.h).clamp(0.0, 1.0),
+                ];
+                if path.last() != Some(&p) {
+                    path.push(p);
+                    ui.repaint_viewport(1);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,14 @@
+use egui::Ui;
+
+pub fn show(ui: &mut Ui) {
+    ui.paragraph("Rest the pointer on either one to highlight the other.");
+    ui.space(12.0);
+    let label = ui.hover_label("Hover me to highlight the button!");
+    let button = ui.button("Hover the button to highlight the label!");
+    if label.hovered {
+        ui.highlight(button.id);
+    }
+    if button.hovered {
+        ui.highlight(label.id);
+    }
+}

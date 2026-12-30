@@ -3,6 +3,7 @@ use egui::input::*;
 use egui::{Event, Rect, Ui};
 
 mod arrange;
+mod browser;
 mod collections;
 mod containers;
 mod demos;
@@ -13,6 +14,7 @@ mod flexible;
 mod gallery;
 mod graphics;
 mod host;
+mod interactions;
 mod layout;
 mod navigation;
 mod numbers;
@@ -140,6 +142,15 @@ fn trace() {
         }
         println!("trace {} {}", v[0], result);
     }
+    // Compare smart aim over symmetric, signed and fractional ranges.
+    for scale in [0.001, 1.0, 250.0] {
+        for i in -64..=64 {
+            let low = (i as f64 - 0.25) * scale;
+            let high = (i as f64 + 1.25) * scale;
+            let picked = egui::number::simplest(low, high);
+            println!("trace aim {:.8}", picked);
+        }
+    }
 }
 
 fn main() {
@@ -156,6 +167,7 @@ fn main() {
     navigation::run();
     widgets::run();
     gallery::run();
+    interactions::run();
     host::run();
     layout::run();
     flexible::run();

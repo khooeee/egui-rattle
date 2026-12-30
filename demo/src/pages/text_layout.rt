@@ -1,0 +1,108 @@
+use super::parts::choices;
+use crate::lorem::LOREM_LONG;
+use egui::{Drag, FG, Grid, TextLayout, Ui};
+
+pub struct TextLayoutDemo {
+    pub rows: f64,
+    anywhere: u32,
+    overflow: u32,
+    spacing: f32,
+    line_height: f32,
+    align: u32,
+    justify: bool,
+    poem: u32,
+}
+
+const NAMES: [&str; 8] = [
+    "Max rows",
+    "Line break",
+    "Overflow character",
+    "Extra letter spacing",
+    "Line height",
+    "Horizontal align",
+    "Justify",
+    "Text",
+];
+const MARKS: [Option<char>; 4] = [None, Some('…'), Some('—'), Some('-')];
+
+const HAMLET: &str = "To be, or not to be, that is the question:\nWhether ’tis nobler in the mind to suffer\nThe slings and arrows of outrageous fortune,\nOr to take arms against a sea of troubles\nAnd by opposing end them. To die—to sleep,\nNo more; and by a sleep to say we end\nThe heart-ache and the thousand natural shocks\nThat flesh is heir to: ’tis a consummation\nDevoutly to be wish’d.\n\n– William Shakespeare, Hamlet";
+
+impl TextLayoutDemo {
+    pub fn new() -> Self {
+        Self {
+            rows: 1000.0,
+            anywhere: 0,
+            overflow: 1,
+            spacing: 0.0,
+            line_height: 0.0,
+            align: 0,
+            justify: false,
+            poem: 0,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        Grid { gap: [16.0, 4.0], ..Grid::new(2) }.show(ui, NAMES.len(), |ui, row, col| {
+            if col == 0 {
+                ui.label(NAMES[row]);
+                return;
+            }
+            ui.row(|ui| self.control(ui, row));
+        });
+        ui.separator();
+        let layout = TextLayout {
+            max_rows: self.rows as usize,
+            anywhere: self.anywhere == 1,
+            overflow: MARKS[self.overflow as usize],
+            spacing: self.spacing,
+            line_height: self.line_height,
+            align: self.align as f32 * 0.5,
+            justify: self.justify,
+            ..TextLayout::new(14.0, FG)
+        };
+        let text = if self.poem == 1 { HAMLET } else { LOREM_LONG };
+        ui.scrolled(|ui| {
+            ui.text_block(text, &layout);
+        });
+    }
+
+    fn control(&mut self, ui: &mut Ui, row: usize) {
+        match row {
+            0 => {
+                let r = Drag::range(1.0, 1000.0).integer().show(ui, &mut self.rows);
+                ui.accessible_label(r, NAMES[0]);
+            }
+            1 => {
+                ui.radio_value(&mut self.anywhere, 0, "Between words");
+                ui.radio_value(&mut self.anywhere, 1, "Anywhere");
+            }
+            2 => {
+                choices(ui, &mut self.overflow, &["None", "…", "—", "-"]);
+            }
+            3 => {
+                let r = ui.drag_f32(&mut self.spacing, Drag::range(-2.0, 20.0).speed(0.05));
+                ui.accessible_label(r, NAMES[3]);
+            }
+            4 => {
+                let mut custom = (self.line_height > 0.0) as u32;
+                if choices(ui, &mut custom, &["Default", "Custom"]) {
+                    self.line_height = if custom == 1 { 24.0 } else { 0.0 };
+                }
+                if custom == 1 {
+                    let options = Drag { suffix: " pt", ..Drag::range(8.0, 80.0).speed(0.2) };
+                    let r = ui.drag_f32(&mut self.line_height, options);
+                    ui.accessible_label(r, NAMES[4]);
+                }
+            }
+            5 => {
+                choices(ui, &mut self.align, &["Left", "Center", "Right"]);
+            }
+            6 => {
+                ui.checkbox(&mut self.justify, "Fill the width of each row");
+            }
+            _ => {
+                choices(ui, &mut self.poem, &["Lorem ipsum", "Hamlet"]);
+            }
+        }
+    }
+}

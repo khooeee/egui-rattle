@@ -1,4 +1,5 @@
-use demo::Gallery;
+use crate::browser::Browser;
+use demo::PAGES;
 use egui::input::*;
 use egui::{Canvas, Event, Rect, Ui};
 
@@ -10,6 +11,7 @@ unsafe extern "C" {
         height: u32,
         label: *const u8,
         len: usize,
+        scale: u32,
     );
 }
 
@@ -18,115 +20,92 @@ extern "C" fn render(canvas: *const Canvas) {
     metal::render(unsafe { &*canvas });
 }
 
-struct Scene {
-    ui: Ui,
-    gallery: Gallery,
-    screen: Rect,
+fn save(b: &mut Browser, label: &str) {
+    b.paint();
+    unsafe {
+        eg_test_gallery(
+            &b.ui.canvas,
+            render,
+            b.screen.w as u32,
+            b.screen.h as u32,
+            label.as_bytes().as_ptr(),
+            label.len(),
+            b.ui.host.scale as u32,
+        );
+    }
 }
 
-impl Scene {
-    fn send(&mut self, event: Event, text: &str) {
-        self.ui.begin(self.screen, event, text);
-        self.gallery.show(&mut self.ui, self.screen, 360);
-        self.ui.end();
-    }
-
-    fn click(&mut self, x: f32, y: f32) {
-        for kind in [MOVE, DOWN, UP] {
-            self.send(Event::at(kind, x, y), "");
+fn run_scale(scale: f32) {
+    let mut ui = Ui::new(metal::width);
+    ui.styled_measure = Some(metal::styled_width);
+    ui.host = metal::host(scale);
+    let mut b = Browser::new(ui);
+    save(&mut b, "initial");
+    b.click("Click me!");
+    b.click("Second");
+    b.click("Write something here");
+    b.text("Hello, Rattle!  •  café");
+    assert_eq!(b.app.pages.gallery.text, "Hello, Rattle!  •  café");
+    assert!(b.app.pages.gallery.checked && b.app.pages.gallery.choice == 1);
+    save(&mut b, "edited");
+    b.click("Take your pick");
+    save(&mut b, "choices");
+    b.click("Third");
+    assert_eq!(b.app.pages.gallery.choice, 2);
+    b.paint();
+    b.click("Reset");
+    b.send(Event::at(BLUR, -1.0, -1.0), "");
+    save(&mut b, "reset");
+    b.screen = Rect::new(0.0, 0.0, 480.0, 360.0);
+    save(&mut b, "compact");
+    b.scroll(1600.0);
+    save(&mut b, "bottom");
+    b.screen = Rect::new(0.0, 0.0, 1024.0, 760.0);
+    b.scroll(-1600.0);
+    for page in &PAGES {
+        b.page(page.name);
+        if page.name == "SVG Test" {
+            let mut images = 0;
+            for shape in &b.ui.canvas.shapes {
+                if let egui::Shape::Texture(_, image) = shape {
+                    assert_eq!(image.width(), (if images == 0 { 32.0 } else { 256.0 } * scale) as u32);
+                    images += 1;
+                }
+            }
+            assert_eq!(images, 2);
         }
+        let file = page.file.trim_end_matches(".rs").replace('/', "-");
+        save(&mut b, if file.is_empty() { "files" } else { &file });
     }
-
-    fn save(&mut self, label: &str) {
-        let mut e = Event::at(PAINT, -1.0, -1.0);
-        e.time_ms = 1360;
-        self.send(e, "");
-        unsafe {
-            eg_test_gallery(
-                &self.ui.canvas,
-                render,
-                self.screen.w as u32,
-                self.screen.h as u32,
-                label.as_bytes().as_ptr(),
-                label.len(),
-            );
-        }
+    b.page("Drag and Drop");
+    let [x, y] = b.control("Item A").center();
+    let [to, line] = b.control("Item F").center();
+    b.send(Event::at(DOWN, x, y), "");
+    b.send(Event::at(MOVE, to, line + 8.0), "");
+    b.send(Event::at(UP, to, line + 8.0), "");
+    assert_eq!(b.app.pages.board.columns[1], vec![4, 5, 0, 6]);
+    save(&mut b, "board");
+    b.page("Painting");
+    for (kind, x, y) in [(DOWN, 355.0, 490.0), (MOVE, 480.0, 610.0), (UP, 735.0, 335.0)] {
+        b.send(Event::at(kind, x, y), "");
     }
+    assert_eq!(b.app.pages.painting.lines[0].len(), 3);
+    save(&mut b, "painted");
+    b.click("Notebook");
+    b.paint();
+    b.click("Write a note…");
+    b.text("Try the notebook\nDrag the divider to resize the list.\n");
+    let mut mark = Event::at(MARK, 0.0, 0.0);
+    mark.mark_at = 2;
+    b.send(mark, "入力");
+    save(&mut b, "notebook");
+    assert_eq!(b.ui.ime.marked_end - b.ui.ime.marked_start, 2);
+    b.text("入力");
+    b.click("Copy  ▾");
+    save(&mut b, "menu");
 }
 
 pub fn run() {
-    let mut s = Scene {
-        ui: Ui::new(metal::width),
-        gallery: Gallery::new(),
-        screen: Rect::new(0.0, 0.0, 740.0, 800.0),
-    };
-    s.save("initial");
-    s.click(655.0, 44.0);
-    s.click(250.0, 357.0);
-    s.click(320.0, 406.0);
-    s.click(524.75, 549.0); // Three quarters of the 393-point track.
-    s.click(240.0, 215.0);
-    s.send(Event::at(TEXT, 0.0, 0.0), "Hello, Rattle!  •  café");
-    assert_eq!(s.gallery.text.as_str(), "Hello, Rattle!  •  café");
-    assert!(s.gallery.checked && s.gallery.count == 1 && s.gallery.choice == 1);
-    assert_eq!(s.gallery.value, 270);
-    s.save("edited");
-    s.click(250.0, 501.0);
-    s.save("choices");
-    s.click(250.0, 629.0);
-    assert_eq!(s.gallery.choice, 2);
-    s.screen = Rect::new(0.0, 0.0, 480.0, 360.0);
-    s.save("compact");
-    let mut scroll = Event::at(WHEEL, 230.0, 210.0);
-    scroll.delta = 1600.0;
-    s.send(scroll, "");
-    s.save("bottom");
-    s.screen = Rect::new(0.0, 0.0, 740.0, 800.0);
-    s.send(scroll, "");
-    s.click(250.0, 607.0);
-    assert!(s.gallery.animate);
-    s.click(250.0, 404.0);
-    s.send(scroll, "");
-    s.save("expanded");
-    s.click(672.0, 765.0);
-    // Remove the focus ring to compare Reset with the initial image.
-    s.send(Event::at(BLUR, -1.0, -1.0), "");
-    s.save("reset");
-    assert!(s.gallery.count == 0 && !s.gallery.checked && s.gallery.text.is_empty());
-
-    s.click(451.0, 43.0);
-    s.click(244.0, 220.0);
-    s.send(Event::at(TEXT, 0.0, 0.0), "Try the notebook\nDrag the divider to resize the list.\n");
-    let mut mark = Event::at(MARK, 0.0, 0.0);
-    mark.mark_at = 2;
-    s.send(mark, "入力");
-    assert_eq!(s.ui.ime.marked_end - s.ui.ime.marked_start, 2);
-    s.save("notebook");
-    s.send(Event::at(TEXT, 0.0, 0.0), "入力");
-    s.click(105.0, 177.0);
-    s.save("menu");
-    s.send(Event::at(BLUR, -1.0, -1.0), "");
-    s.click(655.0, 137.0);
-    s.click(348.0, 44.0);
-    assert!(s.gallery.demos.open);
-    s.click(81.0, 203.0);
-    s.save("table");
-    s.click(253.0, 155.0);
-    assert_eq!(s.gallery.demos.tab, 1);
-    s.send(Event::at(DOWN, 75.0, 248.0), "");
-    s.send(Event::at(MOVE, 320.0, 292.0), "");
-    s.send(Event::at(UP, 320.0, 292.0), "");
-    assert_eq!(s.gallery.demos.board.columns[1], vec![4, 5, 0, 6]);
-    s.save("board");
-    s.click(403.0, 155.0);
-    assert_eq!(s.gallery.demos.tab, 2);
-    for (kind, x, y) in [(DOWN, 155.0, 490.0), (MOVE, 280.0, 610.0), (UP, 535.0, 335.0)] {
-        s.send(Event::at(kind, x, y), "");
-    }
-    assert_eq!(s.gallery.demos.drawing.lines[0].len(), 3);
-    s.save("painting");
-    s.click(569.0, 155.0);
-    assert_eq!(s.gallery.demos.tab, 3);
-    s.save("strings");
-    assert!(s.ui.repaint);
+    run_scale(1.0);
+    run_scale(2.0);
 }

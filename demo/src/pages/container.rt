@@ -1,0 +1,41 @@
+use egui::{ACCENT, FG, Frame, Rect, Rgba, Stroke, Ui};
+
+pub struct Container {
+    pub count: u32,
+}
+
+impl Container {
+    pub fn new() -> Self {
+        Self { count: 0 }
+    }
+
+    // The box is one large button. Its children are drawn later, so they
+    // receive clicks first.
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.prose("Call `interact` for the whole area first, then add the widgets on top of it.");
+        let slot = ui.allocate(ui.available_width().min(340.0), 150.0);
+        let r = ui.interact(slot);
+        ui.describe(r, egui::access::BUTTON, "Count", &self.count.to_string());
+        let lit = r.hovered || r.focused;
+        let stroke = Stroke::new(1.0, Rgba::rgb(if lit { ACCENT } else { egui::LINE }));
+        let fill = Rgba::rgb(if r.held { 0x204942 } else { 0x212a39 });
+        Frame { fill, stroke, ..Frame::canvas() }.paint(ui, slot);
+        if r.clicked() {
+            self.count += 1;
+        }
+        let text = self.count.to_string();
+        let w = ui.measure(&text, 32.0, true);
+        let at = Rect::new(slot.x + (slot.w - w) * 0.5, slot.y + 30.0, w + 4.0, 44.0);
+        ui.canvas.text(at, &text, 32.0, true, if lit { ACCENT } else { FG });
+        ui.panel(Rect::new(slot.x + 12.0, slot.y + 108.0, slot.w - 24.0, 30.0), |ui| {
+            ui.row(|ui| {
+                if ui.button("Reset").clicked() {
+                    self.count = 0;
+                }
+                if ui.button("+ 100").clicked() {
+                    self.count += 100;
+                }
+            });
+        });
+    }
+}

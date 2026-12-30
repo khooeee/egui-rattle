@@ -1,0 +1,164 @@
+use super::parts::choices;
+use egui::{Drag, Frame, Layout, Rect, Ui, Window, WindowDrag};
+
+pub struct WindowOptions {
+    title: String,
+    pub window: Window,
+    movable: bool,
+    drag: u32,
+    anchored: bool,
+    corner: [u32; 2],
+    offset: [f32; 2],
+    disabled_at: Option<u32>,
+}
+
+const ID: u32 = 0x30001;
+
+struct Flags {
+    title_bar: bool,
+    closable: bool,
+    collapsible: bool,
+    resizable: bool,
+    constrain: bool,
+    scroll: [bool; 2],
+}
+
+impl Flags {
+    fn of(w: &Window) -> Self {
+        Self {
+            title_bar: w.title_bar,
+            closable: w.closable,
+            collapsible: w.collapsible,
+            resizable: w.resizable,
+            constrain: w.constrain,
+            scroll: w.scroll,
+        }
+    }
+
+    fn apply(&self, w: &mut Window) {
+        w.title_bar = self.title_bar;
+        w.closable = self.closable;
+        w.collapsible = self.collapsible;
+        w.resizable = self.resizable;
+        w.constrain = self.constrain;
+        w.scroll = self.scroll;
+    }
+}
+
+fn switches(ui: &mut Ui, w: &mut Flags, movable: &mut bool) {
+    ui.checkbox(&mut w.title_bar, "Title bar");
+    ui.checkbox(&mut w.closable, "Closable");
+    ui.checkbox(&mut w.collapsible, "Collapsible");
+    let r = ui.checkbox(movable, "Movable");
+    ui.tooltip(r, "Can the window be moved by dragging?");
+    ui.checkbox(&mut w.resizable, "Resizable");
+    let r = ui.checkbox(&mut w.constrain, "Constrain");
+    ui.tooltip(r, "Keep the window inside the app");
+    ui.checkbox(&mut w.scroll[0], "Scroll sideways");
+    ui.checkbox(&mut w.scroll[1], "Scroll up and down");
+}
+
+impl WindowOptions {
+    pub fn new() -> Self {
+        let mut window = Window::new(ID, Rect::new(280.0, 170.0, 430.0, 420.0));
+        window.open = true;
+        window.scroll = [true, true];
+        Self {
+            title: String::from("Window Options"),
+            window,
+            movable: true,
+            drag: 0,
+            anchored: false,
+            corner: [2, 0],
+            offset: [0.0; 2],
+            disabled_at: None,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.paragraph("The floating window contains its own settings.");
+        ui.row(|ui| {
+            if ui.button("Open the window").clicked() {
+                self.window.open = true;
+            }
+            if ui.button("Reset").clicked() {
+                *self = Self::new();
+            }
+        });
+        if let Some(at) = self.disabled_at {
+            if ui.time_ms.wrapping_sub(at) > 2000 {
+                self.disabled_at = None;
+            }
+            ui.request_repaint();
+        }
+        let movable = self.movable;
+        self.window.enabled = self.disabled_at.is_none();
+        self.window.drag = match self.drag {
+            _ if !movable => WindowDrag::Off,
+            0 => WindowDrag::TitleBar,
+            _ => WindowDrag::Anywhere,
+        };
+        let part = |i: u32| i as f32 * 0.5;
+        self.window.anchor = if self.anchored {
+            Some(([part(self.corner[0]), part(self.corner[1])], self.offset))
+        } else {
+            None
+        };
+        // Lend the window out while its contents edit the other settings.
+        let mut w = std::mem::replace(&mut self.window, Window::new(ID, Rect::new(0.0, 0.0, 0.0, 0.0)));
+        let mut flags = Flags::of(&w);
+        let title = self.title.clone();
+        let on_top = w.on_top(ui);
+        let mut close = false;
+        w.show(ui, &title, |ui| close = self.inside(ui, &mut flags, on_top));
+        flags.apply(&mut w);
+        w.open &= !close;
+        self.window = w;
+    }
+
+    fn inside(&mut self, ui: &mut Ui, w: &mut Flags, on_top: bool) -> bool {
+        ui.row(|ui| {
+            ui.label("Title");
+            let slot = ui.allocate(240.0, 32.0);
+            ui.panel(slot, |ui| {
+                ui.text_edit_singleline(&mut self.title, "Title");
+            });
+        });
+        ui.arrange(Layout::row(), |ui| {
+            Frame::group().show(ui, |ui| switches(ui, w, &mut self.movable));
+            Frame::group().show(ui, |ui| {
+                ui.checkbox(&mut self.anchored, "Anchored");
+                ui.enabled_if(self.anchored, |ui| {
+                    ui.row(|ui| {
+                        choices(ui, &mut self.corner[0], &["Left", "Center", "Right"]);
+                    });
+                    ui.row(|ui| {
+                        choices(ui, &mut self.corner[1], &["Top", "Middle", "Bottom"]);
+                    });
+                    ui.row(|ui| {
+                        ui.label("Offset");
+                        let r = ui.drag_f32(&mut self.offset[0], Drag::new());
+                        ui.accessible_label(r, "Offset x");
+                        let r = ui.drag_f32(&mut self.offset[1], Drag::new());
+                        ui.accessible_label(r, "Offset y");
+                    });
+                });
+            });
+        });
+        ui.row(|ui| {
+            ui.label("Drag to move");
+            choices(ui, &mut self.drag, &["The title bar", "Anywhere"]);
+        });
+        ui.separator();
+        ui.label(&format!("This window is on top: {}.", if on_top { "yes" } else { "no" }));
+        let mut close = false;
+        ui.row(|ui| {
+            if ui.button("Disable for 2 seconds").clicked() {
+                self.disabled_at = Some(ui.time_ms);
+                ui.request_repaint();
+            }
+            close = ui.button("Close").clicked();
+        });
+        close
+    }
+}

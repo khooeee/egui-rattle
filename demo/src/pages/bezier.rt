@@ -1,0 +1,102 @@
+use super::parts::stroke_edit;
+use egui::{Cursor, Frame, Grid, Mesh, Rect, Rgba, Stroke, Ui, curve};
+
+pub struct Bezier {
+    cubic: u32,
+    pub points: [[f32; 2]; 4],
+    curve: Stroke,
+    fill: Rgba,
+    lines: Stroke,
+    bounds: Stroke,
+    colors: bool,
+}
+
+const RADIUS: f32 = 8.0;
+
+impl Bezier {
+    pub fn new() -> Self {
+        Self {
+            cubic: 1,
+            points: [[50.0, 50.0], [60.0, 250.0], [200.0, 200.0], [250.0, 50.0]],
+            curve: Stroke::new(2.0, Rgba::rgb(0x19c864)),
+            fill: Rgba::rgb(0x326496).fade(0.4),
+            lines: Stroke::new(1.0, Rgba::rgb(0xff5050).fade(0.5)),
+            bounds: Stroke::new(0.0, Rgba::rgb(0x90ee90).fade(0.5)),
+            colors: false,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.tree_node("Colors", &mut self.colors, |ui| {
+            let names = ["Fill", "Curve", "Control lines", "Bounding box"];
+            Grid::new(2).striped().show(ui, 4, |ui, row, col| {
+                if col == 0 {
+                    ui.label(names[row]);
+                    return;
+                }
+                match row {
+                    0 => {
+                        let r = ui.color_edit(&mut self.fill, true);
+                        ui.accessible_label(r, "Fill");
+                    }
+                    1 => stroke_edit(ui, &mut self.curve, names[row]),
+                    2 => stroke_edit(ui, &mut self.lines, names[row]),
+                    _ => stroke_edit(ui, &mut self.bounds, names[row]),
+                }
+            });
+        });
+        ui.set_local_id(900);
+        ui.row(|ui| {
+            ui.radio_value(&mut self.cubic, 0, "Quadratic");
+            ui.radio_value(&mut self.cubic, 1, "Cubic");
+        });
+        ui.weak("Only convex curves can be filled accurately.");
+        Frame::canvas().show(ui, |ui| self.canvas(ui));
+    }
+
+    fn canvas(&mut self, ui: &mut Ui) {
+        let area = ui.allocate(ui.available_width(), ui.available_height().max(280.0));
+        let n = 3 + self.cubic as usize;
+        let mut on_screen = Vec::new();
+        let mut handles = Vec::new();
+        for i in 0..n {
+            let p = self.points[i];
+            let at = [area.x + p[0], area.y + p[1]];
+            let r = ui.interact(Rect::new(at[0] - RADIUS, at[1] - RADIUS, 2.0 * RADIUS, 2.0 * RADIUS));
+            let by = ui.drag_delta(r);
+            let key = if r.focused && ui.event().kind == egui::input::KEY { ui.event().key } else { 0 };
+            let step = match key {
+                egui::input::LEFT => [-4.0, 0.0],
+                egui::input::RIGHT => [4.0, 0.0],
+                egui::input::UP_KEY => [0.0, -4.0],
+                egui::input::DOWN_KEY => [0.0, 4.0],
+                _ => [0.0, 0.0],
+            };
+            self.points[i] =
+                [(p[0] + by[0] + step[0]).clamp(0.0, area.w), (p[1] + by[1] + step[1]).clamp(0.0, area.h)];
+            let at = [area.x + self.points[i][0], area.y + self.points[i][1]];
+            ui.describe(r, egui::access::BUTTON, &format!("Control point {}", i + 1), "");
+            if r.hovered || r.held {
+                ui.cursor = if r.held { Cursor::Grabbing } else { Cursor::Grab };
+            }
+            handles.push((at, r.hovered || r.held || r.focused));
+            on_screen.push(at);
+        }
+        let path = curve::bezier(&on_screen);
+        let mut shape = Mesh::new();
+        shape.fill(&path, self.fill);
+        shape.stroke(&path, false, self.curve);
+        let around = shape.bounds();
+        ui.canvas.mesh(shape);
+        if self.bounds.width > 0.0 {
+            let (x, y) = (around.x + around.w, around.y + around.h);
+            let corners = [[around.x, around.y], [x, around.y], [x, y], [around.x, y]];
+            ui.canvas.path(&corners, true, Rgba::CLEAR, self.bounds);
+        }
+        ui.canvas.path(&on_screen, false, Rgba::CLEAR, self.lines);
+        for (at, lit) in handles {
+            let color = Rgba::rgb(if lit { egui::ACCENT } else { egui::MUTED });
+            ui.canvas.ring(at, RADIUS, Stroke::new(if lit { 2.0 } else { 1.0 }, color));
+        }
+    }
+}

@@ -1,0 +1,65 @@
+use crate::syntax::{self, Colors};
+use egui::{Drag, Grid, Ui};
+
+pub struct CodeExample {
+    pub name: String,
+    pub age: f64,
+}
+
+const TOP: &str = "pub struct CodeExample {\n    name: String,\n    age: f64,\n}\n\nimpl CodeExample {\n    fn show(&mut self, ui: &mut Ui) {";
+
+const LINES: [&str; 5] = [
+    "ui.heading(\"Example\");",
+    "ui.text_edit_singleline(\n    &mut self.name,\n    \"Name\",\n);",
+    "Drag { suffix: \" years\", ..Drag::range(0.0, 120.0) }\n    .show(ui, &mut self.age);",
+    "if ui.button(\"Increment\").clicked() {\n    self.age += 1.0;\n}",
+    "ui.label(&format!(\"{} is {}\", self.name, self.age));",
+];
+
+impl CodeExample {
+    pub fn new() -> Self {
+        Self { name: String::from("Arthur"), age: 42.0 }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let colors = Colors::new();
+        ui.scrolled(|ui| {
+            syntax::view(ui, TOP, &colors);
+            Grid::new(2).striped().show(ui, LINES.len(), |ui, row, col| {
+                if col == 0 {
+                    ui.arrange(egui::Layout::row(), |ui| {
+                        ui.space(30.0);
+                        ui.arrange(egui::Layout::down(), |ui| syntax::view(ui, LINES[row], &colors));
+                    });
+                    return;
+                }
+                match row {
+                    0 => {
+                        ui.heading("Example");
+                    }
+                    1 => {
+                        let slot = ui.allocate(150.0, 32.0);
+                        ui.panel(slot, |ui| {
+                            ui.text_edit_singleline(&mut self.name, "Name");
+                        });
+                    }
+                    2 => {
+                        let options = Drag { suffix: " years", ..Drag::range(0.0, 120.0).integer() };
+                        let r = options.show(ui, &mut self.age);
+                        ui.accessible_label(r, "Age");
+                    }
+                    3 => {
+                        if ui.button("Increment").clicked() {
+                            self.age += 1.0;
+                        }
+                    }
+                    _ => ui.label(&format!("{} is {}", self.name, self.age)),
+                }
+            });
+            syntax::view(ui, "    }\n}", &colors);
+            ui.separator();
+            let state = format!("CodeExample {{\n    name: \"{}\",\n    age: {},\n}}", self.name, self.age);
+            syntax::view(ui, &state, &colors);
+        });
+    }
+}

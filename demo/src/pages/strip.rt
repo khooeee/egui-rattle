@@ -1,0 +1,49 @@
+use egui::{Axis, Track, Ui};
+
+fn cell(ui: &mut Ui, color: u32, text: &str) {
+    let r = ui.remaining();
+    ui.canvas.faded(0.24, |c| c.fill(r, 0.0, color));
+    ui.panel(r.inset(6.0), |ui| {
+        ui.paragraph(text);
+    });
+}
+
+pub fn show(ui: &mut Ui) {
+    let area = ui.remaining();
+    let share = || Track::share(1.0);
+    let rows = [Track::points(50.0), share(), Track::fraction(0.5).limits(60.0, f32::MAX)];
+    ui.strip(area, Axis::Vertical, &rows, 8.0, |ui, row| match row {
+        0 => cell(ui, 0x4070ff, "Full width, 50 points high"),
+        1 => {
+            let area = ui.remaining();
+            ui.strip(area, Axis::Horizontal, &[share(), share()], 8.0, |ui, col| {
+                if col == 0 {
+                    return cell(ui, 0xff5050, "Half the width, remaining height");
+                }
+                let area = ui.remaining();
+                ui.strip(area, Axis::Vertical, &[share(), share(), share()], 8.0, |ui, i| {
+                    if i == 1 {
+                        cell(ui, 0xffe050, "Half the width, a third of the red area");
+                    }
+                });
+            });
+        }
+        _ => {
+            let area = ui.remaining();
+            let columns = [share(), Track::points(120.0), share(), Track::points(110.0)];
+            ui.strip(area, Axis::Horizontal, &columns, 8.0, |ui, col| match col {
+                1 => {
+                    let area = ui.remaining();
+                    let tracks = [share(), Track::points(60.0), share()];
+                    ui.strip(area, Axis::Vertical, &tracks, 8.0, |ui, i| {
+                        if i == 1 {
+                            cell(ui, 0xffc030, "120 × 60 points");
+                        }
+                    });
+                }
+                3 => cell(ui, 0x40d060, "110 points wide, half the height, but at least 60"),
+                _ => {}
+            });
+        }
+    });
+}

@@ -1,0 +1,23 @@
+use super::parts::source_link;
+use crate::syntax::{self, Colors};
+use egui::Ui;
+
+const SAVE: &str = "if ui.button(\"Save\").clicked() {\n    my_state.save();\n}";
+
+pub fn show(ui: &mut Ui) {
+    ui.scrolled(|ui| {
+        ui.heading("egui-rattle");
+        ui.paragraph("A port of the egui user interface library to the Rattle language. It runs natively on the Mac and draws with Metal, Core Text and AppKit.");
+        ui.paragraph("The sidebar lists every demo and test screen of the original egui 0.38.1 demo app. Drag a tab to an edge to see two screens side by side.");
+        ui.space(6.0);
+        ui.heading("Immediate mode");
+        ui.paragraph("This is how you create a button:");
+        syntax::block(ui, SAVE, &Colors::new());
+        ui.paragraph("There are no callbacks or messages, and no button state to store.");
+        source_link(ui, "Why immediate mode?", "https://github.com/emilk/egui#why-immediate-mode");
+        ui.heading("Links");
+        source_link(ui, "egui on GitHub", "https://github.com/emilk/egui");
+        source_link(ui, "egui documentation", "https://docs.rs/egui/");
+        source_link(ui, "egui in the browser", "https://www.egui.rs/");
+    });
+}

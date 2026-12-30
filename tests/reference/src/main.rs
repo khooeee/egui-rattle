@@ -58,4 +58,14 @@ fn main() {
         .drop_without_applying_deltas();
         println!("{ms} {result}");
     }
+
+    // Compare smart aim over symmetric, signed and fractional ranges.
+    for scale in [0.001, 1.0, 250.0] {
+        for i in -64..=64 {
+            let low = (i as f64 - 0.25) * scale;
+            let high = (i as f64 + 1.25) * scale;
+            let picked = egui::emath::smart_aim::best_in_range_f64(low, high);
+            println!("aim {:.8}", picked);
+        }
+    }
 }

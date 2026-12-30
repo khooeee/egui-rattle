@@ -1,0 +1,66 @@
+use egui::{MUTED, Rect, ScrollArea, Ui};
+
+// The latest entries first. Repeats share one line with a count.
+pub struct History {
+    pub entries: Vec<Entry>,
+    area: ScrollArea,
+}
+
+pub struct Entry {
+    pub summary: String,
+    pub details: Vec<String>,
+    serial: u32,
+}
+
+impl History {
+    pub fn new() -> Self {
+        Self { entries: Vec::new(), area: ScrollArea::new() }
+    }
+
+    pub fn add(&mut self, summary: String, detail: String) {
+        let serial = self.entries.last().map_or(0, |e| e.serial + 1);
+        if let Some(last) = self.entries.last_mut() {
+            if last.summary == summary {
+                last.details.push(detail);
+                // A long movement keeps only its recent steps.
+                if last.details.len() > 1000 {
+                    last.details.remove(1);
+                }
+                return;
+            }
+        }
+        self.entries.push(Entry { summary, details: vec![detail], serial });
+        if self.entries.len() > 100 {
+            self.entries.remove(0);
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, area: Rect) {
+        let entries = &self.entries;
+        self.area.show(ui, area, |ui| {
+            for entry in entries.iter().rev() {
+                let line = ui.stretch(20.0);
+                let empty = entry.summary.is_empty();
+                let text = if empty { "(empty)" } else { entry.summary.as_str() };
+                let w = ui.measure(text, 13.0, false) + 6.0;
+                let color = if empty { MUTED } else { egui::FG };
+                ui.canvas.text(Rect::new(line.x, line.y, w, line.h), text, 13.0, false, color);
+                if entry.details.len() > 1 {
+                    let count = format!("×{}", entry.details.len());
+                    ui.canvas.text(Rect::new(line.x + w, line.y, 60.0, line.h), &count, 13.0, false, MUTED);
+                }
+                ui.with_id(0x4157, entry.serial, |ui| {
+                    let r = ui.sense(line);
+                    if empty || entry.details[0].is_empty() {
+                        return;
+                    }
+                    ui.tooltip_ui(r, |ui| {
+                        for detail in entry.details.iter().rev().take(12) {
+                            ui.paragraph(detail);
+                        }
+                    });
+                });
+            }
+        });
+    }
+}

@@ -1,0 +1,84 @@
+use egui::{Grid, Slider, Ui};
+
+pub struct Grids {
+    min: f32,
+    max: f32,
+    pub columns: f64,
+    pub rows: f64,
+    length: f64,
+}
+
+const WORDS: [&str; 13] = [
+    "random", "words", "in", "a", "random", "order", "that", "just", "keeps", "going", "with", "some", "more",
+];
+
+fn words(row: usize, col: usize) -> String {
+    let (start, count) = (row * 3 + col * 5, (row * 5 + col * 75) % 13);
+    let list: Vec<&str> = (start..start + count).map(|i| WORDS[i % 13]).collect();
+    list.join(" ")
+}
+
+impl Grids {
+    pub fn new() -> Self {
+        Self { min: 10.0, max: 200.0, columns: 4.0, rows: 4.0, length: 10.0 }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.scrolled(|ui| self.contents(ui));
+    }
+
+    fn contents(&mut self, ui: &mut Ui) {
+        ui.slider_f32(&mut self.min, Slider::new(0.0, 400.0).text("Minimum column width"));
+        ui.slider_f32(&mut self.max, Slider::new(0.0, 400.0).text("Maximum column width"));
+        Slider::new(0.0, 5.0).integer().text("Columns").show(ui, &mut self.columns);
+        Slider::new(0.0, 20.0).integer().text("Rows").show(ui, &mut self.rows);
+        ui.separator();
+        ui.set_local_id(900);
+        let grid =
+            Grid { min_width: self.min, max_width: self.max, ..Grid::new(self.columns as usize).striped() };
+        grid.show(ui, self.rows as usize, |ui, row, col| {
+            let text = if col == 0 { format!("row {}", row) } else { words(row, col) };
+            ui.paragraph(&text);
+        });
+        ui.separator();
+        ui.set_local_id(1000);
+        Slider::new(1.0, 40.0).integer().text("Text length").show(ui, &mut self.length);
+        let length = self.length as usize;
+        Grid::new(2).striped().show(ui, 5, |ui, row, col| {
+            const SECOND: [&str; 5] = ["First", "Second", "Third", "Fourth", "Fifth"];
+            if col == 1 {
+                ui.paragraph(&format!("{} row, second column", SECOND[row]));
+                return;
+            }
+            match row {
+                0 => {
+                    ui.paragraph("Vertical nest 1");
+                    ui.paragraph("Vertical nest 2");
+                }
+                1 => {
+                    ui.row(|ui| {
+                        ui.label("Horizontal nest 1");
+                        ui.label("Horizontal nest 2");
+                    });
+                }
+                2 => {
+                    ui.arrange(egui::Layout::down(), |ui| {
+                        ui.paragraph("Scope nest 1");
+                        ui.paragraph("Scope nest 2");
+                    });
+                }
+                3 => {
+                    Grid::new(2).show(ui, 2, |ui, row, col| {
+                        ui.paragraph(&format!("Grid nest {}{}", row + 1, col + 1));
+                    });
+                }
+                _ => {
+                    ui.paragraph(&format!("O{}", "h".repeat(length)));
+                }
+            }
+        });
+        if ui.button("Reset").clicked() {
+            *self = Self::new();
+        }
+    }
+}

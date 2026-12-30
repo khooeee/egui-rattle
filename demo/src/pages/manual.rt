@@ -1,0 +1,61 @@
+use super::parts::choices;
+use crate::lorem::LOREM;
+use egui::{Grid, Rect, Slider, TextEdit, Ui};
+
+pub struct Manual {
+    offset: [f32; 2],
+    size: [f32; 2],
+    pub kind: u32,
+    text: String,
+}
+
+impl Manual {
+    pub fn new() -> Self {
+        Self { offset: [150.0, 170.0], size: [200.0, 100.0], kind: 0, text: String::from(LOREM) }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let origin = ui.remaining();
+        ui.row(|ui| {
+            ui.label("Test widget:");
+            choices(ui, &mut self.kind, &["Button", "Label", "Text field"]);
+            if ui.button("Reset").clicked() {
+                *self = Self::new();
+            }
+        });
+        const NAMES: [[&str; 2]; 2] = [["Position x", "Position y"], ["Width", "Height"]];
+        Grid::new(2).show(ui, 2, |ui, row, col| {
+            let value = if row == 0 { &mut self.offset[col] } else { &mut self.size[col] };
+            let r = ui
+                .slider_f32(value, Slider { length: 120.0, ..Slider::new(0.0, 400.0).text(NAMES[row][col]) });
+            ui.accessible_label(r, NAMES[row][col]);
+        });
+        let at = Rect::new(origin.x + self.offset[0], origin.y + self.offset[1], self.size[0], self.size[1]);
+        ui.set_local_id(900);
+        // Any widget can go anywhere on the page.
+        match self.kind {
+            0 => {
+                let r = ui.interact(at);
+                ui.describe(r, egui::access::BUTTON, "Example button", "");
+                ui.canvas.fill(at, 7.0, if r.held { 0x215c57 } else { egui::BASE });
+                ui.canvas.stroke(
+                    at,
+                    7.0,
+                    if r.hovered || r.focused { egui::ACCENT } else { egui::LINE },
+                    1.0,
+                );
+                centered(ui, at, "Example button");
+            }
+            1 => centered(ui, at, "Example label"),
+            _ => ui.panel(at, |ui| {
+                ui.text_edit(&mut self.text, "", TextEdit::multiline(at.h));
+            }),
+        }
+    }
+}
+
+fn centered(ui: &mut Ui, r: Rect, text: &str) {
+    let w = ui.measure(text, 14.0, false);
+    let at = Rect::new(r.x + (r.w - w) * 0.5, r.y + (r.h - 20.0) * 0.5, w + 3.0, 20.0);
+    ui.canvas.text(at, text, 14.0, false, egui::FG);
+}

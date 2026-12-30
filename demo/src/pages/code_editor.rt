@@ -1,0 +1,65 @@
+use crate::syntax::{Colors, highlight};
+use egui::{Frame, Grid, Rgba, TextEdit, Ui};
+
+pub struct CodeEditor {
+    pub language: String,
+    pub code: String,
+    pub colors: Colors,
+    theme: bool,
+}
+
+const NAMES: [&str; 5] = ["Comments", "Keywords", "Literals", "Strings", "Punctuation"];
+
+impl CodeEditor {
+    pub fn new() -> Self {
+        Self {
+            language: String::from("rs"),
+            code: String::from("// A very simple example\nfn main() {\n\tprintln!(\"Hello world!\");\n}\n"),
+            colors: Colors::new(),
+            theme: false,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            ui.label("Language");
+            let slot = ui.allocate(90.0, 32.0);
+            ui.panel(slot, |ui| {
+                let r = ui.text_edit_singleline(&mut self.language, "rs");
+                ui.accessible_label(r, "Language");
+            });
+            ui.label("Try rs, py, cpp or toml.");
+        });
+        ui.tree_node("Theme", &mut self.theme, |ui| {
+            Frame::group().show(ui, |ui| {
+                Grid::new(2).show(ui, NAMES.len(), |ui, row, col| {
+                    if col == 0 {
+                        ui.label(NAMES[row]);
+                        return;
+                    }
+                    let color = match row {
+                        0 => &mut self.colors.comment,
+                        1 => &mut self.colors.keyword,
+                        2 => &mut self.colors.literal,
+                        3 => &mut self.colors.text,
+                        _ => &mut self.colors.punctuation,
+                    };
+                    let mut value = Rgba::rgb(*color);
+                    let r = ui.color_edit(&mut value, false);
+                    ui.accessible_label(r, NAMES[row]);
+                    if r.changed() {
+                        *color = value.hex();
+                    }
+                });
+                if ui.button("Reset colors").clicked() {
+                    self.colors = Colors::new();
+                }
+            });
+        });
+        ui.set_local_id(900);
+        let (language, colors) = (self.language.trim().to_lowercase(), self.colors);
+        let paint = |line: &str| highlight(line, &language, &colors);
+        let editor = TextEdit { highlight: Some(&paint), ..TextEdit::code(ui.available_height().max(120.0)) };
+        ui.text_edit(&mut self.code, "Code", editor);
+    }
+}

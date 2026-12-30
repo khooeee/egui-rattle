@@ -1,0 +1,40 @@
+// Small editors shared by several pages.
+use egui::{Drag, Rect, Rgba, Stroke, Ui};
+
+pub fn stroke_edit(ui: &mut Ui, stroke: &mut Stroke, name: &str) {
+    ui.row(|ui| {
+        let r = ui.drag_f32(&mut stroke.width, Drag { width: 58.0, ..Drag::range(0.0, 20.0).speed(0.05) });
+        ui.accessible_label(r, &format!("{} width", name));
+        let r = ui.color_edit(&mut stroke.color, true);
+        ui.accessible_label(r, &format!("{} color", name));
+        let line = ui.allocate(30.0, 30.0);
+        let y = line.y + 15.0;
+        ui.canvas.path(&[[line.x, y], [line.x + 28.0, y]], false, Rgba::CLEAR, *stroke);
+    });
+}
+
+// A number with its name in front.
+pub fn number(ui: &mut Ui, name: &str, value: &mut f32, options: Drag) -> egui::Response {
+    let mut r = egui::Response::blank(Rect::new(0.0, 0.0, 0.0, 0.0));
+    ui.row(|ui| {
+        r = ui.drag_f32(value, options);
+        ui.accessible_label(r, name);
+        ui.label(name);
+    });
+    r
+}
+
+pub fn choices(ui: &mut Ui, value: &mut u32, names: &[&str]) -> bool {
+    let mut changed = false;
+    for (i, name) in names.iter().enumerate() {
+        changed |= ui.selectable_value(value, i as u32, name).changed();
+    }
+    changed
+}
+
+pub fn source_link(ui: &mut Ui, label: &str, url: &str) {
+    let r = ui.link(label);
+    if r.clicked() {
+        ui.url = String::from(url);
+    }
+}

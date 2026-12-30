@@ -1,0 +1,66 @@
+use super::painting::Painting;
+use egui::input::VIEWPORT_CLOSED;
+use egui::{Frame, Ui};
+
+pub struct Viewport {
+    pub open: bool,
+}
+
+impl Viewport {
+    pub fn new() -> Self {
+        Self { open: false }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.paragraph(
+            "An app can have several native windows that share its state. egui calls them viewports.",
+        );
+        ui.paragraph("The second window follows the drawing on the Painting page.");
+        ui.row(|ui| {
+            if ui.button(if self.open { "Bring to front" } else { "Open window" }).clicked() {
+                ui.open_viewport(1, "Painting preview");
+                self.open = true;
+            }
+            ui.enabled_if(self.open, |ui| {
+                if ui.button("Close window").clicked() {
+                    ui.close_viewport(1);
+                    self.open = false;
+                }
+            });
+        });
+        Frame::group().show(ui, |ui| {
+            ui.strong("Open windows");
+            let screen = ui.screen();
+            ui.paragraph(&format!("0   Main window, {:.0} × {:.0}", screen.w, screen.h));
+            if self.open {
+                ui.paragraph("1   Painting preview, child of 0");
+            }
+        });
+    }
+
+    // The user can also close the window with its red button.
+    pub fn listen(&mut self, ui: &Ui) {
+        if ui.event().kind == VIEWPORT_CLOSED && ui.event().key == 1 {
+            self.open = false;
+        }
+    }
+
+    pub fn inside(&mut self, ui: &mut Ui, drawing: &mut Painting) {
+        let screen = ui.screen();
+        ui.row(|ui| {
+            if ui.button("Close").clicked() {
+                ui.close_viewport(1);
+                self.open = false;
+            }
+            let about = format!(
+                "Window {}, child of 0   /   {:.0} × {:.0}   /   {} strokes",
+                ui.event().viewport,
+                screen.w,
+                screen.h,
+                drawing.lines.len()
+            );
+            ui.label(&about);
+        });
+        drawing.show(ui, true);
+    }
+}

@@ -1,0 +1,99 @@
+use super::parts::choices;
+use egui::{Drag, Frame, Grid, Mesh, Rgba, Stroke, Ui, curve};
+
+pub struct Band {
+    phase: f32,
+    speed: f32,
+    angle: f32,
+    fill: f32,
+    outline: f32,
+    width: f32,
+    kind: u32,
+    last: u32,
+}
+
+const SAMPLES: usize = 200;
+
+impl Band {
+    pub fn new() -> Self {
+        Self { phase: 0.0, speed: 2.5, angle: 0.0, fill: 0.38, outline: 1.0, width: 1.5, kind: 0, last: 0 }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.arrange(egui::Layout::down().gap(12.0), |ui| {
+            let names =
+                ["Angle", "Animation speed", "Fill opacity", "Stroke opacity", "Stroke width", "Stroke kind"];
+            Grid::new(2).striped().show(ui, names.len(), |ui, row, col| {
+                if col == 0 {
+                    ui.label(names[row]);
+                    return;
+                }
+                let unit = Drag::range(0.0, 1.0).speed(0.01);
+                let r = match row {
+                    0 => ui.drag_f32(&mut self.angle, Drag { suffix: " rad", ..Drag::new().speed(0.01) }),
+                    1 => {
+                        let options = Drag { suffix: " rad/s", ..Drag::range(0.0, 10.0).speed(0.05) };
+                        ui.drag_f32(&mut self.speed, options)
+                    }
+                    2 => ui.drag_f32(&mut self.fill, unit),
+                    3 => ui.drag_f32(&mut self.outline, unit),
+                    4 => ui.drag_f32(&mut self.width, Drag::range(0.0, 10.0).speed(0.1)),
+                    _ => {
+                        ui.row(|ui| {
+                            choices(ui, &mut self.kind, &["Inside", "Middle", "Outside"]);
+                        });
+                        return;
+                    }
+                };
+                ui.accessible_label(r, names[row]);
+            });
+            Frame::canvas().show(ui, |ui| self.wave(ui));
+        });
+        if ui.event().kind == egui::input::PAINT {
+            let ms = ui.time_ms.wrapping_sub(self.last).min(100);
+            self.last = ui.time_ms;
+            self.phase += self.speed * ms as f32 / 1000.0;
+        }
+        if self.speed != 0.0 {
+            ui.request_repaint();
+        }
+    }
+
+    fn wave(&mut self, ui: &mut Ui) {
+        let r = ui.allocate(ui.available_width(), 240.0);
+        let center = r.center();
+        let width = r.w - 80.0;
+        let grow = [-0.5, 0.0, 0.5][self.kind as usize] * self.width;
+        let mut top = Vec::new();
+        let mut bottom = Vec::new();
+        let mut edge = Vec::new();
+        let mut under = Vec::new();
+        for i in 0..=SAMPLES {
+            let x = (i as f32 / SAMPLES as f32 - 0.5) * width;
+            let y = 12.0 * (x * 0.025 + self.phase).sin();
+            let radius = 30.0 * (x * 0.05 - self.phase).sin().abs();
+            top.push([center[0] + x, center[1] + y - radius]);
+            bottom.push([center[0] + x, center[1] + y + radius]);
+            edge.push([center[0] + x, center[1] + y - (radius + grow).max(0.0)]);
+            under.push([center[0] + x, center[1] + y + (radius + grow).max(0.0)]);
+        }
+        curve::rotate(&mut top, center, self.angle);
+        curve::rotate(&mut bottom, center, self.angle);
+        under.reverse();
+        edge.extend(under);
+        curve::rotate(&mut edge, center, self.angle);
+        // The outline is not convex. Fill it one slice at a time.
+        let mut mesh = Mesh::new();
+        let color = Rgba::rgb(0x50beff).fade(self.fill);
+        for i in 0..=SAMPLES {
+            let a = mesh.point(top[i], color);
+            mesh.point(bottom[i], color);
+            if i > 0 {
+                mesh.quad(a - 2, a - 1, a + 1, a);
+            }
+        }
+        ui.canvas.mesh(mesh);
+        let line = Stroke::new(self.width, Rgba::rgb(0xffffff).fade(self.outline));
+        ui.canvas.path(&edge, true, Rgba::CLEAR, line);
+    }
+}

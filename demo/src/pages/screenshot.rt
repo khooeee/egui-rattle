@@ -1,0 +1,62 @@
+use egui::{Frame, Rect, Texture, Ui};
+
+pub struct Screenshot {
+    pub image: Option<Texture>,
+    continuous: bool,
+    waiting: bool,
+}
+
+const REQUEST: u32 = 7;
+
+impl Screenshot {
+    pub fn new() -> Self {
+        Self { image: None, continuous: false, waiting: false }
+    }
+
+    // The capture arrives as its own event, also while another page is open.
+    pub fn listen(&mut self, ui: &mut Ui) {
+        if ui.event().kind == egui::input::SCREENSHOT && ui.event().key == REQUEST {
+            self.image = ui.screenshot.clone();
+            self.waiting = false;
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.prose("Ask for a picture of the window with `request_screenshot`. It arrives in a later frame.");
+        ui.row(|ui| {
+            let clicked = ui.button("Take Screenshot").clicked();
+            ui.checkbox(&mut self.continuous, "Capture continuously");
+            let next = self.continuous && ui.event().kind == egui::input::PAINT;
+            if (clicked || next) && !self.waiting {
+                ui.request_screenshot(REQUEST);
+                self.waiting = true;
+            }
+            if let Some(image) = &self.image {
+                if ui.button("Copy").clicked() {
+                    ui.copy_image(image);
+                }
+            }
+        });
+        if self.continuous {
+            ui.request_repaint();
+        }
+        let Some(image) = &self.image else {
+            Frame::group().wide().show(ui, |ui| {
+                ui.centered(|ui| {
+                    ui.space(40.0);
+                    ui.paragraph("No screenshot taken yet.");
+                    ui.space(40.0);
+                });
+            });
+            return;
+        };
+        let area = ui.remaining();
+        let (w, h) = (image.width() as f32, image.height() as f32);
+        let scale = ((area.w - 2.0) / w).min((area.h - 28.0) / h).min(1.0).max(0.0);
+        let at = Rect::new(area.x + 1.0, area.y + 1.0, w * scale, h * scale);
+        ui.canvas.texture(at, image);
+        ui.canvas.stroke(at.inset(-1.0), 2.0, egui::LINE, 1.0);
+        let line = Rect::new(area.x, at.y + at.h + 4.0, area.w, 20.0);
+        ui.canvas.text(line, &format!("{} × {} pixels", w, h), 12.0, false, egui::MUTED);
+    }
+}

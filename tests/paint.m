@@ -99,24 +99,32 @@ void eg_test_metal(void *state, Frame frame) {
 }
 
 void eg_test_gallery(const void *canvas, void (*paint)(const void *), uint32_t width, uint32_t height,
-                     const char *name, size_t len) {
-    for (int scale=1; scale<=2; scale++) {
-        @autoreleasepool {
-            NSString *label = [[NSString alloc] initWithBytes:name length:len encoding:NSUTF8StringEncoding];
-            NSString *path = [NSString stringWithFormat:@".build/%@-%dx.png", label, scale];
-            id<MTLTexture> out = render(width, height, scale, ^{ paint(canvas); });
-            BOOL saved = EGWritePNG(out, path);
-            assert(saved);
-            // Round-trip the PNG to catch swaps between BGRA, RGBA and ARGB.
-            NSBitmapImageRep *image = [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:path]];
-            assert(image.pixelsWide == width*scale && image.pixelsHigh == height*scale);
-            NSUInteger pixel[4];
-            [image getPixel:pixel atX:0 y:0];
-            assert(pixel[0] == 0x10 && pixel[1] == 0x15 && pixel[2] == 0x1e && pixel[3] == 255);
-            [image getPixel:pixel atX:31*scale y:48*scale];
-            assert(pixel[0] == 0x7a && pixel[1] == 0xe4 && pixel[2] == 0xcd && pixel[3] == 255);
-            printf("Checked %s\n", path.fileSystemRepresentation);
+                     const char *name, size_t len, int scale) {
+    @autoreleasepool {
+        NSString *label = [[NSString alloc] initWithBytes:name length:len encoding:NSUTF8StringEncoding];
+        NSString *path = [NSString stringWithFormat:@".build/%@-%dx.png", label, scale];
+        id<MTLTexture> out = render(width, height, scale, ^{ paint(canvas); });
+        BOOL saved = EGWritePNG(out, path);
+        assert(saved);
+        // Round-trip the PNG to catch swaps between BGRA, RGBA and ARGB.
+        NSBitmapImageRep *image = [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:path]];
+        assert(image.pixelsWide == width*scale && image.pixelsHigh == height*scale);
+        NSUInteger pixel[4];
+        [image getPixel:pixel atX:0 y:0];
+        assert(pixel[0] == 0x10 && pixel[1] == 0x15 && pixel[2] == 0x1e && pixel[3] == 255);
+        // Check the panel fill, and require content in the page body
+        // distinct from the dock background (even with an empty log).
+        [image getPixel:pixel atX:12*scale y:100*scale];
+        assert(pixel[0] == 0x16 && pixel[1] == 0x1e && pixel[2] == 0x2a);
+        int painted = 0;
+        for (uint32_t y=82; y<height-16 && painted<25; y+=3) {
+            for (uint32_t x=245; x<width-18; x+=3) {
+                [image getPixel:pixel atX:x*scale y:y*scale];
+                if (pixel[0]>64 || pixel[1]>80 || pixel[2]>100) painted++;
+            }
         }
+        assert(painted>=25);
+        printf("Checked %s\n", path.fileSystemRepresentation);
     }
 }
 

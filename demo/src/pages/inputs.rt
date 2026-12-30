@@ -1,0 +1,78 @@
+use super::history::History;
+use egui::{Axis, Response, Track, Ui};
+
+pub struct Inputs {
+    pub history: [History; 4],
+    hover: bool,
+    dragging: [bool; 4],
+}
+
+const SENSES: [&str; 4] = ["Hover", "Click", "Drag", "Click and drag"];
+
+impl Inputs {
+    pub fn new() -> Self {
+        Self {
+            history: [History::new(), History::new(), History::new(), History::new()],
+            hover: false,
+            dragging: [false; 4],
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            if ui.button("Clear").clicked() {
+                *self = Self::new();
+            }
+            ui.checkbox(&mut self.hover, "Show hover state");
+        });
+        ui.paragraph("Each button listens for something different. Try clicking, double-clicking, right-clicking and dragging them.");
+        let area = ui.remaining();
+        ui.strip(area, Axis::Horizontal, &[Track::share(1.0); 4], 12.0, |ui, i| {
+            let r = ui.button(SENSES[i]);
+            let info = self.report(ui, i, r);
+            if ui.event().kind != egui::input::PAINT || info.is_empty() {
+                self.history[i].add(info, String::new());
+            }
+            let rest = ui.remaining();
+            self.history[i].show(ui, rest);
+        });
+    }
+
+    fn report(&mut self, ui: &Ui, i: usize, r: Response) -> String {
+        let mut out: Vec<&str> = Vec::new();
+        if self.hover {
+            if r.hovered {
+                out.push("Hovered");
+            }
+            if r.over {
+                out.push("Contains pointer");
+            }
+            if r.held {
+                out.push("Pointer down");
+            }
+        }
+        if i == 1 || i == 3 {
+            if r.triple_clicked() {
+                out.push("Triple-clicked");
+            } else if r.double_clicked() {
+                out.push("Double-clicked");
+            } else if r.clicked() {
+                out.push("Clicked");
+            }
+            if r.secondary_clicked() {
+                out.push("Clicked by right button");
+            }
+        }
+        if i >= 2 {
+            let moved = ui.drag_delta(r) != [0.0; 2];
+            if ui.drag_stopped(r) && self.dragging[i] {
+                out.push("Drag stopped");
+                self.dragging[i] = false;
+            } else if r.held && moved {
+                out.push(if self.dragging[i] { "Dragged" } else { "Drag started" });
+                self.dragging[i] = true;
+            }
+        }
+        out.join(", ")
+    }
+}

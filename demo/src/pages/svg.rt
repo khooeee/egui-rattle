@@ -1,0 +1,45 @@
+use egui::{Rgba, Texture, Ui};
+
+const IMAGE: &str = include_str!("icon.svg");
+
+pub struct Svg {
+    color: Rgba,
+    pixels: [Option<Texture>; 2],
+    scale: f32,
+}
+
+// The same drawing at its own size and enlarged. Both stay sharp because
+// each is decoded at the size it covers on the screen.
+const SIZES: [f32; 2] = [32.0, 256.0];
+
+impl Svg {
+    pub fn new() -> Self {
+        Self { color: Rgba::rgb(0xff8080), pixels: [None, None], scale: 0.0 }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            let r = ui.color_edit(&mut self.color, false);
+            ui.accessible_label(r, "Tint");
+            ui.label("Tint");
+        });
+        if self.scale != ui.host.scale {
+            self.scale = ui.host.scale;
+            for i in 0..2 {
+                let n = (SIZES[i] * self.scale) as u32;
+                self.pixels[i] = ui.host.decode.and_then(|decode| decode(IMAGE.as_bytes(), n, n));
+            }
+        }
+        for i in 0..2 {
+            match &self.pixels[i] {
+                Some(image) => {
+                    let r = ui.allocate(SIZES[i], SIZES[i]);
+                    ui.canvas.tinted(r, image, self.color.hex());
+                }
+                None => {
+                    ui.weak("The image could not be decoded.");
+                }
+            }
+        }
+    }
+}

@@ -1,181 +1,164 @@
 #![dialect(Rust)]
-// Port of egui_demo_lib 0.38.1's WidgetGallery. See LICENSE-egui.
+// Ports of the screens in egui_demo_lib 0.38.1. See LICENSE-egui.
 mod art;
-mod board;
-mod demos;
-mod painting;
-mod strings;
-pub use board::Board;
-pub use demos::Demos;
-pub use painting::Painting;
+mod catalog;
+mod lorem;
 mod notebook;
-mod rows;
+pub mod pages;
+pub use pages::board::Board;
+mod sidebar;
+mod syntax;
+pub use catalog::{ABOUT, PAGES, Page, find};
+pub use pages::Pages;
 
-use egui::input::{ESCAPE, KEY};
-use egui::{ACCENT, FG, LINE, MUTED, Rect, Ui};
+use egui::input::DOWN;
+use egui::{Dock, MUTED, Panel, Rect, ScrollArea, Side, Theme, Ui};
 
-pub struct Gallery {
-    pub count: u32,
-    pub demos: Demos,
-    pub visible: bool,
-    pub enabled: bool,
-    pub opacity: u32,
-    pub checked: bool,
-    pub choice: u32,
-    pub value: u32,
-    pub low: u32,
-    pub high: u32,
-    pub text: String,
-    offset: f32,
-    expanded: bool,
-    combo: bool,
-    picking: bool,
-    color: [u32; 3],
-    pub link: String,
-    pub animate: bool,
-    clock: u32,
+pub struct App {
+    pub light: bool,
+    pub pages: Pages,
+    pub dock: Dock,
+    pub filter: String,
     notebook: notebook::Notebook,
-    logo: egui::Texture,
+    side: Panel,
+    scroll: [ScrollArea; PAGES.len()],
+    // The page used last. New pages open next to it or take its place.
+    current: u32,
 }
 
-impl Gallery {
+impl App {
     pub fn new() -> Self {
+        let mut side = Panel::new(Side::Left, 214);
+        side.minimum = 160;
+        side.reserve = 280;
+        let first = find("Widget Gallery");
+        let dock = Dock::new(&[first, ABOUT]);
         Self {
-            count: 0,
-            demos: Demos::new(),
-            visible: true,
-            enabled: true,
-            opacity: 100,
-            checked: false,
-            choice: 0,
-            value: 42,
-            low: 90,
-            high: 250,
-            text: String::new(),
-            offset: 0.0,
-            expanded: false,
-            combo: false,
-            picking: false,
-            color: [122, 228, 205],
-            link: String::new(),
-            animate: false,
-            clock: 0,
+            scroll: [ScrollArea::new(); PAGES.len()],
             notebook: notebook::Notebook::new(),
-            logo: art::logo(),
+            light: false,
+            pages: Pages::new(),
+            dock,
+            filter: String::new(),
+            side,
+            current: first,
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, screen: Rect, tick: u32) {
-        self.link.clear();
-        ui.canvas.theme = if self.demos.light { egui::Theme::Light } else { egui::Theme::Dark };
-        if ui.event().viewport != 0 {
-            self.demos.preview(ui);
+    // Show a page in place of the current one, or in a tab of its own.
+    pub fn open(&mut self, page: u32, beside: bool) {
+        if page as usize >= PAGES.len() {
             return;
         }
-        self.clock = tick;
-        self.animate = false;
-        if ui.event().kind == KEY && ui.event().key == ESCAPE {
-            self.combo = false;
-            self.picking = false;
+        if !self.dock.select(page) {
+            let current = self.current();
+            self.dock.add(page, current);
+            if !beside {
+                self.dock.close(current);
+            }
         }
+        self.current = page;
+    }
+
+    // A tab may have been closed or hidden since it was used.
+    fn current(&self) -> u32 {
+        let visible = self.dock.visible();
+        if visible.contains(&self.current) { self.current } else { visible.first().copied().unwrap_or(ABOUT) }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.canvas.theme = if self.light { Theme::Light } else { Theme::Dark };
+        let screen = ui.screen();
         ui.canvas.fill(screen, 0.0, 0x10151e);
-        let w = (screen.w - 40.0).min(830.0);
-        let x = (screen.w - w) / 2.0;
-        let bottom = screen.h - 65.0;
-        self.header(ui, Rect::new(x, 0.0, w, 88.0));
-        if self.demos.open {
-            self.demos.show(ui, Rect::new(x, 88.0, w, screen.h - 108.0));
-            self.notebook.show(ui);
+        if ui.event().viewport != 0 {
+            ui.panel(screen.inset(14.0), |ui| self.pages.viewport.inside(ui, &mut self.pages.painting));
             return;
         }
-        let area = Rect::new(x, 88.0, w, bottom - 88.0);
-        ui.canvas.fill(area, 12.0, 0x181f2b);
-        ui.canvas.stroke(area, 12.0, LINE, 1.0);
-        if self.visible {
-            let scroll = area.inset(6.0);
-            let height = self.height();
-            let mut offset = self.offset;
-            ui.scroll_area(scroll, height, &mut offset, |ui| {
-                ui.enabled = self.enabled;
-                ui.canvas.opacity = (self.opacity as f32 / 100.0) * if self.enabled { 1.0 } else { 0.44 };
-                self.rows(ui);
-            });
-            self.offset = offset;
-        } else {
-            ui.canvas.text(area.inset(25.0), "Select Visible to show the widgets.", 15.0, false, MUTED);
+        self.pages.viewport.listen(ui);
+        self.pages.screenshot.listen(ui);
+        let mut rest = screen.inset(8.0);
+        let mut side = std::mem::replace(&mut self.side, Panel::new(Side::Left, 0));
+        side.show(ui, &mut rest, "Demos", |ui| self.sidebar(ui));
+        self.side = side;
+        self.current = self.current();
+        let mut closed = None;
+        let mut used = None;
+        let tabs = self.dock.visible().len() + self.dock.group(self.current).map_or(0, |g| g.len());
+        let pages = &mut self.pages;
+        let scrolling = &mut self.scroll;
+        ui.set_next_id(20_000);
+        self.dock.show(
+            ui,
+            rest,
+            |id| PAGES[id as usize].name,
+            |ui, id| {
+                let e = ui.event();
+                if e.kind == DOWN && ui.canvas.clip.contains(e.x, e.y) {
+                    used = Some(id);
+                }
+                if header(ui, &PAGES[id as usize], tabs > 2) {
+                    closed = Some(id);
+                }
+                let page = &PAGES[id as usize];
+                let scroll = &mut scrolling[id as usize];
+                let area = ui.remaining();
+                // A docked pane can be much smaller than the original example.
+                // Preserve the controls and let either axis scroll to reach them.
+                let gallery = page.name == "Widget Gallery";
+                scroll.wide = if gallery { 480.0 } else { 600.0 };
+                let height = if gallery { 180.0 } else { 470.0 };
+                let h = area.h - if area.w < scroll.wide { 12.0 } else { 0.0 };
+                scroll.vertical = h < height;
+                scroll.show(ui, area, |ui| {
+                    let rect = ui.allocate(ui.available_width(), h.max(height));
+                    ui.panel(rect, |ui| (page.show)(pages, ui));
+                });
+            },
+        );
+        if let Some(id) = used {
+            self.current = id;
         }
-        self.footer(ui, Rect::new(x, bottom + 16.0, w, 34.0));
+        if let Some(id) = closed {
+            self.dock.close(id);
+            ui.request_repaint();
+        }
         self.notebook.show(ui);
     }
+}
 
-    fn header(&mut self, ui: &mut Ui, r: Rect) {
-        art::mark(ui, Rect::new(r.x, 22.0, 44.0, 44.0), &self.logo);
-        let x = r.x + 57.0;
-        ui.canvas.text(Rect::new(x, 18.0, 201.0, 30.0), "Widget gallery", 22.0, true, FG);
-        if r.w >= 650.0 {
-            ui.canvas.text(Rect::new(x, 48.0, 200.0, 20.0), "egui-rattle   /   macOS", 13.0, false, MUTED);
-        }
-        let right = r.x + r.w;
-        ui.canvas.text(
-            Rect::new(right - 188.0, 29.0, 78.0, 30.0),
-            &format!("Count  {}", self.count),
-            14.0,
-            true,
-            ACCENT,
-        );
-        ui.panel(Rect::new(right - 107.0, 29.0, 107.0, 30.0), |ui| {
-            if ui.button("Increment").clicked() {
-                self.count = self.count.saturating_add(1);
-            }
+// Returns true when the user closes the page.
+fn header(ui: &mut Ui, page: &Page, closable: bool) -> bool {
+    let line = ui.allocate(ui.available_width(), 22.0);
+    let mut end = line.x + line.w;
+    let mut shut = false;
+    if closable {
+        end -= 24.0;
+        ui.panel(Rect::new(end, line.y, 24.0, 22.0), |ui| {
+            let r = ui.interact(Rect::new(end, line.y, 22.0, 22.0));
+            ui.describe(r, egui::access::BUTTON, &format!("Close tab {}", page.name), "");
+            let color = if r.hovered || r.focused { egui::ACCENT } else { MUTED };
+            ui.canvas.text(r.rect.inset(3.0), " ×", 15.0, true, color);
+            shut = r.clicked();
         });
-        ui.set_next_id(2000);
-        let wide = r.w >= 650.0;
-        let slot =
-            if wide { Rect::new(right - 310.0, 29.0, 110.0, 30.0) } else { Rect::new(x, 45.0, 142.0, 30.0) };
-        ui.panel(slot, |ui| {
-            let notes = if wide { ui.button("Notebook") } else { ui.link("Open notebook") };
-            ui.tooltip(notes, "Open a scratchpad with four notes");
-            if notes.clicked() {
-                self.notebook.window.open = true;
-            }
-        });
-        let other = if wide {
-            Rect::new(right - 404.0, 29.0, 92.0, 30.0)
-        } else {
-            Rect::new(x + 121.0, 45.0, 72.0, 30.0)
-        };
-        ui.panel(other, |ui| {
-            let name = if self.demos.open { "Gallery" } else { "Demos" };
-            let target = if wide { ui.button(name) } else { ui.link(name) };
-            if target.clicked() {
-                self.demos.open = !self.demos.open;
-            }
-        });
-        ui.set_next_id(2);
+    } else {
+        ui.sense(Rect::new(0.0, 0.0, 0.0, 0.0));
     }
-
-    fn footer(&mut self, ui: &mut Ui, r: Rect) {
-        ui.set_next_id(1000);
-        ui.panel(r, |ui| {
-            ui.horizontal(32.0, |ui| {
-                ui.checkbox(&mut self.visible, "Visible");
-                ui.checkbox(&mut self.enabled, "Interactive");
-            });
-        });
-        if r.w >= 520.0 {
-            ui.canvas.text(Rect::new(r.x + 211.0, r.y, 61.0, 30.0), "Opacity", 13.0, false, MUTED);
-        }
-        let left = if r.w >= 520.0 { 272.0 } else { 203.0 };
-        ui.panel(Rect::new(r.x + left, r.y, r.w - left - 89.0, 30.0), |ui| {
-            let opacity = ui.slider(&mut self.opacity, 100, "%");
-            ui.accessible_label(opacity, "Opacity");
-        });
-        ui.panel(Rect::new(r.x + r.w - 72.0, r.y, 72.0, 30.0), |ui| {
-            if ui.button("Reset").clicked() {
-                ui.clear_editor_memory();
-                ui.repaint_viewport(1);
-                *self = Self::new();
-            }
-        });
+    if page.file.is_empty() {
+        ui.elided(page.about, line, &egui::TextLayout::new(13.0, MUTED));
+        return shut;
     }
+    let w = ui.measure("egui’s source", 13.0, false) + 6.0;
+    let link = Rect::new(end - w - 6.0, line.y, w, 22.0);
+    let r = ui.interact(link);
+    ui.describe(r, egui::access::LINK, "egui’s source", "");
+    if r.hovered {
+        ui.cursor = egui::Cursor::Link;
+    }
+    ui.canvas.text(link, "egui’s source", 13.0, false, if r.focused { egui::ACCENT } else { 0x94caff });
+    if r.clicked() {
+        ui.url = format!("{}{}", catalog::SOURCE, page.file);
+    }
+    let note = Rect::new(line.x, line.y, link.x - line.x - 10.0, 22.0);
+    ui.elided(page.about, note, &egui::TextLayout::new(13.0, MUTED));
+    shut
 }

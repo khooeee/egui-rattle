@@ -1,0 +1,52 @@
+use egui::{Ui, Undoer};
+
+#[derive(Clone, PartialEq)]
+pub struct State {
+    pub checked: bool,
+    pub text: String,
+}
+
+pub struct UndoDemo {
+    pub state: State,
+    pub undoer: Undoer<State>,
+}
+
+impl UndoDemo {
+    pub fn new() -> Self {
+        Self {
+            state: State { checked: false, text: String::from("Text with undo/redo") },
+            undoer: Undoer::new(),
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.paragraph(
+            "The app’s own state has a history. A step is saved after you stop changing it for a second.",
+        );
+        ui.checkbox(&mut self.state.checked, "Checkbox with undo/redo");
+        ui.text_edit_singleline(&mut self.state.text, "Text with undo/redo");
+        ui.row(|ui| {
+            let mut next = None;
+            ui.enabled_if(self.undoer.has_undo(&self.state), |ui| {
+                if ui.button("Undo change").clicked() {
+                    next = self.undoer.undo(&self.state);
+                }
+            });
+            ui.enabled_if(self.undoer.has_redo(&self.state), |ui| {
+                if ui.button("Redo change").clicked() {
+                    next = self.undoer.redo(&self.state);
+                }
+            });
+            if let Some(state) = next {
+                self.state = state;
+            }
+            if self.undoer.in_flux() {
+                ui.label("Saving a step…");
+            }
+        });
+        self.undoer.feed(ui.time_ms, &self.state);
+        if self.undoer.in_flux() {
+            ui.request_repaint();
+        }
+    }
+}
