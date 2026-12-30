@@ -104,9 +104,9 @@ impl Frame {
             rect,
             5.0,
             if on {
-                0x204942
+                crate::SELECTED
             } else if r.hovered {
-                0x355064
+                crate::HOVER
             } else {
                 BASE
             },
@@ -137,7 +137,7 @@ impl Frame {
                 if ids.is_empty() {
                     return;
                 }
-                ui.canvas.fill(rect, 7.0, 0x161e2a);
+                ui.canvas.fill(rect, 7.0, crate::SURFACE);
                 ui.canvas.stroke(rect, 7.0, LINE, 1.0);
                 let pitch = rect.w / ids.len() as f32;
                 for i in 0..ids.len() {

@@ -56,7 +56,7 @@ impl App {
                 let on = visible.contains(&(i as u32));
                 ui.describe(r, egui::access::ROW, page.name, if on { "1" } else { "0" });
                 if on || r.hovered || r.focused {
-                    ui.canvas.fill(row, 5.0, if on { 0x204942 } else { 0x355064 });
+                    ui.canvas.fill(row, 5.0, if on { egui::SELECTED } else { egui::HOVER });
                 }
                 let text = Rect::new(row.x + 8.0, row.y, row.w - 10.0, row.h);
                 ui.canvas.text(text, page.name, 13.0, on, if on { ACCENT } else { FG });

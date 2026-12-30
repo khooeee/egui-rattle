@@ -1,72 +1,17 @@
 #import "Window.h"
 
-// All views and callbacks live on the AppKit main thread. The root owns the
-// event loop. Closing a child only drops that viewport's input state.
-static NSMutableDictionary<NSNumber *, NSWindow *> *windows;
-
-EGView *EGViewport(uint32_t identifier) {
-    return (EGView *)windows[@(identifier)].contentView;
+// Quitting closes the first window, so the app can still ask to save.
+@interface EGApp : NSObject <NSApplicationDelegate>
+@property (nonatomic, strong) EGSystem *system;
+@end
+@implementation EGApp
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app {
+    EGView *root = EGViewport(0);
+    if (!root) return NSTerminateNow;
+    [root requestClose];
+    return NSTerminateCancel;
 }
-
-void EGWindowClosed(uint32_t identifier) {
-    EGView *view = EGViewport(identifier);
-    view.frameFn = NULL;
-    view.state = NULL;
-    [windows removeObjectForKey:@(identifier)];
-    if (identifier == 0) [NSApp stop:nil];
-    else [EGViewport(0) send:(EGEvent){.kind=ViewportClosed, .key=identifier} text:nil];
-}
-
-static BOOL createWindow(uint32_t identifier, NSString *title, void *state, Frame frame, NSString *snapshot, NSSize size) {
-    id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
-    if (!gpu) return NO;
-    NSRect rect = NSMakeRect(0, 0, MAX(480, size.width), MAX(360, size.height));
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:rect
-        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                  NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
-        backing:NSBackingStoreBuffered defer:NO];
-    window.title = title;
-    window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-    window.releasedWhenClosed = NO;
-    window.contentMinSize = NSMakeSize(480, 360);
-    EGView *view = [[EGView alloc] initWithFrame:window.contentView.bounds device:gpu];
-    if (!view) return NO;
-    if (snapshot) {
-        view.snapshotPath = snapshot;
-        view.framebufferOnly = NO;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            fprintf(stderr, "Timed out waiting for the app drawable\n");
-            exit(1);
-        });
-    }
-    view.viewport = identifier;
-    view.state = state;
-    view.frameFn = frame;
-    windows[@(identifier)] = window;
-    window.contentView = view;
-    window.delegate = view;
-    [window center];
-    if (identifier) [window cascadeTopLeftFromPoint:NSMakePoint(NSMinX(windows[@0].frame)+90,
-                                                               NSMaxY(windows[@0].frame)-70)];
-    [window makeKeyAndOrderFront:nil];
-    [window makeFirstResponder:view];
-    return YES;
-}
-
-void eg_window(uint32_t identifier, uint32_t action, const uint8_t *bytes, size_t length) {
-    NSString *title = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
-    // Creating or closing a native window can trigger another draw. Never
-    // call back into the app while Rattle has borrowed its state.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        EGView *root = EGViewport(0);
-        if (!root) return;
-        NSWindow *window = windows[@(identifier)];
-        if (action == 1) [window close];
-        else if (action == 2) [window.contentView setNeedsDisplay:YES];
-        else if (window) [window makeKeyAndOrderFront:nil];
-        else createWindow(identifier, title, root.state, root.frameFn, nil, NSMakeSize(560,480));
-    });
-}
+@end
 
 void eg_present(uint32_t identifier, uint32_t light, uint32_t delay, uint32_t measuring) {
     EGView *view = EGViewport(identifier);
@@ -75,8 +20,8 @@ void eg_present(uint32_t identifier, uint32_t light, uint32_t delay, uint32_t me
     NSAppearanceName name = light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua;
     if (![view.window.appearance.name isEqual:name]) view.window.appearance = [NSAppearance appearanceNamed:name];
     if (delay == UINT32_MAX) return;
-    // Animations run at up to 30 frames per second. The earliest wake wins.
-    int64_t wait = MAX((int64_t)delay * NSEC_PER_MSEC, (int64_t)NSEC_PER_SEC/30);
+    // Animations run at up to 60 frames per second. The earliest wake wins.
+    int64_t wait = MAX((int64_t)delay * NSEC_PER_MSEC, (int64_t)NSEC_PER_SEC/60);
     CFTimeInterval at = CACurrentMediaTime() + (double)wait/NSEC_PER_SEC;
     if (view.wakeAt && view.wakeAt <= at) return;
     view.wakeAt = at;
@@ -89,7 +34,28 @@ void eg_present(uint32_t identifier, uint32_t light, uint32_t delay, uint32_t me
     });
 }
 
-int32_t eg_run(void *state, Frame frame, const uint8_t *bytes, size_t len, uint32_t width, uint32_t height) {
+static void add(NSMenu *menu, NSString *title, SEL action, NSString *key, NSEventModifierFlags flags) {
+    NSMenuItem *item = [menu addItemWithTitle:title action:action keyEquivalent:key];
+    item.keyEquivalentModifierMask = NSEventModifierFlagCommand | flags;
+}
+
+static void menus(NSString *title) {
+    NSMenu *bar = [NSMenu new], *app = [NSMenu new], *window = [[NSMenu alloc] initWithTitle:@"Window"];
+    [bar addItemWithTitle:@"" action:nil keyEquivalent:@""].submenu = app;
+    [bar addItemWithTitle:@"Window" action:nil keyEquivalent:@""].submenu = window;
+    add(app, [@"Hide " stringByAppendingString:title], @selector(hide:), @"h", 0);
+    add(app, @"Hide Others", @selector(hideOtherApplications:), @"h", NSEventModifierFlagOption);
+    [app addItem:NSMenuItem.separatorItem];
+    add(app, [@"Quit " stringByAppendingString:title], @selector(terminate:), @"q", 0);
+    add(window, @"Close Window", @selector(performClose:), @"w", 0);
+    add(window, @"Minimize", @selector(performMiniaturize:), @"m", 0);
+    [window addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
+    add(window, @"Enter Full Screen", @selector(toggleFullScreen:), @"f", NSEventModifierFlagControl);
+    NSApp.mainMenu = bar;
+    NSApp.windowsMenu = window;
+}
+
+int32_t eg_run(void *state, Frame frame, EGWindowOptions options) {
     @autoreleasepool {
         NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
         BOOL snapshot = args.count > 1 && [args[1] isEqual:@"--snapshot"];
@@ -99,26 +65,20 @@ int32_t eg_run(void *state, Frame frame, const uint8_t *bytes, size_t len, uint3
         }
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        NSString *title = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+        NSString *title = [[NSString alloc] initWithBytes:options.title length:options.title_length encoding:NSUTF8StringEncoding];
         if (!title.length) title = @"egui-rattle";
-        NSMenu *bar = [NSMenu new];
-        NSMenuItem *item = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
-        item.submenu = [NSMenu new];
-        [item.submenu addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
-        [item.submenu addItemWithTitle:[@"Quit " stringByAppendingString:title] action:@selector(terminate:) keyEquivalent:@"q"];
-        NSApp.mainMenu = bar;
-        windows = [NSMutableDictionary dictionary];
-        if (!createWindow(0, title, state, frame, snapshot ? args[2] : nil, NSMakeSize(width, height))) return 1;
+        // A snapshot always has the size that the app asked for.
+        NSString *saved = snapshot ? nil : [[NSString alloc] initWithBytes:options.saved length:options.saved_length
+                                                                  encoding:NSUTF8StringEncoding];
+        menus(title);
+        EGApp *delegate = [EGApp new];
+        NSApp.delegate = delegate;
+        delegate.system = [EGSystem new];
+        if (!EGCreateWindow(0, options, title, saved, state, frame, snapshot ? args[2] : nil)) return 1;
         [NSApp activate];
         [NSApp run];
-        for (NSWindow *window in windows.allValues) {
-            EGView *view = (EGView *)window.contentView;
-            view.frameFn = NULL;
-            view.state = NULL;
-            window.delegate = nil;
-            [window close];
-        }
-        windows = nil;
+        EGCloseAll();
+        NSApp.delegate = nil;
         return 0;
     }
 }

@@ -50,8 +50,10 @@ pub fn offsets(text: &str, size: f32, style: u32) -> Vec<f32> {
     out
 }
 
-pub fn host(scale: f32) -> egui::Host {
+pub fn host(scale: f32, light: bool, still: bool) -> egui::Host {
     egui::Host {
+        light,
+        still,
         offsets: Some(offsets),
         scale,
         glyphs: Some(glyphs),

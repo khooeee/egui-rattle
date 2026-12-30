@@ -4,50 +4,55 @@ pub const MONO: u32 = 4;
 
 impl Ui {
     pub fn heading(&mut self, text: &str) -> Rect {
-        self.text_block(text, &TextLayout { style: 1, ..TextLayout::new(19.0, FG) })
+        self.text_block(text, &TextLayout { style: 1, ..TextLayout::new(self.style.heading, FG) })
+    }
+
+    // The current style's plain text.
+    pub fn body(&self) -> TextLayout {
+        TextLayout::new(self.style.text, FG)
     }
 
     // Wrapped body text. A plain label stays on one line.
     pub fn paragraph(&mut self, text: &str) -> Rect {
-        self.text_block(text, &TextLayout::body())
+        self.text_block(text, &self.body())
     }
 
     pub fn weak(&mut self, text: &str) -> Rect {
-        self.text_block(text, &TextLayout::new(13.0, MUTED))
+        self.text_block(text, &TextLayout::new(self.style.small, MUTED))
     }
 
     pub fn strong(&mut self, text: &str) -> Rect {
-        self.text_block(text, &TextLayout { style: 1, ..TextLayout::body() })
+        self.text_block(text, &TextLayout { style: 1, ..self.body() })
     }
 
     pub fn code(&mut self, text: &str) -> Rect {
         Frame::code().show(self, |ui| {
-            ui.text_block(text, &TextLayout { style: MONO, ..TextLayout::new(13.0, FG) });
+            ui.text_block(text, &TextLayout { style: MONO, ..TextLayout::new(ui.style.small, FG) });
         })
     }
 
     // One line that shortens to fit. Returns whether anything was cut.
     pub fn truncated(&mut self, text: &str) -> (Rect, bool) {
         let width = self.available_width();
-        let full = self.measure(text, 14.0, false);
+        let full = self.measure(text, self.style.text, false);
         let rect = self.allocate(full + 3.0, 20.0);
         self.describe_text(rect, text);
-        self.elided(text, Rect::new(rect.x, rect.y, rect.w.min(width), rect.h), &TextLayout::body());
+        self.elided(text, Rect::new(rect.x, rect.y, rect.w.min(width), rect.h), &self.body());
         (rect, full > width)
     }
 
     // A label that reports hovering, for tooltips and highlights.
     pub fn hover_label(&mut self, text: &str) -> Response {
-        let lines = self.text_rows(text, self.available_width(), &TextLayout::body());
+        let lines = self.text_rows(text, self.available_width(), &self.body());
         let mut w = 0.0f32;
         for line in &lines {
             w = w.max(line.2);
         }
         let start = self.remaining();
-        let height = lines.len() as f32 * TextLayout::body().height();
+        let height = lines.len() as f32 * self.body().height();
         let r = self.sense(Rect::new(start.x, start.y, w + 3.0, height));
         let color = if r.highlighted { ACCENT } else { FG };
-        let rect = self.text_block(text, &TextLayout { color, ..TextLayout::body() });
+        let rect = self.text_block(text, &TextLayout { color, ..self.body() });
         Response { rect, ..r }
     }
 
@@ -107,12 +112,12 @@ impl Ui {
         self.arrange(crate::Layout::wrapped().gap(0.0).line(21.0), |ui| {
             for (i, part) in text.split('`').enumerate() {
                 if i % 2 == 1 {
-                    let code = Span { face: 1, code: true, ..Span::new(part, 13.0, FG) };
+                    let code = Span { face: 1, code: true, ..Span::new(part, ui.style.small, FG) };
                     ui.inline(&code);
                     continue;
                 }
                 for (j, piece) in part.split('*').enumerate() {
-                    ui.inline(&Span { bold: j % 2 == 1, ..Span::new(piece, 14.0, FG) });
+                    ui.inline(&Span { bold: j % 2 == 1, ..Span::new(piece, ui.style.text, FG) });
                 }
             }
         })

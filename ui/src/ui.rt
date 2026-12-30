@@ -1,20 +1,20 @@
 use crate::arrange::Flow;
 use crate::input::{Hit, Input, KEY, TAB};
-use crate::{Canvas, Event, Layout, Rect, Response};
-
-pub const FG: u32 = 0xe6ecf6;
-pub const MUTED: u32 = 0x9caac1;
-pub const ACCENT: u32 = 0x7ae4cd;
-pub const LINE: u32 = 0x354052;
-pub const BASE: u32 = 0x212a39;
+use crate::{ACCENT, Canvas, Event, FG, LINE, Layout, Rect, Response, Style};
 
 const EMPTY: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
 
 pub struct Ui {
     pub canvas: Canvas,
+    pub style: Style,
     pub cursor: crate::Cursor,
     pub accessibility: Vec<crate::access::Node>,
-    pub viewports: Vec<crate::ViewportCommand>,
+    pub viewports: Vec<(u32, crate::ViewportCommand)>,
+    pub window: crate::WindowInfo,
+    pub kept_open: bool,
+    // Scales the whole window. All of the app's windows share it.
+    pub zoom: f32,
+    pub zoom_with_keyboard: bool,
     screen: Rect,
     pub time_ms: u32,
     pub url: String,
@@ -67,9 +67,14 @@ impl Ui {
         let empty = EMPTY;
         Self {
             canvas: Canvas::new(empty),
+            style: Style::NORMAL,
             cursor: crate::Cursor::Arrow,
             accessibility: Vec::new(),
             viewports: Vec::new(),
+            window: crate::WindowInfo::UNKNOWN,
+            kept_open: false,
+            zoom: 1.0,
+            zoom_with_keyboard: true,
             screen: empty,
             time_ms: 0,
             url: String::new(),
@@ -94,7 +99,7 @@ impl Ui {
             next: 1,
             group: 1,
             seen: None,
-            host: crate::Host { scale: 1.0, offsets: None, glyphs: None, char_name: None, decode: None },
+            host: crate::Host::NONE,
             commands: Vec::new(),
             screenshot: None,
             files_over: Vec::new(),
@@ -118,6 +123,7 @@ impl Ui {
         self.screen = screen;
         self.cursor = crate::Cursor::Arrow;
         self.viewports.clear();
+        self.kept_open = false;
         self.accessibility.clear();
         self.time_ms = event.time_ms;
         self.url.clear();
@@ -128,7 +134,7 @@ impl Ui {
         self.wheel.begin(self.input.event, self.input.hover_layer);
         self.scroll_request = None;
         self.reach = false;
-        self.layout = Flow::new(screen, Layout::down());
+        self.layout = Flow::new(screen, self.resolve(Layout::down()));
         self.memory.begin();
         // Forget paragraphs that the previous frame did not draw.
         self.galleys.retain(|g| g.fresh);
@@ -148,6 +154,7 @@ impl Ui {
         self.text_input.push_str(text);
         self.commands.clear();
         self.receive_files();
+        self.zoom_keys();
     }
 
     pub fn screen(&self) -> Rect {
@@ -237,7 +244,7 @@ impl Ui {
 
     pub(crate) fn indent(&mut self, body: impl FnOnce(&mut Ui)) {
         let x = self.layout.x;
-        self.layout.x += 16.0;
+        self.layout.x += self.style.indent;
         body(self);
         self.layout.x = x;
     }
@@ -257,7 +264,8 @@ impl Ui {
         let clip = self.canvas.clip;
         let enabled = self.enabled;
         let opacity = self.canvas.opacity;
-        self.layout = Flow::new(region, rules);
+        let style = self.style;
+        self.layout = Flow::new(region, self.resolve(rules));
         self.layout.soft = layout.soft;
         self.layout.overflow = layout.overflow;
         if !layout.overflow {
@@ -268,19 +276,21 @@ impl Ui {
         self.layout = layout;
         self.canvas.clip = clip;
         self.enabled = enabled;
+        self.style = style;
         self.canvas.opacity = opacity;
         used
     }
 
     pub fn label(&mut self, text: &str) {
-        let w = self.measure(text, 14.0, false) + 3.0;
-        let rect = self.allocate(w, 30.0);
+        let size = self.style.text;
+        let w = self.measure(text, size, false) + 3.0;
+        let rect = self.allocate(w, self.style.control);
         self.describe_text(rect, text);
-        self.canvas.text(rect, text, 14.0, false, FG);
+        self.canvas.text(rect, text, size, false, FG);
     }
 
     pub(crate) fn outline(&mut self, r: Response) {
-        self.outline_radius(r, 7.0);
+        self.outline_radius(r, self.style.radius);
     }
 
     pub(crate) fn outline_radius(&mut self, r: Response, radius: f32) {

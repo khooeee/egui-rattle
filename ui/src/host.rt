@@ -7,6 +7,9 @@ use crate::{Rect, Texture, Ui};
 pub struct Host {
     // Physical pixels per point.
     pub scale: f32,
+    // The system uses a light appearance, or asks for less movement.
+    pub light: bool,
+    pub still: bool,
     // Shape a line once and return the position of every byte, plus the end.
     pub offsets: Option<fn(&str, f32, u32) -> Vec<f32>>,
     // Characters with a glyph in a style's own font.
@@ -38,6 +41,18 @@ pub const PASTE: u32 = 20;
 
 fn paths(text: &str) -> Vec<String> {
     text.split('\0').filter(|s| !s.is_empty()).map(String::from).collect()
+}
+
+impl Host {
+    pub const NONE: Self = Self {
+        scale: 1.0,
+        light: false,
+        still: false,
+        offsets: None,
+        glyphs: None,
+        char_name: None,
+        decode: None,
+    };
 }
 
 impl Ui {

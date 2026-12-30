@@ -121,7 +121,7 @@ impl Ui {
         let shown = list.len().min(ROWS);
         let mut width = 160.0f32;
         for s in list {
-            width = width.max(self.measure(&s.label, 14.0, false) + 30.0);
+            width = width.max(self.measure(&s.label, self.style.text, false) + 30.0);
         }
         let caret = self.ime.caret;
         let height = shown as f32 * ROW + 12.0;
@@ -135,7 +135,7 @@ impl Ui {
         let mut picked = None;
         self.floating((id ^ 0x2c0f1e) & 0x7fffffff, at, |ui| {
             ui.input.cover(at);
-            ui.backdrop(at, 7.0);
+            ui.backdrop(at, ui.style.radius);
             for i in first..first + shown {
                 let row = Rect::new(at.x + 6.0, at.y + 6.0 + (i - first) as f32 * ROW, at.w - 12.0, ROW);
                 // Suggestions never take the keyboard focus from the editor.
@@ -145,12 +145,12 @@ impl Ui {
                     picked = Some(i);
                 }
                 if i == *choice {
-                    ui.canvas.fill(row, 5.0, 0x204942);
+                    ui.canvas.fill(row, 5.0, crate::SELECTED);
                 } else if r.hovered {
-                    ui.canvas.fill(row, 5.0, 0x355064);
+                    ui.canvas.fill(row, 5.0, crate::HOVER);
                 }
                 let text = Rect::new(row.x + 8.0, row.y, row.w - 10.0, row.h);
-                ui.canvas.text(text, &list[i].label, 14.0, false, FG);
+                ui.canvas.text(text, &list[i].label, ui.style.text, false, FG);
             }
             if list.len() > shown {
                 let note = format!("{} of {}", *choice + 1, list.len());

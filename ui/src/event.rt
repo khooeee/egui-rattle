@@ -24,6 +24,8 @@ pub const SCREENSHOT: u32 = 18;
 // A key went down or up. The delta is 1 while down. Letters and digits are
 // 256 plus their lowercase character, everything else is a named key.
 pub const KEY_STATE: u32 = 19;
+// The user asked to close this window.
+pub const CLOSE_REQUESTED: u32 = 20;
 
 pub const SHIFT: u32 = 1;
 pub const OPTION: u32 = 2;

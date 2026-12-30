@@ -75,7 +75,7 @@ impl Ui {
         let mut label = String::new();
         let mut widths = Vec::new();
         let mut w = 0.0;
-        let mut h = 30.0f32;
+        let mut h = self.style.control;
         for span in spans {
             let width = self.style_width(span.text, span.size, span.style());
             label.push_str(span.text);

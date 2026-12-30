@@ -114,8 +114,8 @@ impl<'a> Drag<'a> {
             return self.edit(ui, value, old);
         }
         let shown = format!("{}{}{}", self.prefix, self.format(*value), self.suffix);
-        let width = (ui.measure(&shown, 14.0, false) + 20.0).max(self.width);
-        let rect = ui.allocate(width, 28.0);
+        let width = (ui.measure(&shown, ui.style.text, false) + 20.0).max(self.width);
+        let rect = ui.allocate(width, ui.style.control - 2.0);
         let mut r = ui.interact(rect);
         if r.hovered || r.held {
             ui.cursor = Cursor::ResizeHorizontal;
@@ -153,10 +153,10 @@ impl<'a> Drag<'a> {
         }
         r.changed = old != *value;
         ui.describe(r, crate::access::SLIDER, "Value", &shown);
-        ui.canvas.fill(rect, 6.0, if r.held { 0x355064 } else { BASE });
+        ui.canvas.fill(rect, 6.0, if r.held { crate::HOVER } else { BASE });
         ui.outline(r);
         let text = Rect::new(rect.x + 9.0, rect.y, rect.w - 9.0, rect.h);
-        ui.canvas.text(text, &shown, 14.0, false, FG);
+        ui.canvas.text(text, &shown, ui.style.text, false, FG);
         r
     }
 
@@ -167,8 +167,8 @@ impl<'a> Drag<'a> {
         let id = typing.id;
         let event = ui.event();
         let escape = event.kind == KEY && event.key == ESCAPE;
-        let width = (ui.measure(&typing.text, 14.0, false) + 28.0).max(self.width);
-        let space = Rect { w: width.min(ui.available_width()), h: 28.0, ..ui.remaining() };
+        let width = (ui.measure(&typing.text, ui.style.text, false) + 28.0).max(self.width);
+        let space = Rect { w: width.min(ui.available_width()), h: ui.style.control - 2.0, ..ui.remaining() };
         let mut r = None;
         ui.panel(space, |ui| {
             ui.set_next_id(id);

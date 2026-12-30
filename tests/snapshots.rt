@@ -38,7 +38,7 @@ fn save(b: &mut Browser, label: &str) {
 fn run_scale(scale: f32) {
     let mut ui = Ui::new(metal::width);
     ui.styled_measure = Some(metal::styled_width);
-    ui.host = metal::host(scale);
+    ui.host = metal::host(scale, false, false);
     let mut b = Browser::new(ui);
     save(&mut b, "initial");
     b.click("Click me!");

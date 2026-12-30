@@ -1,0 +1,81 @@
+use egui::{Ui, ViewportCommand, WindowInfo, WindowOptions};
+
+// Matches EGWindowOptions. The host copies the strings before it returns.
+#[repr(C)]
+pub struct Raw {
+    size: [f32; 2],
+    min_size: [f32; 2],
+    position: [f32; 2],
+    flags: u32,
+    title: *const u8,
+    title_len: usize,
+    saved: *const u8,
+    saved_len: usize,
+}
+
+unsafe extern "C" {
+    fn eg_open_window(id: u32, options: Raw);
+    fn eg_window(id: u32, action: u32, x: f32, y: f32, bytes: *const u8, n: usize);
+    fn eg_window_info(id: u32, out: *mut f32, flags: *mut u32);
+}
+
+pub fn raw(o: &WindowOptions) -> Raw {
+    Raw {
+        size: o.size,
+        min_size: o.min_size,
+        position: o.position.unwrap_or([0.0; 2]),
+        flags: o.resizable as u32
+            | (o.on_top as u32) << 1
+            | (o.position.is_some() as u32) << 2
+            | (o.full_content as u32) << 3,
+        title: o.title.as_bytes().as_ptr(),
+        title_len: o.title.len(),
+        saved: o.saved_as.as_bytes().as_ptr(),
+        saved_len: o.saved_as.len(),
+    }
+}
+
+pub fn info(id: u32) -> WindowInfo {
+    let mut out = [0.0f32; 6];
+    let mut flags = 0u32;
+    unsafe { eg_window_info(id, out.as_mut_ptr(), &mut flags) };
+    WindowInfo {
+        position: [out[0], out[1]],
+        size: [out[2], out[3]],
+        screen: [out[4], out[5]],
+        focused: flags & 1 != 0,
+        fullscreen: flags & 2 != 0,
+        minimized: flags & 4 != 0,
+        maximized: flags & 8 != 0,
+    }
+}
+
+pub fn close(id: u32) {
+    send(id, 0, [0.0; 2], "");
+}
+
+fn send(id: u32, action: u32, at: [f32; 2], text: &str) {
+    unsafe { eg_window(id, action, at[0], at[1], text.as_bytes().as_ptr(), text.len()) };
+}
+
+// The host applies these after the app returns its state.
+pub fn run_commands(ui: &Ui) {
+    let flag = |on: &bool| [*on as u32 as f32, 0.0];
+    for (id, command) in &ui.viewports {
+        match command {
+            ViewportCommand::Open(options) => unsafe { eg_open_window(*id, raw(options)) },
+            ViewportCommand::Close => close(*id),
+            ViewportCommand::Repaint => send(*id, 1, [0.0; 2], ""),
+            ViewportCommand::Title(title) => send(*id, 2, [0.0; 2], title),
+            ViewportCommand::Size(size) => send(*id, 3, *size, ""),
+            ViewportCommand::MinSize(size) => send(*id, 4, *size, ""),
+            ViewportCommand::Position(at) => send(*id, 5, *at, ""),
+            ViewportCommand::Fullscreen(on) => send(*id, 6, flag(on), ""),
+            ViewportCommand::Minimized(on) => send(*id, 7, flag(on), ""),
+            ViewportCommand::Maximized(on) => send(*id, 8, flag(on), ""),
+            ViewportCommand::Resizable(on) => send(*id, 9, flag(on), ""),
+            ViewportCommand::OnTop(on) => send(*id, 10, flag(on), ""),
+            ViewportCommand::Focus => send(*id, 11, [0.0; 2], ""),
+        }
+    }
+}

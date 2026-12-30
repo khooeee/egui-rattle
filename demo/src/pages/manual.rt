@@ -37,7 +37,7 @@ impl Manual {
             0 => {
                 let r = ui.interact(at);
                 ui.describe(r, egui::access::BUTTON, "Example button", "");
-                ui.canvas.fill(at, 7.0, if r.held { 0x215c57 } else { egui::BASE });
+                ui.canvas.fill(at, 7.0, if r.held { egui::PRESSED } else { egui::BASE });
                 ui.canvas.stroke(
                     at,
                     7.0,

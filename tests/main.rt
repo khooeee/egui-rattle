@@ -23,6 +23,7 @@ mod navigation;
 mod numbers;
 mod overlays;
 mod scrolling;
+mod style;
 mod tables;
 mod unicode;
 mod widgets;
@@ -178,6 +179,7 @@ fn main() {
     extras::run();
     flexible::run();
     scrolling::run();
+    style::run();
     tables::run();
     numbers::run();
     overlays::run();

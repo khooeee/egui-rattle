@@ -21,7 +21,7 @@ void eg_copy(const uint8_t *bytes, size_t len) {
 
 float eg_scale(uint32_t viewport) {
     CGFloat scale = EGViewport(viewport).window.backingScaleFactor;
-    return scale > 0 ? scale : 1;
+    return (scale > 0 ? scale : 1) * EGZoom();
 }
 
 // Queue an edit command as if the user had typed its shortcut.

@@ -17,7 +17,8 @@ pub struct Button<'a> {
     pub quiet: bool,
     pub fill: Option<Rgba>,
     pub stroke: Option<Stroke>,
-    pub radius: f32,
+    // The style's radius, unless set.
+    pub radius: Option<f32>,
     pub min_size: [f32; 2],
     pub selected: bool,
     // Break long text over several lines instead of shortening it.
@@ -37,7 +38,7 @@ impl<'a> Button<'a> {
             quiet: false,
             fill: None,
             stroke: None,
-            radius: 7.0,
+            radius: None,
             min_size: [0.0; 2],
             selected: false,
             wrap: false,
@@ -49,12 +50,13 @@ impl<'a> Button<'a> {
     }
 
     pub fn show(&self, ui: &mut Ui) -> Response {
-        let side = if self.small { 6.0 } else { 14.0 };
-        let font = if self.small { 12.0 } else { 14.0 };
+        let style = ui.style;
+        let side = if self.small { (style.padding * 0.45).round() } else { style.padding };
+        let font = if self.small { style.small - 1.0 } else { style.text };
         let layout = TextLayout { style: 1, ..TextLayout::new(font, FG) };
         let icon = self.image.map_or(0.0, |i| self.image_size * i.width() as f32 / i.height() as f32);
         let gap = if icon > 0.0 && !self.text.is_empty() { 8.0 } else { 0.0 };
-        let tail = if self.tail.is_empty() { 0.0 } else { ui.measure(self.tail, 13.0, false) + 14.0 };
+        let tail = if self.tail.is_empty() { 0.0 } else { ui.measure(self.tail, style.small, false) + 14.0 };
         let around = side * 2.0 + icon + gap + tail;
         let mut lines = Vec::new();
         let mut words = ui.measure(self.text, font, true);
@@ -62,7 +64,7 @@ impl<'a> Button<'a> {
             lines = ui.text_rows(self.text, ui.available_width() - around, &layout);
             words = lines.iter().fold(0.0, |w, l| l.2.max(w));
         }
-        let least = if self.small { 22.0 } else { 30.0 };
+        let least = if self.small { style.control - 8.0 } else { style.control };
         let tall = if lines.len() > 1 { lines.len() as f32 * layout.height() + 10.0 } else { least };
         let height = tall.max(if icon > 0.0 { self.image_size + 6.0 } else { 0.0 }).max(self.min_size[1]);
         let rect = ui.allocate((words + around).max(self.min_size[0]), height);
@@ -96,16 +98,17 @@ impl<'a> Button<'a> {
         }
         if tail > 0.0 {
             let end = Rect::new(rect.x + rect.w - side - tail + 14.0, rect.y, tail, rect.h);
-            ui.canvas.text(end, self.tail, 13.0, false, MUTED);
+            ui.canvas.text(end, self.tail, style.small, false, MUTED);
         }
         r
     }
 
     fn background(&self, ui: &mut Ui, r: Response) {
+        let radius = self.radius.unwrap_or(ui.style.radius);
         let active = r.lit() || r.held || r.focused;
         if !self.selected && (!self.frame || self.quiet && !active) {
             if r.focused {
-                ui.canvas.stroke(r.rect, self.radius, ACCENT, 1.0);
+                ui.canvas.stroke(r.rect, radius, ACCENT, 1.0);
             }
             return;
         }
@@ -118,26 +121,26 @@ impl<'a> Button<'a> {
                 } else {
                     1.0
                 };
-                ui.canvas.faded(fill.alpha() * fade, |c| c.fill(r.rect, self.radius, fill.hex()));
+                ui.canvas.faded(fill.alpha() * fade, |c| c.fill(r.rect, radius, fill.hex()));
             }
             None => {
                 let color = if self.selected {
-                    0x204942
+                    crate::SELECTED
                 } else if r.held {
-                    0x215c57
+                    crate::PRESSED
                 } else if r.lit() {
-                    0x355064
+                    crate::HOVER
                 } else {
                     BASE
                 };
-                ui.canvas.fill(r.rect, self.radius, color);
+                ui.canvas.fill(r.rect, radius, color);
             }
         }
         match self.stroke {
             Some(s) if !r.focused => {
-                ui.canvas.faded(s.color.alpha(), |c| c.stroke(r.rect, self.radius, s.color.hex(), s.width))
+                ui.canvas.faded(s.color.alpha(), |c| c.stroke(r.rect, radius, s.color.hex(), s.width))
             }
-            _ => ui.outline_radius(r, self.radius),
+            _ => ui.outline_radius(r, radius),
         }
     }
 }

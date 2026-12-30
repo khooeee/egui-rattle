@@ -1,51 +1,110 @@
-use crate::Ui;
+use crate::{Ui, input};
 
+// A native window. The runner opens the first one, with ID 0.
+#[derive(Clone, PartialEq, Debug)]
+pub struct WindowOptions {
+    pub title: String,
+    // The content, without the title bar.
+    pub size: [f32; 2],
+    pub min_size: [f32; 2],
+    // From the top left of the main screen. The host picks a place otherwise.
+    pub position: Option<[f32; 2]>,
+    pub resizable: bool,
+    pub on_top: bool,
+    // Draw under a transparent title bar.
+    pub full_content: bool,
+    // Remember the size and position under this name.
+    pub saved_as: String,
+}
+
+impl WindowOptions {
+    pub fn new(title: &str) -> Self {
+        Self {
+            title: String::from(title),
+            size: [560.0, 480.0],
+            min_size: [320.0, 240.0],
+            position: None,
+            resizable: true,
+            on_top: false,
+            full_content: false,
+            saved_as: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
 pub enum ViewportCommand {
-    Open(u32, String),
-    Close(u32),
-    Repaint(u32),
+    // Bring the window forward instead if it is already open.
+    Open(WindowOptions),
+    Close,
+    Repaint,
+    Title(String),
+    Size([f32; 2]),
+    MinSize([f32; 2]),
+    Position([f32; 2]),
+    Fullscreen(bool),
+    Minimized(bool),
+    // Fill the screen, or go back to the earlier size.
+    Maximized(bool),
+    Resizable(bool),
+    OnTop(bool),
+    Focus,
+}
+
+// What the host knows about a window, in points of the main screen.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct WindowInfo {
+    pub position: [f32; 2],
+    pub size: [f32; 2],
+    pub screen: [f32; 2],
+    pub focused: bool,
+    pub fullscreen: bool,
+    pub minimized: bool,
+    pub maximized: bool,
+}
+
+impl WindowInfo {
+    pub const UNKNOWN: Self = Self {
+        position: [0.0; 2],
+        size: [0.0; 2],
+        screen: [0.0; 2],
+        focused: true,
+        fullscreen: false,
+        minimized: false,
+        maximized: false,
+    };
 }
 
 impl Ui {
+    pub fn send_viewport(&mut self, id: u32, command: ViewportCommand) {
+        self.viewports.push((id, command));
+    }
+
     pub fn open_viewport(&mut self, id: u32, title: &str) {
+        self.open_viewport_with(id, WindowOptions::new(title));
+    }
+
+    pub fn open_viewport_with(&mut self, id: u32, options: WindowOptions) {
         if id != 0 {
-            self.viewports.push(ViewportCommand::Open(id, String::from(title)));
+            self.send_viewport(id, ViewportCommand::Open(options));
         }
     }
+
     pub fn close_viewport(&mut self, id: u32) {
-        self.viewports.push(ViewportCommand::Close(id));
+        self.send_viewport(id, ViewportCommand::Close);
     }
+
     pub fn repaint_viewport(&mut self, id: u32) {
-        self.viewports.push(ViewportCommand::Repaint(id));
+        self.send_viewport(id, ViewportCommand::Repaint);
     }
-}
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Theme {
-    Dark,
-    Light,
-}
+    // The user is closing this window, or quitting from the first one. It
+    // closes after this frame unless the app calls keep_open.
+    pub fn close_requested(&self) -> bool {
+        self.event().kind == input::CLOSE_REQUESTED
+    }
 
-impl Theme {
-    // Only translate the built-in palette. Image pixels keep their original colors.
-    pub(crate) fn color(self, c: u32) -> u32 {
-        if self == Theme::Dark {
-            return c;
-        }
-        match c {
-            0x10151e => 0xf3f6fa,
-            0x10151f | 0x161e2a | 0x181f2b => 0xffffff,
-            0x1b2431 => 0xf5f8fc,
-            0x212a39 | 0x36465c => 0xe6ebf3,
-            0x204942 | 0x215c57 | 0x226b63 | 0x285475 => 0xb0eee1,
-            0x355064 => 0xcce0ef,
-            0x354052 => 0xb5c2d1,
-            0xe6ecf6 => 0x15253c,
-            0x9caac1 => 0x485a72,
-            0x7ae4cd => 0x006453,
-            0x94caff => 0x164f98,
-            0x083932 | 0x0d3a34 => 0xffffff,
-            _ => c,
-        }
+    pub fn keep_open(&mut self) {
+        self.kept_open = true;
     }
 }

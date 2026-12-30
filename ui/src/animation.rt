@@ -41,6 +41,7 @@ impl Ui {
 
     // A steady animation takes less time when it has less far to go.
     fn animate(&mut self, id: u32, to: f32, ms: u32, steady: bool) -> f32 {
+        let ms = if self.host.still { 0 } else { ms };
         let now = self.time_ms;
         let list = &mut self.memory.animations;
         let Some(a) = list.iter_mut().find(|a| a.id == id) else {

@@ -16,6 +16,7 @@ impl Direction {
 
 // How a region hands out space. Alignment runs from 0 to 1 across the main
 // direction. Line is the starting row height or column width when wrapping.
+// A negative gap or line uses the current style.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Layout {
     pub direction: Direction,
@@ -28,7 +29,7 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(direction: Direction) -> Self {
-        Self { direction, wrap: false, align: 0.0, justify: false, gap: 8.0, line: 30.0 }
+        Self { direction, wrap: false, align: 0.0, justify: false, gap: -1.0, line: -1.0 }
     }
     pub fn down() -> Self {
         Self::new(Direction::TopDown)
@@ -170,6 +171,14 @@ impl Flow {
 }
 
 impl Ui {
+    pub(crate) fn resolve(&self, rules: Layout) -> Layout {
+        Layout {
+            gap: if rules.gap < 0.0 { self.style.gap } else { rules.gap },
+            line: if rules.line < 0.0 { self.style.control } else { rules.line },
+            ..rules
+        }
+    }
+
     // Lay out the body in the remaining space, then take only what it used.
     // Returns the space covered by the body.
     pub fn arrange(&mut self, layout: Layout, body: impl FnOnce(&mut Ui)) -> Rect {
@@ -219,7 +228,7 @@ impl Ui {
 
     pub fn row(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
         let region = self.remaining();
-        let used = self.scope(Rect { h: 30.0, ..region }, Layout::row(), body);
+        let used = self.scope(Rect { h: self.style.control, ..region }, Layout::row(), body);
         self.allocate(used.w, used.h);
         used
     }

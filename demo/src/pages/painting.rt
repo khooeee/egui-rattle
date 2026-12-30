@@ -34,7 +34,7 @@ impl Painting {
             });
         }
         let r = ui.allocate(ui.available_width(), ui.available_height());
-        ui.canvas.fill(r, 10.0, 0x10151f);
+        ui.canvas.fill(r, 10.0, egui::FIELD);
         ui.canvas.stroke(r, 10.0, LINE, 1.0);
         let paper = r.inset(4.0);
         if paper.w <= 0.0 || paper.h <= 0.0 {

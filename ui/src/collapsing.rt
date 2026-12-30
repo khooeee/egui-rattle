@@ -26,13 +26,13 @@ impl<'a> Collapsing<'a> {
         self.header(
             ui,
             |ui, openness| {
-                let text = TextLayout { style: 1, ..TextLayout::body() };
+                let text = TextLayout { style: 1, ..ui.body() };
                 let width = ui.style_width(self.title, text.size, text.style) + 24.0;
-                let rect = ui.allocate(width, 28.0);
+                let rect = ui.allocate(width, ui.style.control - 2.0);
                 let r = ui.interact(rect);
-                ui.canvas.triangle([rect.x + 8.0, rect.y + 14.0], openness, r.lit() || r.focused);
+                ui.canvas.triangle([rect.x + 8.0, rect.y + rect.h * 0.5], openness, r.lit() || r.focused);
                 let label = Rect::new(rect.x + 21.0, rect.y, rect.w - 21.0, rect.h);
-                ui.canvas.text(label, self.title, 14.0, true, FG);
+                ui.canvas.text(label, self.title, text.size, true, FG);
                 if r.focused {
                     ui.canvas.stroke(rect, 5.0, ACCENT, 1.0);
                 }

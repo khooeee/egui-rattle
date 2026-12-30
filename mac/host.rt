@@ -3,6 +3,7 @@ use egui::{HostCommand, Texture, Ui};
 
 unsafe extern "C" {
     safe fn eg_scale(viewport: u32) -> f32;
+    safe fn eg_system() -> u32;
     safe fn eg_cursor(viewport: u32, kind: u32);
     safe fn eg_edit(viewport: u32, key: u32);
     safe fn eg_capture(viewport: u32, request: u32);
@@ -20,7 +21,8 @@ unsafe extern "C" {
 }
 
 pub fn prepare(ui: &mut Ui, id: u32) {
-    ui.host = metal::host(eg_scale(id));
+    let system = eg_system();
+    ui.host = metal::host(eg_scale(id), system & 1 != 0, system & 2 != 0);
 }
 
 // The pixels belong to this one frame. The app may keep the texture.

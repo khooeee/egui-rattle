@@ -67,18 +67,34 @@
         EGView *view = weakView;
         if (!view.frameFn) return;
         const char *bytes = text.UTF8String ?: "";
-        view.frameFn(view.state, event, view.bounds.size.width, view.bounds.size.height,
+        CGSize size = view.logicalSize;
+        view.frameFn(view.state, event, size.width, size.height,
                      bytes, [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
     }];
     self.needsDisplay = YES;
 }
 
+- (void)deliver {
+    NSArray *batch = self.pending;
+    self.pending = [NSMutableArray array];
+    for (void (^event)(void) in batch) event();
+}
+
+// A hidden or minimized window does not draw, so do not wait for a frame.
+- (void)requestClose {
+    [self send:(EGEvent){.kind=CloseRequested} text:nil];
+    dispatch_async(dispatch_get_main_queue(), ^{ [self deliver]; });
+}
+- (BOOL)windowShouldClose:(NSWindow *)window {
+    [self requestClose];
+    return NO;
+}
+
 - (void)mouse:(NSEvent *)e kind:(uint32_t)kind {
-    CGPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    p.y = NSHeight(self.bounds) - p.y;
+    CGPoint p = [self logicalPoint:e.locationInWindow];
     self.pointer = p;
     BOOL aux = kind == AuxDown || kind == AuxUp;
-    CGFloat factor = kind == Wheel && !e.hasPreciseScrollingDeltas ? 20 : 1;
+    CGFloat factor = kind == Wheel && !e.hasPreciseScrollingDeltas ? 20 : 1 / EGZoom();
     [self send:(EGEvent){.kind=kind, .x=p.x, .y=p.y,
         .key=aux ? MAX(1, (uint32_t)e.buttonNumber) : 0,
         .delta=kind == Wheel ? -e.scrollingDeltaY * factor : 0,
@@ -118,17 +134,16 @@
 }
 - (void)drawInMTKView:(MTKView *)view {
     if (!self.frameFn || !self.bounds.size.width || !self.bounds.size.height) return;
-    NSArray *batch = self.pending;
-    self.pending = [NSMutableArray array];
-    for (void (^deliver)(void) in batch) deliver();
+    [self deliver];
     MTLRenderPassDescriptor *pass = view.currentRenderPassDescriptor;
     id<CAMetalDrawable> drawable = view.currentDrawable;
     if (!pass || !drawable) return;
     id<MTLCommandBuffer> commands = [self.queue commandBuffer];
     id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
-    [self.painter begin:encoder size:view.bounds.size pixels:view.drawableSize];
+    CGSize size = self.logicalSize;
+    [self.painter begin:encoder size:size pixels:view.drawableSize];
     EGEvent paint = {.kind=Paint, .viewport=self.viewport, .x=self.pointer.x, .y=self.pointer.y};
-    self.frameFn(self.state, paint, self.bounds.size.width, self.bounds.size.height, "", 0);
+    self.frameFn(self.state, paint, size.width, size.height, "", 0);
     [self.painter end];
     [encoder endEncoding];
     // A measurement pass can contain invisible cells. Leave the last

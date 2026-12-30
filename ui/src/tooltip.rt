@@ -80,7 +80,7 @@ impl Ui {
             if interactive {
                 ui.input.cover(rect);
             }
-            ui.backdrop(rect, 7.0);
+            ui.backdrop(rect, ui.style.radius);
             let rules = Layout { gap: 4.0, ..Layout::down() };
             ui.fitted(id, rect.inset(8.0), options.width - 16.0, rules, 16.0, body);
         });

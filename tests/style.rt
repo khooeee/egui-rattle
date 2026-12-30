@@ -1,0 +1,113 @@
+use crate::width;
+use egui::input::*;
+use egui::*;
+
+fn screen() -> Rect {
+    Rect::new(0.0, 0.0, 400.0, 300.0)
+}
+
+fn color(ui: &Ui) -> u32 {
+    match ui.canvas.shapes.last() {
+        Some(Shape::Text(d, ..)) => d.color,
+        _ => panic!("no text"),
+    }
+}
+
+fn themes() {
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    assert!(ui.system_theme() == Theme::Dark && !ui.system_theme().is_light());
+    ui.host.light = true;
+    assert!(ui.system_theme() == Theme::Light && ui.system_theme().is_light());
+
+    // An app's own colors replace the built-in ones and nothing else.
+    let mine = Palette { text: 0x102030, accent: 0xff0066, ..Palette::LIGHT };
+    ui.canvas.theme = Theme::Custom(mine);
+    assert!(ui.canvas.theme.is_light());
+    ui.label("text");
+    assert_eq!(color(&ui), 0x102030);
+    let row = Rect::new(0.0, 0.0, 90.0, 20.0);
+    ui.canvas.text(row, "accent", 12.0, false, ACCENT);
+    assert_eq!(color(&ui), 0xff0066);
+    ui.canvas.text(row, "own", 12.0, false, 0x123456);
+    assert_eq!(color(&ui), 0x123456);
+    // The dark palette leaves every name as it is.
+    for name in [BACKGROUND, SURFACE, FIELD, STRIPE, BASE, HOVER, SELECTED, PRESSED, LINE, FG, MUTED, LINK] {
+        ui.canvas.theme = Theme::Custom(Palette::DARK);
+        ui.canvas.text(row, "same", 12.0, false, name);
+        assert_eq!(color(&ui), name);
+    }
+}
+
+fn sizes() {
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    let normal = ui.button("Button").rect;
+    ui.style = Style::COMPACT;
+    let small = ui.button("Button").rect;
+    assert!(small.h == 24.0 && normal.h == 30.0 && small.w < normal.w);
+    // The gap also follows, and a layout can still set its own.
+    ui.panel(Rect::new(0.0, 100.0, 200.0, 200.0), |ui| {
+        assert_eq!(ui.allocate(10.0, 10.0).y, 100.0);
+        assert_eq!(ui.allocate(10.0, 10.0).y, 114.0);
+        ui.style = Style::NORMAL.text_scale(2.0);
+        assert_eq!(ui.button("Button").rect.h, 60.0);
+        assert_eq!(ui.text_edit_singleline(&mut String::from("a"), "").rect.h, 62.0);
+    });
+    // A change inside a panel ends with it.
+    assert_eq!(ui.style, Style::COMPACT);
+    let mut second = 0.0;
+    ui.scope(Rect::new(0.0, 0.0, 90.0, 90.0), Layout::down().gap(1.0), |ui| {
+        ui.allocate(10.0, 10.0);
+        second = ui.allocate(10.0, 10.0).y;
+    });
+    assert_eq!(second, 11.0);
+}
+
+fn press(ui: &mut Ui, shortcut: Shortcut) -> f32 {
+    let mut e = Event::at(KEY, 0.0, 0.0);
+    e.key = shortcut.key;
+    e.modifiers = shortcut.modifiers;
+    ui.begin(screen(), e, "");
+    ui.end();
+    ui.zoom
+}
+
+fn zoom() {
+    let mut ui = Ui::new(width);
+    assert_eq!(press(&mut ui, Shortcut::command('=')), 1.1);
+    assert_eq!(press(&mut ui, Shortcut::command('+').shift()), 1.2);
+    assert_eq!(press(&mut ui, Shortcut::command('-')), 1.1);
+    assert_eq!(press(&mut ui, Shortcut::command('0')), 1.0);
+    for _ in 0..40 {
+        press(&mut ui, Shortcut::command('+'));
+    }
+    assert_eq!(ui.zoom, 3.0);
+    ui.zoom_with_keyboard = false;
+    assert_eq!(press(&mut ui, Shortcut::command('0')), 3.0);
+}
+
+// The host closes a window after the frame that saw the request.
+fn closing() {
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(CLOSE_REQUESTED, 0.0, 0.0), "");
+    assert!(ui.close_requested() && !ui.kept_open);
+    ui.keep_open();
+    ui.end();
+    assert!(ui.kept_open);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    assert!(!ui.close_requested() && !ui.kept_open);
+    let options = WindowOptions { on_top: true, ..WindowOptions::new("Tools") };
+    ui.open_viewport_with(3, options.clone());
+    ui.send_viewport(3, ViewportCommand::Fullscreen(true));
+    assert!(ui.viewports[0] == (3, ViewportCommand::Open(options)));
+    assert!(ui.viewports[1] == (3, ViewportCommand::Fullscreen(true)));
+}
+
+pub fn run() {
+    themes();
+    sizes();
+    zoom();
+    closing();
+    println!("Palettes, styles, zoom and window requests passed");
+}

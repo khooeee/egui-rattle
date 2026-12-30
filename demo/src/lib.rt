@@ -69,7 +69,7 @@ impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         ui.canvas.theme = if self.light { Theme::Light } else { Theme::Dark };
         let screen = ui.screen();
-        ui.canvas.fill(screen, 0.0, 0x10151e);
+        ui.canvas.fill(screen, 0.0, egui::BACKGROUND);
         if ui.event().viewport != 0 {
             ui.panel(screen.inset(14.0), |ui| self.pages.viewport.inside(ui, &mut self.pages.painting));
             return;
@@ -154,7 +154,7 @@ fn header(ui: &mut Ui, page: &Page, closable: bool) -> bool {
     if r.hovered {
         ui.cursor = egui::Cursor::Link;
     }
-    ui.canvas.text(link, "egui’s source", 13.0, false, if r.focused { egui::ACCENT } else { 0x94caff });
+    ui.canvas.text(link, "egui’s source", 13.0, false, if r.focused { egui::ACCENT } else { egui::LINK });
     if r.clicked() {
         ui.url = format!("{}{}", catalog::SOURCE, page.file);
     }

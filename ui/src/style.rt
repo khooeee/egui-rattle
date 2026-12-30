@@ -1,0 +1,53 @@
+// Text sizes and spacing for the built-in controls. Change ui.style before
+// drawing to restyle everything, or inside a panel to restyle only its content.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Style {
+    pub text: f32,
+    // Secondary text, such as shortcuts and units.
+    pub small: f32,
+    pub heading: f32,
+    // The height of a control with one line of text.
+    pub control: f32,
+    // Space between a button's edge and its text.
+    pub padding: f32,
+    // Space between items, unless their layout sets its own.
+    pub gap: f32,
+    pub indent: f32,
+    pub radius: f32,
+}
+
+impl Style {
+    pub const NORMAL: Self = Self {
+        text: 14.0,
+        small: 13.0,
+        heading: 19.0,
+        control: 30.0,
+        padding: 14.0,
+        gap: 8.0,
+        indent: 16.0,
+        radius: 7.0,
+    };
+
+    // More on the screen, close to egui's own density.
+    pub const COMPACT: Self = Self {
+        text: 13.0,
+        small: 11.0,
+        heading: 17.0,
+        control: 24.0,
+        padding: 8.0,
+        gap: 4.0,
+        indent: 14.0,
+        radius: 5.0,
+    };
+
+    // Scale the text and the controls around it, but not the gaps.
+    pub fn text_scale(self, by: f32) -> Self {
+        Self {
+            text: self.text * by,
+            small: self.small * by,
+            heading: self.heading * by,
+            control: (self.control * by).round(),
+            ..self
+        }
+    }
+}

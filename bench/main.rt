@@ -28,7 +28,7 @@ fn screen() -> Rect {
 fn new_ui() -> Ui {
     let mut ui = Ui::new(metal::width);
     ui.styled_measure = Some(metal::styled_width);
-    ui.host = metal::host(2.0);
+    ui.host = metal::host(2.0, false, false);
     ui
 }
 

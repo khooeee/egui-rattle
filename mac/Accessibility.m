@@ -117,7 +117,7 @@ void eg_access(uint32_t identifier, uint32_t widget, uint32_t kind, uint32_t row
         if (kind == 10) control.accessibilitySubrole = NSAccessibilityTabButtonSubrole;
     }
     control.accessibilityFrameInParentSpace =
-        NSMakeRect(rect.x, NSHeight(view.bounds)-rect.y-rect.h, rect.w, rect.h);
+        [view viewRect:NSMakeRect(rect.x, rect.y, rect.w, rect.h)];
     control.accessibilityLabel = [[NSString alloc] initWithBytes:label length:n encoding:NSUTF8StringEncoding];
     control.accessibilityEnabled = (flags & 1) != 0;
     NSString *text = [[NSString alloc] initWithBytes:value length:m encoding:NSUTF8StringEncoding];

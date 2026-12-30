@@ -138,9 +138,9 @@ impl<'a> Slider<'a> {
 
     pub(crate) fn caption(&self, ui: &mut Ui) {
         if !self.text.is_empty() {
-            let w = ui.measure(self.text, 14.0, false) + 3.0;
+            let w = ui.measure(self.text, ui.style.text, false) + 3.0;
             let rect = ui.allocate(w, 20.0);
-            ui.canvas.text(rect, self.text, 14.0, false, FG);
+            ui.canvas.text(rect, self.text, ui.style.text, false, FG);
         }
     }
 

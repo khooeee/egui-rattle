@@ -14,7 +14,11 @@ fn next(seed: &mut u32) -> usize {
 fn frame(ui: &mut Ui, text: &mut String, wrap: bool, kind: u32, input: &str) -> Vec<String> {
     let mut options = TextEdit::multiline(20000.0);
     options.wrap = wrap;
-    ui.begin(Rect::new(0.0, 0.0, if wrap { 200.0 } else { 20000.0 }, 20000.0), Event::at(kind, 0.0, 0.0), input);
+    ui.begin(
+        Rect::new(0.0, 0.0, if wrap { 200.0 } else { 20000.0 }, 20000.0),
+        Event::at(kind, 0.0, 0.0),
+        input,
+    );
     ui.set_next_id(7);
     ui.text_edit(text, "", options);
     ui.end();

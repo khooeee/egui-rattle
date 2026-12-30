@@ -32,7 +32,7 @@ impl Frame {
     }
 
     pub fn canvas() -> Self {
-        Self { fill: Rgba::rgb(0x10151f), wide: true, ..Self::group() }
+        Self { fill: Rgba::rgb(crate::FIELD), wide: true, ..Self::group() }
     }
 
     pub fn code() -> Self {

@@ -63,11 +63,11 @@ impl Ui {
             }
             let mut box_rect = Rect::new(origin, top, area.w + ed.x, height);
             if s.is_empty() {
-                self.canvas.text(box_rect, hint, opt.size, false, MUTED);
+                self.canvas.text(box_rect, hint, opt.font(), false, MUTED);
             } else if start < end {
                 if opt.password {
                     let mask = "•".repeat(rows.index(end) - rows.index(start));
-                    self.canvas.text(box_rect, &mask, opt.size, false, opt.color);
+                    self.canvas.text(box_rect, &mask, opt.font(), false, opt.color);
                 } else {
                     let mut line = &s[start..end];
                     // Rasterize just the visible part of unwrapped, very long rows.
@@ -111,13 +111,13 @@ impl Ui {
                     continue;
                 }
                 let part = &line[start..end];
-                self.canvas.styled_text(rect, part, opt.size, opt.style, color);
-                rect.x += self.style_width(part, opt.size, opt.style);
+                self.canvas.styled_text(rect, part, opt.font(), opt.style, color);
+                rect.x += self.style_width(part, opt.font(), opt.style);
                 start = end;
             }
         }
         if start < line.len() {
-            self.canvas.styled_text(rect, &line[start..], opt.size, opt.style, opt.color);
+            self.canvas.styled_text(rect, &line[start..], opt.font(), opt.style, opt.color);
         }
     }
 }

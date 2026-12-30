@@ -5,6 +5,8 @@ use crate::{FG, Rect, Response, Shortcut, TextInput, Ui};
 #[derive(Clone, Copy)]
 pub struct TextEdit<'a> {
     pub height: f32,
+    // Fit this many lines instead of a fixed height.
+    pub lines: usize,
     pub multiline: bool,
     pub wrap: bool,
     pub password: bool,
@@ -16,7 +18,8 @@ pub struct TextEdit<'a> {
     pub align: [f32; 2],
     // Space inside the frame for a leading and a trailing decoration.
     pub inset: [f32; 2],
-    pub size: f32,
+    // The style's text size, unless set.
+    pub size: Option<f32>,
     pub color: u32,
     // Draw only the text, without a background or border.
     pub bare: bool,
@@ -31,7 +34,8 @@ pub struct TextEdit<'a> {
 impl<'a> TextEdit<'a> {
     pub fn singleline() -> Self {
         Self {
-            height: 32.0,
+            height: 0.0,
+            lines: 0,
             multiline: false,
             wrap: false,
             password: false,
@@ -40,7 +44,7 @@ impl<'a> TextEdit<'a> {
             highlight: None,
             align: [0.0; 2],
             inset: [0.0; 2],
-            size: 14.0,
+            size: None,
             color: FG,
             bare: false,
             limit: usize::MAX,
@@ -59,11 +63,15 @@ impl<'a> TextEdit<'a> {
 
     // Tall enough for this many lines.
     pub fn rows(self, count: usize) -> Self {
-        Self { height: count as f32 * self.line_height() + 12.0, ..self }
+        Self { lines: count, ..self }
+    }
+
+    pub(crate) fn font(&self) -> f32 {
+        self.size.unwrap_or(crate::Style::NORMAL.text)
     }
 
     pub(crate) fn line_height(&self) -> f32 {
-        (self.size * 10.0 / 7.0).round()
+        (self.font() * 10.0 / 7.0).round()
     }
 
     // How much of some new text still fits.
@@ -76,8 +84,8 @@ impl<'a> TextEdit<'a> {
     }
 
     pub(crate) fn layout(&self, rows: &mut crate::rows::Rows, ui: &Ui, text: &str, area: Rect) {
-        if rows.size != self.size {
-            rows.size = self.size;
+        if rows.size != self.font() {
+            rows.size = self.font();
             rows.height = self.line_height();
             rows.width = -1.0;
         }
@@ -145,7 +153,13 @@ impl Ui {
     }
 
     pub fn text_edit(&mut self, text: &mut String, hint: &str, mut options: TextEdit) -> Response {
-        let rect = self.allocate(self.available_width(), options.height.max(32.0));
+        options.size = options.size.or(Some(self.style.text));
+        let height = if options.lines > 0 {
+            options.lines as f32 * options.line_height() + 12.0
+        } else {
+            options.height
+        };
+        let rect = self.allocate(self.available_width(), height.max(self.style.control + 2.0));
         let mut r = self.interact(rect);
         if r.hovered || r.held {
             self.cursor = crate::Cursor::Text;
@@ -211,7 +225,7 @@ impl Ui {
         let role = if options.multiline { crate::access::TEXT_AREA } else { crate::access::TEXT_FIELD };
         self.describe(r, role, hint, if options.password { "" } else { text });
         if !options.bare {
-            self.canvas.fill(rect, 7.0, 0x10151f);
+            self.canvas.fill(rect, self.style.radius, crate::FIELD);
             self.outline(r);
         }
         let clip = self.canvas.clip;

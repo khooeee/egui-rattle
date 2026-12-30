@@ -261,11 +261,11 @@ fn decorate(ui: &mut Ui, style: &TableStyle, row: usize, line: Rect, view: Rect)
     let selected = style.selected.map_or(false, |f| f(row));
     let r = if style.clickable { ui.interact(across) } else { ui.sense(Rect { w: 0.0, ..line }) };
     if selected {
-        ui.canvas.fill(across, 3.0, 0x204942);
+        ui.canvas.fill(across, 3.0, crate::SELECTED);
     } else if r.hovered || r.focused {
-        ui.canvas.faded(0.5, |c| c.fill(across, 3.0, 0x355064));
+        ui.canvas.faded(0.5, |c| c.fill(across, 3.0, crate::HOVER));
     } else if style.striped && row % 2 == 1 {
-        ui.canvas.fill(across, 3.0, 0x1b2431);
+        ui.canvas.fill(across, 3.0, crate::STRIPE);
     }
     if style.overline.map_or(false, |f| f(row)) {
         ui.canvas.fill(Rect { h: 1.0, ..across }, 0.0, ACCENT);

@@ -56,8 +56,7 @@ void eg_save_panel(uint32_t viewport, uint32_t request, const uint8_t *name, siz
 
 @implementation EGView (Files)
 - (void)files:(id<NSDraggingInfo>)info kind:(uint32_t)kind {
-    CGPoint p = [self convertPoint:info.draggingLocation fromView:nil];
-    p.y = NSHeight(self.bounds) - p.y;
+    CGPoint p = [self logicalPoint:info.draggingLocation];
     self.pointer = p;
     NSArray *urls = [info.draggingPasteboard readObjectsForClasses:@[NSURL.class]
         options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
@@ -68,10 +67,10 @@ void eg_save_panel(uint32_t viewport, uint32_t request, const uint8_t *name, siz
     return NSDragOperationCopy;
 }
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)info {
-    CGPoint p = [self convertPoint:info.draggingLocation fromView:nil];
+    CGPoint p = [self logicalPoint:info.draggingLocation];
     CGPoint last = self.pointer;
     // AppKit repeats this while the pointer rests.
-    if (hypot(p.x - last.x, NSHeight(self.bounds) - p.y - last.y) >= 1) [self files:info kind:FilesOver];
+    if (hypot(p.x - last.x, p.y - last.y) >= 1) [self files:info kind:FilesOver];
     return NSDragOperationCopy;
 }
 - (void)draggingExited:(id<NSDraggingInfo>)info {
