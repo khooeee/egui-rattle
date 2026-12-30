@@ -30,7 +30,7 @@ pub fn run() {
     ui.open_viewport(12, "child");
     ui.close_viewport(12);
     assert_eq!(ui.viewports.len(), 2);
-    assert!(matches!(ui.viewports[0], ViewportCommand::Open(12, _)));
+    assert!(matches!(ui.viewports[0], (12, ViewportCommand::Open(_))));
     ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
     assert!(ui.viewports.is_empty());
     ui.canvas.theme = Theme::Light;

@@ -1,10 +1,12 @@
 use crate::document::Editor;
 use crate::input::*;
-use crate::{Rect, Response, TextInput, Ui};
+use crate::{FG, Rect, Response, Shortcut, TextInput, Ui};
 
 #[derive(Clone, Copy)]
 pub struct TextEdit<'a> {
     pub height: f32,
+    // Fit this many lines instead of a fixed height.
+    pub lines: usize,
     pub multiline: bool,
     pub wrap: bool,
     pub password: bool,
@@ -16,12 +18,24 @@ pub struct TextEdit<'a> {
     pub align: [f32; 2],
     // Space inside the frame for a leading and a trailing decoration.
     pub inset: [f32; 2],
+    // The style's text size, unless set.
+    pub size: Option<f32>,
+    pub color: u32,
+    // Draw only the text, without a background or border.
+    pub bare: bool,
+    // The most characters that typing or pasting can produce.
+    pub limit: usize,
+    // Tab indents instead of moving on. Control-Tab still leaves the field.
+    pub tabs: bool,
+    // The key that starts a new line, if any.
+    pub newline: Option<Shortcut>,
 }
 
 impl<'a> TextEdit<'a> {
     pub fn singleline() -> Self {
         Self {
-            height: 32.0,
+            height: 0.0,
+            lines: 0,
             multiline: false,
             wrap: false,
             password: false,
@@ -30,6 +44,12 @@ impl<'a> TextEdit<'a> {
             highlight: None,
             align: [0.0; 2],
             inset: [0.0; 2],
+            size: None,
+            color: FG,
+            bare: false,
+            limit: usize::MAX,
+            tabs: false,
+            newline: Some(Shortcut::new(0, ENTER)),
         }
     }
 
@@ -38,10 +58,37 @@ impl<'a> TextEdit<'a> {
     }
 
     pub fn code(height: f32) -> Self {
-        Self { wrap: false, style: 4, ..Self::multiline(height) }
+        Self { wrap: false, style: 4, tabs: true, ..Self::multiline(height) }
+    }
+
+    // Tall enough for this many lines.
+    pub fn rows(self, count: usize) -> Self {
+        Self { lines: count, ..self }
+    }
+
+    pub(crate) fn font(&self) -> f32 {
+        self.size.unwrap_or(crate::Style::NORMAL.text)
+    }
+
+    pub(crate) fn line_height(&self) -> f32 {
+        (self.font() * 10.0 / 7.0).round()
+    }
+
+    // How much of some new text still fits.
+    pub(crate) fn fitting<'t>(&self, insert: &'t str, before: &str) -> &'t str {
+        if self.limit == usize::MAX {
+            return insert;
+        }
+        let room = rules::fitting(self.limit, before.chars().count(), insert.chars().count());
+        insert.char_indices().nth(room).map_or(insert, |(i, _)| &insert[..i])
     }
 
     pub(crate) fn layout(&self, rows: &mut crate::rows::Rows, ui: &Ui, text: &str, area: Rect) {
+        if rows.size != self.font() {
+            rows.size = self.font();
+            rows.height = self.line_height();
+            rows.width = -1.0;
+        }
         rows.layout(ui, text, self.width(area), self.style, self.password);
         rows.align = self.align[0];
         rows.span = area.w - 2.0;
@@ -105,8 +152,14 @@ impl Ui {
         false
     }
 
-    pub fn text_edit(&mut self, text: &mut String, hint: &str, options: TextEdit) -> Response {
-        let rect = self.allocate(self.available_width(), options.height.max(32.0));
+    pub fn text_edit(&mut self, text: &mut String, hint: &str, mut options: TextEdit) -> Response {
+        options.size = options.size.or(Some(self.style.text));
+        let height = if options.lines > 0 {
+            options.lines as f32 * options.line_height() + 12.0
+        } else {
+            options.height
+        };
+        let rect = self.allocate(self.available_width(), height.max(self.style.control + 2.0));
         let mut r = self.interact(rect);
         if r.hovered || r.held {
             self.cursor = crate::Cursor::Text;
@@ -117,6 +170,7 @@ impl Ui {
             if action == 4 {
                 self.select_text(r.id, start, end);
             } else if !options.read_only {
+                self.select_text(r.id, start, end);
                 let insert = self.text_input.clone();
                 r.changed = self.replace_selection(r.id, text, &insert);
             }
@@ -135,7 +189,7 @@ impl Ui {
         if !r.focused || event.kind == DOWN {
             ed.marked.clear();
         }
-        let spare = view.h - ed.rows.lines.len() as f32 * crate::motion::LINE_HEIGHT;
+        let spare = view.h - ed.rows.lines.len() as f32 * ed.rows.height;
         area.y += (spare * options.align[1]).max(0.0);
         area.h -= area.y - view.y;
         if options.multiline && self.scroll_wheel(r.id, rect) {
@@ -143,6 +197,12 @@ impl Ui {
             ed.x += event.delta_x;
         }
         if r.focused {
+            self.input.arrows_used = true;
+            if options.tabs {
+                self.input.tab_owner = r.id;
+                // The Tab that arrived here does not indent.
+                options.tabs = !r.gained_focus;
+            }
             if (r.held && matches!(event.kind, DOWN | MOVE))
                 || (self.input.released == r.id && self.input.dragged)
             {
@@ -158,19 +218,23 @@ impl Ui {
             }
             if !options.multiline && self.key(r) == ENTER {
                 self.input.focus = 0;
+                self.input.focus_seen = 0;
                 r.focused = false;
+                r.lost_focus = true;
             }
         }
         let role = if options.multiline { crate::access::TEXT_AREA } else { crate::access::TEXT_FIELD };
         self.describe(r, role, hint, if options.password { "" } else { text });
-        self.canvas.fill(rect, 7.0, 0x10151f);
-        self.outline(r);
+        if !options.bare {
+            self.canvas.fill(rect, self.style.radius, crate::FIELD);
+            self.outline(r);
+        }
         let clip = self.canvas.clip;
         self.canvas.clip = clip.intersect(view);
         self.paint_editor(&mut ed, text, hint, area, r, options);
         self.canvas.clip = clip;
         if options.multiline {
-            let full_height = ed.rows.lines.len() as f32 * crate::motion::LINE_HEIGHT;
+            let full_height = ed.rows.lines.len() as f32 * ed.rows.height;
             self.scroll_target(r.id, rect, ed.y > 0.0, ed.y + area.h < full_height);
         }
         if self.editors.len() >= 64 {

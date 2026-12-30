@@ -104,9 +104,9 @@ impl Frame {
             rect,
             5.0,
             if on {
-                0x204942
+                crate::SELECTED
             } else if r.hovered {
-                0x355064
+                crate::HOVER
             } else {
                 BASE
             },
@@ -137,13 +137,15 @@ impl Frame {
                 if ids.is_empty() {
                     return;
                 }
-                ui.canvas.fill(rect, 7.0, 0x161e2a);
+                ui.canvas.fill(rect, 7.0, crate::SURFACE);
                 ui.canvas.stroke(rect, 7.0, LINE, 1.0);
                 let pitch = rect.w / ids.len() as f32;
-                for i in 0..ids.len() {
-                    let r = Rect::new(rect.x + pitch * i as f32, rect.y, pitch - 1.0, rect.h.min(32.0));
-                    ui.with_id(self.seed, ids[i], |ui| self.tab(ui, r, ids, i, active, label(ids[i])));
-                }
+                ui.access_group(crate::access::TABS, "", |ui| {
+                    for i in 0..ids.len() {
+                        let r = Rect::new(rect.x + pitch * i as f32, rect.y, pitch - 1.0, rect.h.min(32.0));
+                        ui.with_id(self.seed, ids[i], |ui| self.tab(ui, r, ids, i, active, label(ids[i])));
+                    }
+                });
                 let content = Rect::new(rect.x + 10.0, rect.y + 42.0, rect.w - 20.0, rect.h - 52.0);
                 // The body is keyed by the tab, never the leaf or its position.
                 ui.with_id(self.seed ^ 0x85e01, *active, |ui| ui.panel(content, |ui| body(ui, *active)));

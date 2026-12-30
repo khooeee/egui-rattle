@@ -1,0 +1,122 @@
+use crate::arrange::Flow;
+use crate::{Direction, Layout, Rect, Ui};
+
+impl Ui {
+    pub(crate) fn resolve(&self, rules: Layout) -> Layout {
+        Layout {
+            gap: if rules.gap < 0.0 { self.style.gap } else { rules.gap },
+            line: if rules.line < 0.0 { self.style.control } else { rules.line },
+            ..rules
+        }
+    }
+
+    // Lay out the body in the remaining space, then take only what it used.
+    // Returns the space covered by the body.
+    pub fn arrange(&mut self, layout: Layout, body: impl FnOnce(&mut Ui)) -> Rect {
+        let region = self.remaining();
+        let used = self.scope(region, layout, body);
+        self.allocate(used.w, used.h);
+        used
+    }
+
+    // Everything the parent layout has not handed out yet.
+    pub fn remaining(&self) -> Rect {
+        let (w, h) = (self.available_width(), self.available_height());
+        let f = &self.layout;
+        let x = if f.rules.direction == Direction::RightToLeft { f.x - w } else { f.x };
+        let y = if f.rules.direction == Direction::BottomUp { f.y - h } else { f.y };
+        Rect::new(x, y, w, h)
+    }
+
+    fn stretched(&self) -> f32 {
+        self.available_width().min((self.layout.soft - self.layout.x).max(0.0))
+    }
+
+    // A full-width strip that does not widen a box hugging its content.
+    pub fn stretch(&mut self, height: f32) -> Rect {
+        let w = self.stretched();
+        let used = self.layout.used;
+        let rect = self.allocate(w, height);
+        self.layout.used = used;
+        self.layout.cover(Rect { w: 0.0, ..rect });
+        rect
+    }
+
+    pub fn space(&mut self, amount: f32) {
+        let step = amount - self.layout.rules.gap;
+        match self.layout.rules.direction {
+            Direction::LeftToRight => self.layout.x += amount,
+            Direction::RightToLeft => self.layout.x -= amount,
+            Direction::TopDown => self.layout.y += step.max(-self.layout.rules.gap),
+            Direction::BottomUp => self.layout.y -= step,
+        }
+    }
+
+    pub fn centered(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
+        self.arrange(Layout::down().aligned(0.5), body)
+    }
+
+    // Break sentences and controls across as many rows as they need.
+    pub fn wrapped(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
+        self.arrange(Layout::wrapped(), body)
+    }
+
+    pub fn row(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
+        let region = self.remaining();
+        let used = self.line(region, Layout::row(), body);
+        self.allocate(used.w, used.h);
+        used
+    }
+
+    // Center items on the height of a control. Taller ones may reach further.
+    fn line(&mut self, region: Rect, rules: Layout, body: impl FnOnce(&mut Ui)) -> Rect {
+        let clip = self.canvas.clip.intersect(region);
+        self.scope(Rect { h: self.style.control, ..region }, rules, |ui| {
+            if !ui.layout.overflow {
+                ui.canvas.clip = clip;
+            }
+            body(ui);
+        })
+    }
+
+    // One row with content at both ends. The right side fills in from the edge.
+    pub fn sides(&mut self, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+        let row = Rect { w: self.stretched(), ..self.remaining() };
+        let a = self.line(row, Layout::row(), left);
+        let start = if a.w > 0.0 { a.x + a.w + self.style.gap } else { row.x };
+        let rest = Rect { x: start, w: row.x + row.w - start, ..row };
+        let rules = Layout { direction: Direction::RightToLeft, ..Layout::row() };
+        let b = self.line(rest, rules, right);
+        self.stretch(self.style.control.max(a.h).max(b.h));
+    }
+
+    // Take the space of the content without showing or describing it.
+    pub fn invisible(&mut self, body: impl FnOnce(&mut Ui)) {
+        let (enabled, opacity) = (self.enabled, self.canvas.opacity);
+        let nodes = self.accessibility.len();
+        self.enabled = false;
+        self.canvas.opacity = 0.0;
+        body(self);
+        self.accessibility.truncate(nodes);
+        self.enabled = enabled;
+        self.canvas.opacity = opacity;
+    }
+
+    // Make the surrounding box at least this large, even with less in it.
+    pub fn min_size(&mut self, width: f32, height: f32) {
+        let r = self.layout.region;
+        self.layout.cover(Rect::new(r.x, r.y, width, height));
+    }
+
+    // Disable a group without changing the state of its parent.
+    pub fn enabled_if(&mut self, enabled: bool, body: impl FnOnce(&mut Ui)) {
+        let (before, opacity) = (self.enabled, self.canvas.opacity);
+        self.enabled = before && enabled;
+        if before && !enabled {
+            self.canvas.opacity *= 0.44;
+        }
+        body(self);
+        self.enabled = before;
+        self.canvas.opacity = opacity;
+    }
+}

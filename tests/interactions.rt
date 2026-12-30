@@ -9,7 +9,7 @@ fn editor(b: &mut Browser) {
     b.text("fn example() {}");
     b.paint();
     assert_eq!(b.app.pages.code_editor.code, "fn example() {}");
-    b.click("▸  Theme");
+    b.click("Theme");
     b.paint();
     b.control("Keywords");
     b.page("Code Example");

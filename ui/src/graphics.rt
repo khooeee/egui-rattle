@@ -1,3 +1,4 @@
+use crate::pick::Piece;
 use crate::{Canvas, Rect, Shape, Ui};
 use std::rc::Rc;
 
@@ -75,7 +76,7 @@ impl Ui {
         let mut label = String::new();
         let mut widths = Vec::new();
         let mut w = 0.0;
-        let mut h = 30.0f32;
+        let mut h = self.style.control;
         for span in spans {
             let width = self.style_width(span.text, span.size, span.style());
             label.push_str(span.text);
@@ -85,6 +86,17 @@ impl Ui {
         }
         let rect = self.allocate(w + 3.0, h);
         self.describe_text(rect, &label);
+        if let Some(n) = self.touch_label(rect) {
+            let (mut x, mut start) = (rect.x, 0);
+            let mut pieces = Vec::new();
+            for (span, w) in spans.iter().zip(&widths) {
+                let end = start + span.text.len();
+                let part = Rect::new(x, rect.y, *w, rect.h);
+                pieces.push(Piece { start, end, rect: part, size: span.size, style: span.style() });
+                (x, start) = (x + w, end);
+            }
+            self.pick_label(n, &label, &pieces, false);
+        }
         let clip = self.canvas.clip;
         self.canvas.clip = clip.intersect(rect);
         let mut x = rect.x;
@@ -108,7 +120,7 @@ impl Canvas {
     pub fn tinted(&mut self, rect: Rect, texture: &Texture, color: u32) {
         let mut d = self.draw(rect, 0xffffff, 0.0, 0.0);
         d.color = color;
-        self.shapes.push(Shape::Texture(d, texture.clone()));
+        self.shapes.push(Shape::Texture(d, texture.clone(), crate::Placement::WHOLE));
     }
 
     pub fn circle(&mut self, p: [f32; 2], r: f32, color: u32) {

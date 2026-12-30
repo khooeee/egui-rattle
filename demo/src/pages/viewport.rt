@@ -1,14 +1,17 @@
 use super::painting::Painting;
 use egui::input::VIEWPORT_CLOSED;
-use egui::{Frame, Ui};
+use egui::{Frame, Ui, ViewportCommand, WindowOptions};
 
 pub struct Viewport {
     pub open: bool,
+    on_top: bool,
+    resizable: bool,
+    full_content: bool,
 }
 
 impl Viewport {
     pub fn new() -> Self {
-        Self { open: false }
+        Self { open: false, on_top: false, resizable: true, full_content: false }
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
@@ -18,7 +21,13 @@ impl Viewport {
         ui.paragraph("The second window follows the drawing on the Painting page.");
         ui.row(|ui| {
             if ui.button(if self.open { "Bring to front" } else { "Open window" }).clicked() {
-                ui.open_viewport(1, "Painting preview");
+                let options = WindowOptions {
+                    on_top: self.on_top,
+                    resizable: self.resizable,
+                    full_content: self.full_content,
+                    ..WindowOptions::new("Painting preview")
+                };
+                ui.open_viewport_with(1, options);
                 self.open = true;
             }
             ui.enabled_if(self.open, |ui| {
@@ -28,12 +37,52 @@ impl Viewport {
                 }
             });
         });
+        self.options(ui);
         Frame::group().show(ui, |ui| {
             ui.strong("Open windows");
-            let screen = ui.screen();
+            let (w, screen) = (ui.window, ui.screen());
             ui.paragraph(&format!("0   Main window, {:.0} × {:.0}", screen.w, screen.h));
+            if w.screen[0] > 0.0 {
+                let [x, y] = w.position;
+                ui.paragraph(&format!(
+                    "     at {:.0}, {:.0} on {:.0} × {:.0}",
+                    x, y, w.screen[0], w.screen[1]
+                ));
+            }
             if self.open {
                 ui.paragraph("1   Painting preview, child of 0");
+            }
+        });
+        self.main_window(ui);
+    }
+
+    // The first two also change a window that is already open.
+    fn options(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            if ui.checkbox(&mut self.on_top, "Keep on top").changed() && self.open {
+                ui.send_viewport(1, ViewportCommand::OnTop(self.on_top));
+            }
+            if ui.checkbox(&mut self.resizable, "Resizable").changed() && self.open {
+                ui.send_viewport(1, ViewportCommand::Resizable(self.resizable));
+            }
+            ui.enabled_if(!self.open, |ui| {
+                ui.checkbox(&mut self.full_content, "Draw under the title bar");
+            });
+        });
+    }
+
+    fn main_window(&mut self, ui: &mut Ui) {
+        ui.strong("This window");
+        ui.row(|ui| {
+            let w = ui.window;
+            if ui.button(if w.maximized { "Restore size" } else { "Fill the screen" }).clicked() {
+                ui.send_viewport(0, ViewportCommand::Maximized(!w.maximized));
+            }
+            if ui.button(if w.fullscreen { "Leave full screen" } else { "Full screen" }).clicked() {
+                ui.send_viewport(0, ViewportCommand::Fullscreen(!w.fullscreen));
+            }
+            if ui.button("Minimize").clicked() {
+                ui.send_viewport(0, ViewportCommand::Minimized(true));
             }
         });
     }
@@ -47,6 +96,9 @@ impl Viewport {
 
     pub fn inside(&mut self, ui: &mut Ui, drawing: &mut Painting) {
         let screen = ui.screen();
+        if self.full_content {
+            ui.space(18.0);
+        }
         ui.row(|ui| {
             if ui.button("Close").clicked() {
                 ui.close_viewport(1);

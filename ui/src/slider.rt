@@ -22,7 +22,7 @@ impl Ui {
     }
 
     fn track(&mut self, low: &mut u32, high: &mut u32, limit: u32, range: bool, suffix: &str) -> Response {
-        let rect = self.allocate(self.available_width(), 30.0);
+        let rect = self.allocate(self.available_width(), self.style.control);
         let mut r = self.interact(rect);
         let width = (rect.w - if range { 112.0 } else { 76.0 }).max(1.0);
         let start = rect.x + 9.0;
@@ -51,8 +51,11 @@ impl Ui {
         } else {
             *high = adjusted(*high, limit, key).max(*low);
         }
+        if let Some(asked) = self.requested_value(r.id) {
+            *high = rules::bound(asked.max(0.0) as u32, limit).max(*low);
+        }
         r.changed = old != (*low, *high);
-        let y = rect.y + 15.0;
+        let y = rect.y + rect.h * 0.5;
         let unit = width / limit.max(1) as f32;
         let a = start + *low as f32 * unit;
         let b = start + *high as f32 * unit;
@@ -64,10 +67,17 @@ impl Ui {
         self.knob(b, y, r);
         let text = if range { format!("{} – {}", low, high) } else { format!("{}{}", high, suffix) };
         self.describe(r, crate::access::SLIDER, if range { "Range" } else { "Slider" }, &text);
+        self.access_range(r.id, 0.0, limit as f64, *high as f64);
         let x = start + width + 16.0;
-        let label = Rect::new(x, rect.y + 2.0, rect.x + rect.w - x, 26.0);
+        let label = Rect::new(x, rect.y + 2.0, rect.x + rect.w - x, rect.h - 4.0);
         self.canvas.fill(label, 5.0, BASE);
-        self.canvas.text(Rect::new(x + 7.0, label.y, label.w - 7.0, label.h), &text, 13.0, true, FG);
+        self.canvas.text(
+            Rect::new(x + 7.0, label.y, label.w - 7.0, label.h),
+            &text,
+            self.style.small,
+            true,
+            FG,
+        );
         r
     }
 
@@ -80,7 +90,7 @@ impl Ui {
     }
 
     pub fn drag_value(&mut self, value: &mut u32, limit: u32) -> Response {
-        let rect = self.allocate(74.0, 30.0);
+        let rect = self.allocate(74.0, self.style.control);
         let mut r = self.interact(rect);
         let old = *value;
         *value = adjusted(*value, limit, self.key(r));
@@ -92,12 +102,12 @@ impl Ui {
         }
         r.changed = old != *value;
         self.describe(r, crate::access::SLIDER, "Value", &format!("{}", value));
-        self.canvas.fill(rect, 7.0, BASE);
+        self.canvas.fill(rect, self.style.radius, BASE);
         self.outline(r);
         self.canvas.text(
-            Rect::new(rect.x + 9.0, rect.y, rect.w - 9.0, 30.0),
+            Rect::new(rect.x + 9.0, rect.y, rect.w - 9.0, rect.h),
             &format!("↔  {}", value),
-            14.0,
+            self.style.text,
             true,
             FG,
         );

@@ -1,0 +1,82 @@
+use crate::access::{DIALOG, HEADING, Node};
+use crate::{HostCommand, Rect, Ui};
+
+// A named part of the window, such as a dialog or a table. Groups nest, and
+// an empty one disappears.
+pub struct Group {
+    pub key: u32,
+    // The key of the surrounding group, or zero for the window itself.
+    pub parent: u32,
+    pub role: u32,
+    pub label: String,
+    // The space covered by its content.
+    pub rect: Rect,
+    used: bool,
+}
+
+// A value that assistive apps can read and set as a number.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Range {
+    pub min: f64,
+    pub max: f64,
+    pub now: f64,
+}
+
+impl Ui {
+    // Describe everything that the body draws as one group.
+    pub fn access_group(&mut self, role: u32, label: &str, body: impl FnOnce(&mut Ui)) {
+        let key = self.access_groups.len() as u32 + 1;
+        let parent = std::mem::replace(&mut self.access_parent, key);
+        let rect = Rect::new(0.0, 0.0, 0.0, 0.0);
+        self.access_groups.push(Group { key, parent, role, label: String::from(label), rect, used: false });
+        body(self);
+        self.access_parent = parent;
+    }
+
+    // Read a message aloud, for a change that the user would otherwise only
+    // see. An urgent one interrupts whatever is being spoken.
+    pub fn announce(&mut self, message: &str, urgent: bool) {
+        self.commands.push(HostCommand::Announce(String::from(message), urgent));
+    }
+
+    pub(crate) fn access_range(&mut self, id: u32, min: f64, max: f64, now: f64) {
+        if let Some(node) = self.node(id) {
+            node.range = Some(Range { min: min.min(max), max: min.max(max), now });
+        }
+    }
+
+    pub(crate) fn access_expanded(&mut self, id: u32, open: bool) {
+        if let Some(node) = self.node(id) {
+            node.expanded = Some(open);
+        }
+    }
+
+    pub(crate) fn node(&mut self, id: u32) -> Option<&mut Node> {
+        self.accessibility.iter_mut().rev().find(|n| n.id == id)
+    }
+
+    // The number an assistive app asked this widget to take.
+    pub(crate) fn requested_value(&self, id: u32) -> Option<f64> {
+        if id == self.access_value && id != 0 { self.text_input.trim().parse().ok() } else { None }
+    }
+
+    // Measure the groups, name dialogs after their heading, drop empty ones.
+    pub(crate) fn finish_groups(&mut self) {
+        let groups = &mut self.access_groups;
+        for node in &self.accessibility {
+            let mut key = node.parent;
+            let mut named = false;
+            while key != 0 {
+                let g = &mut groups[key as usize - 1];
+                g.rect = if g.used { g.rect.union(node.rect) } else { node.rect };
+                g.used = true;
+                if g.role == DIALOG && g.label.is_empty() && node.role == HEADING && !named {
+                    g.label = node.label.clone();
+                    named = true;
+                }
+                key = g.parent;
+            }
+        }
+        groups.retain(|g| g.used);
+    }
+}

@@ -43,7 +43,7 @@ pub fn mixed(ui: &mut Ui) {
         ui.inline(&Span { face: 1, ..Span::new("fonts, ", 12.0, FG) });
         ui.inline(&Span { raised: true, ..Span::new("raised text, ", 8.0, FG) });
         ui.inline(&plain("with "));
-        ui.inline(&Span { underline: Some(0x94caff), ..plain("underlining") });
+        ui.inline(&Span { underline: Some(egui::LINK), ..plain("underlining") });
         ui.inline(&plain(" and "));
         ui.inline(&Span { strike: Some(0xff5050), ..plain("strikethrough") });
         ui.inline(&plain(". Of course, "));

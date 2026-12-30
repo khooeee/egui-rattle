@@ -29,15 +29,14 @@ void eg_cursor(uint32_t viewport, uint32_t kind) {
     if (view.cursorKind == kind) return;
     view.cursorKind = kind;
     // Never change the pointer while another window or app owns it.
-    if (view.window.isKeyWindow && NSPointInRect(view.pointer, view.bounds)) [cursorFor(kind) set];
+    if (view.window.isKeyWindow && NSPointInRect(view.pointer, (NSRect){NSZeroPoint, view.logicalSize})) [cursorFor(kind) set];
 }
 
 @implementation EGView (Pointer)
 - (void)cursorUpdate:(NSEvent *)e { [cursorFor(self.cursorKind) set]; }
 
 - (void)gesture:(NSEvent *)e kind:(uint32_t)kind delta:(float)delta {
-    CGPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    p.y = NSHeight(self.bounds) - p.y;
+    CGPoint p = [self logicalPoint:e.locationInWindow];
     self.pointer = p;
     [self send:(EGEvent){.kind=kind, .x=p.x, .y=p.y, .delta=delta} text:nil];
 }

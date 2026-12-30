@@ -1,0 +1,97 @@
+use crate::input::DOWN;
+use crate::number::Clamping;
+use crate::rail::Rail;
+use crate::{Response, Slider, Ui};
+
+impl<'a> Slider<'a> {
+    // Pick a low and a high number on one track. The two stay at least the
+    // given distance apart and never cross.
+    pub fn show_range(&self, ui: &mut Ui, low: &mut f64, high: &mut f64, apart: f64) -> Response {
+        let old = (*low, *high);
+        if self.clamping == Clamping::Always {
+            *low = self.limit(*low);
+            *high = self.limit(*high).max(*low);
+        }
+        let mut out = None;
+        ui.row(|ui| {
+            let mut all = None;
+            if self.show_value {
+                let mut end = *low;
+                let r = self.number_field(ui, &mut end);
+                if r.changed() {
+                    *low = end.min(*high - apart);
+                }
+                all = Some(r);
+            }
+            let r = self.range_track(ui, low, high, apart);
+            all = Some(all.map_or(r, |a: Response| r.union(a)));
+            if self.show_value {
+                let mut end = *high;
+                let r = self.number_field(ui, &mut end);
+                if r.changed() {
+                    *high = end.max(*low + apart);
+                }
+                all = all.map(|a| a.union(r));
+            }
+            self.caption(ui);
+            out = all;
+        });
+        let mut r = out.unwrap_or(Response::blank(ui.remaining()));
+        r.changed = old != (*low, *high);
+        r
+    }
+
+    fn range_track(&self, ui: &mut Ui, low: &mut f64, high: &mut f64, apart: f64) -> Response {
+        let size = if self.vertical { [22.0, self.length] } else { [self.length, 22.0] };
+        let rect = ui.allocate(size[0], size[1]);
+        let rail = Rail::new(rect, self.vertical, self.handle);
+        let whole = ui.sense(rect);
+        let mut ends = [*low, *high];
+        let mut knobs = [whole, whole];
+        for i in 0..2 {
+            knobs[i] = ui.interact(rail.knob(self.position(ends[i]) as f32));
+        }
+        let e = ui.event();
+        let length = rail.length as f64;
+        let at = rail.under(e);
+        let grabbed = whole.union(knobs[0]).union(knobs[1]);
+        if grabbed.held && e.kind == DOWN {
+            // Pressing the track moves the closest handle.
+            let [a, b] = [self.position(ends[0]), self.position(ends[1])];
+            ui.lower_handle = knobs[0].held || !knobs[1].held && (at - a).abs() < (at - b).abs();
+        }
+        if knobs.iter().any(|k| ui.dragging(*k)) || ui.dragging(whole) {
+            let value = self.pick(at, length);
+            // Handles on the same spot separate in the direction of the drag.
+            if ends[0] == ends[1] {
+                ui.lower_handle = value < ends[0];
+            }
+            let i = if ui.lower_handle { 0 } else { 1 };
+            if e.kind != DOWN || !knobs[i].held {
+                ends[i] = value;
+            }
+        }
+        for i in 0..2 {
+            self.keys(ui, knobs[i], &mut ends[i], length);
+            if let Some(asked) = ui.requested_value(knobs[i].id) {
+                ends[i] = self.limit(asked);
+            }
+        }
+        if ends[0] != *low {
+            *low = ends[0].min(*high - apart);
+        }
+        if ends[1] != *high {
+            *high = ends[1].max(*low + apart);
+        }
+        let (a, b) = (self.position(*low) as f32, self.position(*high) as f32);
+        rail.line(ui, a.min(b), a.max(b), self.trailing_fill);
+        for (knob, t, name, value) in [(knobs[0], a, "Lowest", *low), (knobs[1], b, "Highest", *high)] {
+            rail.paint_knob(ui, t, knob);
+            let label =
+                if self.text.is_empty() { String::from(name) } else { format!("{}, {}", self.text, name) };
+            ui.describe(knob, crate::access::SLIDER, &label, &self.number.format(value));
+            ui.access_range(knob.id, self.min, self.max, value);
+        }
+        grabbed
+    }
+}

@@ -1,0 +1,136 @@
+use crate::input::*;
+use crate::overlay::POPUP;
+use crate::{Rect, Response, Ui};
+
+impl Input {
+    pub fn advance_focus(&mut self, backwards: bool) {
+        self.hits.retain(|hit| hit.id != 0 && hit.kind == Kind::Control);
+        let n = self.hits.len();
+        if n == 0 {
+            self.focus = 0;
+            return;
+        }
+        let mut next = if backwards { n - 1 } else { 0 };
+        for i in 0..n {
+            if self.hits[i].id == self.focus {
+                next = rules::cycle(i, n, backwards);
+                break;
+            }
+        }
+        self.focus = self.hits[next].id;
+    }
+
+    // Move to the closest control within 45 degrees of an arrow, as in egui.
+    fn focus_toward(&mut self, key: u32) {
+        let Some(from) = self.hits.iter().rev().find(|h| h.id == self.focus).map(|h| h.rect) else {
+            return;
+        };
+        let mut best = (f32::INFINITY, 0);
+        for h in self.hits.iter().filter(|h| h.kind == Kind::Control && h.id != self.focus && h.rect.w > 0.0)
+        {
+            let dx = gap([h.rect.x, h.rect.w], [from.x, from.w]);
+            let dy = gap([h.rect.y, h.rect.h], [from.y, from.h]);
+            let along = match key {
+                LEFT => -dx,
+                RIGHT => dx,
+                UP_KEY => -dy,
+                _ => dy,
+            };
+            let distance = (dx * dx + dy * dy).sqrt();
+            let cosine = along / distance.max(0.001);
+            if cosine >= 0.70710677 && distance / (cosine * cosine) < best.0 {
+                best = (distance / (cosine * cosine), h.id);
+            }
+        }
+        if best.1 != 0 {
+            self.focus = best.1;
+        }
+    }
+
+    pub fn track_keys(&mut self, event: Event) {
+        match event.kind {
+            BLUR => self.down_keys.clear(),
+            KEY_STATE => {
+                self.down_keys.retain(|k| *k != event.key);
+                if event.delta > 0.0 {
+                    self.down_keys.push(event.key);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// The distance between two centers, or zero when the spans mostly overlap.
+fn gap(a: [f32; 2], b: [f32; 2]) -> f32 {
+    let overlap = (a[0] + a[1]).min(b[0] + b[1]) - a[0].max(b[0]);
+    if overlap >= 0.5 * a[1].min(b[1]) { 0.0 } else { a[0] + a[1] * 0.5 - b[0] - b[1] * 0.5 }
+}
+
+impl Ui {
+    // The key pressed while a widget has focus, or zero. Asking claims the
+    // arrow keys, which otherwise move the focus to a neighbor.
+    pub fn key(&mut self, r: Response) -> u32 {
+        if !r.focused || self.input.event.kind != KEY {
+            return 0;
+        }
+        self.input.arrows_used = true;
+        self.input.event.key
+    }
+
+    // As above, but Up and Down still leave the widget.
+    pub(crate) fn sideways_key(&mut self, r: Response) -> u32 {
+        let vertical = matches!(self.input.event.key, UP_KEY | DOWN_KEY);
+        if vertical { 0 } else { self.key(r) }
+    }
+
+    pub(crate) fn move_focus(&mut self) {
+        let e = self.input.event;
+        let arrow = matches!(e.key, LEFT | RIGHT | UP_KEY | DOWN_KEY);
+        if e.kind != KEY || !arrow || e.modifiers != 0 || self.input.arrows_used {
+            return;
+        }
+        let first =
+            if self.overlays.open.is_empty() { 0 } else { POPUP + self.overlays.open.len() as u32 - 1 };
+        if self.input.focus != 0 {
+            self.input.focus_toward(e.key);
+        } else if first != 0 && e.key == DOWN_KEY {
+            // Step into a menu that was just opened.
+            let hit = self.input.hits.iter().find(|h| h.kind == Kind::Control && h.layer >= first);
+            self.input.focus = hit.map_or(0, |h| h.id);
+        }
+    }
+
+    pub fn focus(&mut self, id: u32) {
+        self.input.focus = id;
+        self.request_repaint();
+    }
+
+    pub fn surrender_focus(&mut self, id: u32) {
+        if self.input.focus == id {
+            self.focus(0);
+        }
+    }
+
+    pub fn focused(&self) -> u32 {
+        self.input.focus
+    }
+
+    // Whether a key is held down right now, for movement and shortcuts that
+    // act while a letter is pressed. macOS never reports the release of a
+    // key that was held together with Command.
+    pub fn key_down(&self, key: u32) -> bool {
+        self.input.down_keys.contains(&key)
+    }
+
+    pub fn letter_down(&self, letter: char) -> bool {
+        self.key_down(256 + letter.to_ascii_lowercase() as u32)
+    }
+}
+
+// Reserved for tests and debugging overlays.
+impl Ui {
+    pub fn focus_rect(&self) -> Option<Rect> {
+        self.input.hits.iter().find(|h| h.id == self.input.focus && h.id != 0).map(|h| h.rect)
+    }
+}

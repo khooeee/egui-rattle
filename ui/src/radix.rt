@@ -1,0 +1,49 @@
+// Whole numbers in base 2 to 16, as egui's number fields write them.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Radix {
+    pub base: u32,
+    // Pad with zeros to at least this many digits.
+    pub width: usize,
+    pub uppercase: bool,
+    // Show negative numbers as 64 bits instead of with a minus sign.
+    pub twos_complement: bool,
+}
+
+impl Radix {
+    pub fn new(base: u32, width: usize) -> Self {
+        Self { base: base.clamp(2, 16), width, uppercase: false, twos_complement: false }
+    }
+    pub fn binary(width: usize) -> Self {
+        Self::new(2, width)
+    }
+    pub fn octal(width: usize) -> Self {
+        Self::new(8, width)
+    }
+    pub fn hex(width: usize) -> Self {
+        Self::new(16, width)
+    }
+
+    pub fn format(self, value: f64) -> String {
+        let whole = value as i64;
+        let negative = whole < 0 && !self.twos_complement;
+        let mut rest = if negative { whole.unsigned_abs() } else { whole as u64 };
+        let digits: &[u8] = if self.uppercase { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
+        let mut back: Vec<char> = Vec::new();
+        while rest > 0 || back.len() < self.width.max(1) {
+            back.push(digits[(rest % self.base as u64) as usize] as char);
+            rest /= self.base as u64;
+        }
+        if negative {
+            back.push('−');
+        }
+        back.iter().rev().collect()
+    }
+
+    pub fn parse(self, text: &str) -> Option<f64> {
+        let text = text.trim();
+        let digits = text.trim_start_matches(|c| c == '-' || c == '−');
+        let clean: String = digits.chars().filter(|c| *c != '_' && *c != ' ').collect();
+        let value = i64::from_str_radix(&clean, self.base).ok()? as f64;
+        Some(if digits.len() < text.len() { -value } else { value })
+    }
+}

@@ -1,0 +1,149 @@
+use crate::parity::Dice;
+use crate::width;
+use egui::input::*;
+use egui::{Event, Rect, TextEdit, Ui, Undoer};
+
+pub fn run() {
+    history();
+    focus();
+    drags();
+    typing();
+}
+
+// An undo history fed with changes, pauses, undos and redos.
+fn history() {
+    let mut dice = Dice(7);
+    let mut undoer: Undoer<u32> = Undoer::new();
+    undoer.auto_save_ms = 4000;
+    undoer.max_undos = 12;
+    let mut state = 0;
+    let mut time = 0;
+    for _ in 0..600 {
+        time += 125 * dice.roll(6);
+        match dice.roll(10) {
+            0 | 1 | 2 | 3 => state = dice.roll(50),
+            4 | 5 => state = undoer.undo(&state).unwrap_or(state),
+            6 => state = undoer.redo(&state).unwrap_or(state),
+            _ => {}
+        }
+        undoer.feed(time, &state);
+        let (undo, redo) = (undoer.has_undo(&state), undoer.has_redo(&state));
+        println!("trace undo {} {} {} {}", state, undo, redo, undoer.in_flux());
+    }
+}
+
+// Tab and the arrow keys over scattered controls.
+fn focus() {
+    let mut dice = Dice(21);
+    for _ in 0..12 {
+        let mut rects = Vec::new();
+        for i in 0..9 {
+            let (column, row) = (i % 3, i / 3);
+            let x = column as f32 * 130.0 + dice.roll(400) as f32 / 10.0;
+            let y = row as f32 * 90.0 + dice.roll(400) as f32 / 10.0;
+            rects.push(Rect::new(x, y, 20.0 + dice.roll(60) as f32, 14.0 + dice.roll(30) as f32));
+        }
+        let mut ui = Ui::new(width);
+        // Controls can take the focus once they have been drawn.
+        ui.begin(Rect::new(0.0, 0.0, 400.0, 300.0), Event::at(PAINT, 0.0, 0.0), "");
+        for r in &rects {
+            ui.interact(*r);
+        }
+        ui.end();
+        for step in 0..40 {
+            let mut e = Event::at(KEY, 0.0, 0.0);
+            e.key = if step == 0 {
+                TAB
+            } else {
+                [TAB, TAB, LEFT, RIGHT, UP_KEY, DOWN_KEY][dice.roll(6) as usize]
+            };
+            e.modifiers = if step > 0 && e.key == TAB && dice.roll(2) == 1 { SHIFT } else { 0 };
+            for event in [e, Event::at(PAINT, 0.0, 0.0)] {
+                ui.begin(Rect::new(0.0, 0.0, 400.0, 300.0), event, "");
+                for r in &rects {
+                    ui.interact(*r);
+                }
+                ui.end();
+            }
+            println!("trace focus {}", ui.focused());
+        }
+    }
+}
+
+fn drags() {
+    let mut dice = Dice(33);
+    let mut ui = Ui::new(width);
+    let (mut down, mut time) = (false, 0);
+    let (mut x, mut y) = (0.0, 0.0);
+    for _ in 0..400 {
+        time += 16;
+        let kind = match dice.roll(4) {
+            0 if !down => DOWN,
+            0 => UP,
+            _ => MOVE,
+        };
+        down = if kind == MOVE { down } else { kind == DOWN };
+        // A Mac reports the way to a click before the click itself.
+        if kind == MOVE {
+            (x, y) = (dice.roll(12) as f32 * 10.0 + 5.0, dice.roll(8) as f32 * 10.0 + 5.0);
+        }
+        let mut e = Event::at(kind, x, y);
+        e.time_ms = time;
+        ui.begin(Rect::new(0.0, 0.0, 400.0, 300.0), e, "");
+        let r = ui.interact(Rect::new(22.0, 22.0, 56.0, 36.0));
+        let [dx, dy] = ui.drag_delta(r);
+        let stopped = ui.drag_stopped(r);
+        println!("trace drag {} {} {} {}", dx, dy, ui.dragging(r) && !stopped, stopped);
+        ui.end();
+    }
+}
+
+// Typing, moving and selecting in a code editor.
+fn typing() {
+    let keys = [LEFT, RIGHT, LEFT, RIGHT, UP_KEY, DOWN_KEY, BACKSPACE, DELETE, HOME, END, ENTER];
+    // Option-arrows are left out. egui stops between separators and at dots,
+    // while tests/navigation.rt follows the Mac's own text view.
+    let words = ["word", " ", "é", "x, y", "(a+b)", "can't", "snake_case"];
+    for seed in 0..6 {
+        let mut dice = Dice(100 + seed);
+        let mut ui = Ui::new(width);
+        let mut text = String::from("Rattle, meet egui!\nA second line\n\nLast words here");
+        let pad = Rect::new(0.0, 0.0, 4000.0, 1000.0);
+        for _ in 0..2 {
+            ui.begin(pad, Event::at(PAINT, 0.0, 0.0), "");
+            ui.focus(1);
+            ui.text_edit(&mut text, "", TextEdit::code(800.0));
+            ui.end();
+        }
+        let mut selected = false;
+        for step in 1..150 {
+            let mut e = Event::at(KEY, 0.0, 0.0);
+            let mut typed = "";
+            if dice.roll(4) == 0 {
+                e.kind = TEXT;
+                typed = words[dice.roll(7) as usize];
+            } else {
+                e.key = keys[dice.roll(11) as usize];
+                e.modifiers = [0, 0, SHIFT, COMMAND, SHIFT | COMMAND][dice.roll(5) as usize];
+                if matches!(e.key, HOME | END) {
+                    e.modifiers &= SHIFT;
+                } else if e.key == ENTER {
+                    e.modifiers = 0;
+                } else if matches!(e.key, UP_KEY | DOWN_KEY) {
+                    e.modifiers &= COMMAND;
+                } else if !matches!(e.key, LEFT | RIGHT) {
+                    // With text selected, egui also deletes up to the edge of the line.
+                    e.modifiers &= if selected { 0 } else { !SHIFT };
+                }
+            }
+            ui.begin(pad, e, typed);
+            ui.text_edit(&mut text, "", TextEdit::code(800.0));
+            ui.end();
+            let (anchor, cursor) = ui.selection(1).unwrap_or((0, 0));
+            let count = |end: usize| text[..end].chars().count();
+            selected = anchor != cursor;
+            let line = text.replace('\n', "|");
+            println!("trace type {} {} {} {}", step, count(anchor), count(cursor), line);
+        }
+    }
+}

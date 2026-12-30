@@ -1,0 +1,25 @@
+#!/bin/bash
+# Run every check side by side. Each build keeps its own cache in .build.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .build/check
+names=() pids=()
+start() {
+    local name=$1
+    shift
+    RATTLE_STORE=$PWD/.build/store-$name "$@" >".build/check/$name.log" 2>&1 &
+    names+=("$name") pids+=($!)
+}
+if command -v cargo >/dev/null; then start compare scripts/compare
+else start tests bash -c 'scripts/build tests && .build/tests'; fi
+start metal scripts/test-metal
+start native scripts/test-native
+start examples scripts/test-examples
+start prove scripts/prove
+[[ -d .build/upstream || $# -gt 0 ]] && start audit scripts/audit "$@"
+status=0
+for i in "${!names[@]}"; do
+    if wait "${pids[$i]}"; then echo "${names[$i]} passed"
+    else status=1; echo "${names[$i]} failed, see .build/check/${names[$i]}.log"; fi
+done
+exit $status

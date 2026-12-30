@@ -1,8 +1,10 @@
 use crate::browser::Browser;
 use crate::{screen, width};
 use demo::Board;
+use demo::look::Look;
+use demo::pages::extras::Size;
 use egui::input::*;
-use egui::{Event, Rect, Shape, Ui, ViewportCommand};
+use egui::{Event, HostCommand, Rect, Shape, Shortcut, Ui, ViewportCommand};
 
 fn board() {
     let mut board = Board::new();
@@ -32,11 +34,11 @@ fn windows() {
     let mut b = Browser::new(Ui::new(width));
     b.page("Extra Viewport");
     b.click("Open window");
-    assert!(matches!(b.ui.viewports[0], ViewportCommand::Open(1, _)));
+    assert!(matches!(b.ui.viewports[0], (1, ViewportCommand::Open(_))));
     b.page("Painting");
     for (kind, x, y) in [(DOWN, 365.0, 280.0), (UP, 400.0, 530.0)] {
         b.send(Event::at(kind, x, y), "");
-        assert!(matches!(b.ui.viewports[0], ViewportCommand::Repaint(1)));
+        assert!(matches!(b.ui.viewports[0], (1, ViewportCommand::Repaint)));
     }
     assert_eq!(b.app.pages.painting.lines[0].len(), 2);
     let mut preview = Ui::new(width);
@@ -49,12 +51,61 @@ fn windows() {
         preview.end();
         assert!(preview.canvas.shapes.iter().any(|s| matches!(s, Shape::Mesh(_, _))));
     }
-    assert!(matches!(preview.viewports[0], ViewportCommand::Close(1)));
+    assert!(matches!(preview.viewports[0], (1, ViewportCommand::Close)));
     assert_eq!(b.app.pages.painting.lines.len(), 1);
+}
+
+fn looks() {
+    let mut b = Browser::new(Ui::new(width));
+    assert!(!b.ui.canvas.theme.is_light());
+    b.ui.host.light = true;
+    b.paint();
+    assert!(b.ui.canvas.theme.is_light());
+    b.click("Dark");
+    b.page("Appearance");
+    for name in ["Pink", "Compact", "Zoom in", "Zoom in"] {
+        b.click(name);
+        b.paint();
+    }
+    assert!(!b.ui.canvas.theme.is_light() && b.ui.canvas.theme.palette().accent == 0xff9fcb);
+    assert!(b.ui.style.control == 24.0 && b.ui.zoom == 1.2);
+    let saved = b.app.pages.appearance.look.save();
+    assert_eq!(saved, "dark 3 compact 100");
+    for (text, kept) in [
+        (saved.as_str(), "dark 3 compact 100"),
+        ("light", "light 0 normal 100"),
+        ("", "system 0 normal 100"),
+        ("light 99 compact 900", "light 0 compact 150"),
+    ] {
+        assert_eq!(Look::load(text).save(), kept);
+    }
+    b.click("Restore defaults");
+    assert!(b.ui.zoom == 1.0 && b.app.pages.appearance.look.save() == "system 0 normal 100");
+}
+
+fn extras() {
+    let mut b = Browser::new(Ui::new(width));
+    b.page("More Widgets");
+    let mut save = Event::at(KEY, 0.0, 0.0);
+    save.key = Shortcut::command('s').key;
+    save.modifiers = COMMAND;
+    b.send(save, "");
+    assert_eq!(b.app.pages.extras.saved, 1);
+    assert!(b.ui.commands.iter().any(|c| matches!(c, HostCommand::Announce(_, false))));
+    b.click("Save");
+    b.click("Large");
+    assert!(b.app.pages.extras.saved == 2 && b.app.pages.extras.size == Size::Large);
+    b.click("Binary byte");
+    b.key(SELECT_ALL);
+    b.text("11110000");
+    b.key(ENTER);
+    assert_eq!(b.app.pages.extras.mask, 240);
 }
 
 pub fn run() {
     board();
     windows();
-    println!("Board reordering and shared painting preview passed");
+    looks();
+    extras();
+    println!("Board, painting preview, appearance and extra widgets passed");
 }

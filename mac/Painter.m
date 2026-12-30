@@ -6,7 +6,7 @@ typedef struct {
     vector_float2 viewport;
     float radius, border;
     uint32_t kind;
-    vector_float4 segment;
+    vector_float4 segment, uv;
 } Params;
 
 // One strip per primitive. The fragment shader uses point-space distances
@@ -14,12 +14,12 @@ typedef struct {
 static NSString *const shader =
 @"#include <metal_stdlib>\n"
 "using namespace metal;\n"
-"struct Params { float4 rect, color; float2 viewport; float radius, border; uint kind; float4 segment; };\n"
+"struct Params { float4 rect, color; float2 viewport; float radius, border; uint kind; float4 segment, uv; };\n"
 "struct V { float4 pos [[position]]; float2 uv; };\n"
 "vertex V eg_vertex(uint i [[vertex_id]], constant Params &p [[buffer(0)]]) {\n"
 "  float2 uv = float2(i & 1, i >> 1);\n"
 "  float2 at = p.rect.xy + uv * p.rect.zw;\n"
-"  if (p.kind == 5) {\n"
+"  if (p.kind == 5 || p.kind == 2) {\n"
 "    float2 d = at - p.segment.zw;\n"
 "    at = p.segment.zw + float2(d.x*p.segment.x - d.y*p.segment.y, d.x*p.segment.y + d.y*p.segment.x);\n"
 "  }\n"
@@ -35,12 +35,25 @@ static NSString *const shader =
 "  return {float4(xy * float2(2,-2) + float2(-1,1),0,1), float4(c.rgb * c.a, c.a)};\n"
 "}\n"
 "fragment float4 mesh_shade(MV v [[stage_in]]) { return v.color; }\n"
+"float edge(constant Params &p, float2 uv, float blur) {\n"
+"  float2 h = p.rect.zw * 0.5 - blur;\n"
+"  float r = min(p.radius, min(h.x,h.y));\n"
+"  float2 q = abs((uv - 0.5) * p.rect.zw) - h + r;\n"
+"  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
+"}\n"
+"float box(constant Params &p, float2 uv, float blur) {\n"
+"  float d = edge(p, uv, blur);\n"
+"  return saturate(0.5 - d / max(fwidth(d), 0.001));\n"
+"}\n"
 "fragment float4 shade(V v [[stage_in]], constant Params &p [[buffer(0)]],\n"
 "                      texture2d<float> tex [[texture(0)]]) {\n"
 "  constexpr sampler s(filter::linear, address::clamp_to_edge);\n"
 "  float4 c = p.color;\n"
 "  if (p.kind == 7) return tex.sample(s, v.uv) * c.a;\n"
-"  if (p.kind == 2) c *= tex.sample(s, v.uv);\n"
+"  if (p.kind == 2) {\n"
+"    c *= tex.sample(s, p.uv.xy + v.uv * p.uv.zw);\n"
+"    if (p.radius > 0 || p.segment.y != 0) c *= box(p, v.uv, 0);\n"
+"  }\n"
 "  else if (p.kind == 1 || p.kind == 5) c.a *= tex.sample(s, v.uv).r;\n"
 "  else if (p.kind == 3) {\n"
 "    float2 v0 = p.segment.xy, line = p.segment.zw - v0;\n"
@@ -51,10 +64,7 @@ static NSString *const shader =
 "  }\n"
 "  else {\n"
 "    float blur = p.kind == 6 ? p.border : 0;\n"
-"    float2 h = p.rect.zw * 0.5 - blur;\n"
-"    float r = min(p.radius, min(h.x,h.y));\n"
-"    float2 q = abs((v.uv - 0.5) * p.rect.zw) - h + r;\n"
-"    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
+"    float d = edge(p, v.uv, blur);\n"
 "    if (p.kind == 6) { c.a *= 1 - smoothstep(-blur, blur, d); return float4(c.rgb * c.a, c.a); }\n"
 "    float aa = max(fwidth(d), 0.001);\n"
 "    c.a *= saturate(0.5 - d/aa);\n"
@@ -65,7 +75,7 @@ static NSString *const shader =
 
 @interface EGPainter ()
 - (void)draw:(EGDraw)d kind:(uint32_t)kind texture:(id<MTLTexture>)texture;
-- (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn;
+- (void)text:(const uint8_t *)s length:(size_t)n draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn;
 @end
 
 // Mac views encode in sequence on the main thread.
@@ -79,6 +89,7 @@ static __weak EGPainter *active;
     NSUInteger _uploads;
     CGSize _size, _pixels;
     CGFloat _scale;
+    vector_float4 _uv;
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device {
     self = [super init];
@@ -139,7 +150,7 @@ static __weak EGPainter *active;
     Params p = {
         {d.rect.x, d.rect.y, d.rect.w, d.rect.h},
         {(d.color >> 16 & 255)/255.f, (d.color >> 8 & 255)/255.f, (d.color & 255)/255.f, d.alpha},
-        {_size.width, _size.height}, d.radius, d.border, kind, segment
+        {_size.width, _size.height}, d.radius, d.border, kind, segment, _uv
     };
     [_encoder setVertexBytes:&p length:sizeof p atIndex:0];
     [_encoder setFragmentBytes:&p length:sizeof p atIndex:0];
@@ -159,9 +170,9 @@ static __weak EGPainter *active;
                         indexBuffer:indices indexBufferOffset:0];
     [_encoder setRenderPipelineState:_pipeline];
 }
-- (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn {
+- (void)text:(const uint8_t *)s length:(size_t)n draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn {
     CGFloat zoom = d.zoom > 0 ? d.zoom : 1;
-    id<MTLTexture> texture = [_text textureFor:s size:size weight:weight scale:_scale*zoom color:d.color];
+    id<MTLTexture> texture = [_text textureFor:s length:n size:size weight:weight scale:_scale*zoom color:d.color];
     if (!texture) return;
     CGFloat x = (d.rect.x - 2*zoom) * _scale, y = (d.rect.y + d.rect.h/2) * _scale - texture.height/2.;
     // Snap upright text to whole pixels. A rotated line has no pixel grid.
@@ -172,12 +183,13 @@ static __weak EGPainter *active;
     if (turn) [self draw:d kind:5 texture:texture segment:(vector_float4){cosf(turn[0]), sinf(turn[0]), turn[1], turn[2]}];
     else [self draw:d kind:texture.pixelFormat == MTLPixelFormatR8Unorm ? 1 : 7 texture:texture];
 }
-- (void)image:(EGDraw)d pixels:(const uint8_t *)rgba width:(uint32_t)w height:(uint32_t)h {
+// The placement holds the visible part, then an angle and its pivot.
+- (void)image:(EGDraw)d pixels:(const uint8_t *)rgba width:(uint32_t)w height:(uint32_t)h place:(const float *)at {
     NSUInteger length = (NSUInteger)w * h * 4;
     // Borrow only for lookup. The cache's keys own a stable snapshot.
     NSData *pixels = [NSData dataWithBytesNoCopy:(void *)rgba length:length freeWhenDone:NO];
     id<MTLTexture> existing = [_images objectForKey:@[@(w),@(h),pixels]];
-    if (existing) { [self draw:d kind:2 texture:existing]; return; }
+    if (existing) { [self image:d texture:existing place:at]; return; }
     MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
         width:w height:h mipmapped:NO];
     td.storageMode = MTLStorageModeShared;
@@ -189,7 +201,11 @@ static __weak EGPainter *active;
         NSData *key = [NSData dataWithBytes:rgba length:length];
         [_images setObject:texture forKey:@[@(w),@(h),key] cost:length*2];
     }
-    [self draw:d kind:2 texture:texture];
+    [self image:d texture:texture place:at];
+}
+- (void)image:(EGDraw)d texture:(id<MTLTexture>)texture place:(const float *)at {
+    _uv = (vector_float4){at[0], at[1], at[2], at[3]};
+    [self draw:d kind:2 texture:texture segment:(vector_float4){cosf(at[4]), sinf(at[4]), at[5], at[6]}];
 }
 - (NSUInteger)uploads { return _uploads; }
 @end
@@ -199,17 +215,15 @@ void eg_line(EGDraw d, const float *p) {
 }
 void eg_rect(EGDraw d) { [active draw:d kind:0 texture:nil]; }
 void eg_text(EGDraw d, const uint8_t *bytes, size_t n, float size, uint32_t weight) {
-    NSString *s = [[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding];
-    if (s.length) [active text:s draw:d size:size weight:weight turn:NULL];
+    if (n) [active text:bytes length:n draw:d size:size weight:weight turn:NULL];
 }
 void eg_rotated(EGDraw d, const uint8_t *bytes, size_t n, float size, uint32_t weight, const float *turn) {
-    NSString *s = [[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding];
-    if (s.length) [active text:s draw:d size:size weight:weight turn:turn];
+    if (n) [active text:bytes length:n draw:d size:size weight:weight turn:turn];
 }
 void eg_shadow(EGDraw d) { [active draw:d kind:6 texture:nil]; }
 void eg_mesh(EGDraw d, const EGVertex *v, size_t n, const uint32_t *indices, size_t count) {
     [active mesh:d vertices:v count:n indices:indices count:count];
 }
-void eg_image(EGDraw d, const uint8_t *bytes, uint32_t w, uint32_t h) {
-    [active image:d pixels:bytes width:w height:h];
+void eg_image(EGDraw d, const uint8_t *bytes, uint32_t w, uint32_t h, const float *place) {
+    [active image:d pixels:bytes width:w height:h place:place];
 }

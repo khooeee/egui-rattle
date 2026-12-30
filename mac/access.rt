@@ -1,41 +1,86 @@
 use egui::{Rect, Ui};
 
+// Matches EGNode. The host copies the strings before it returns.
+#[repr(C)]
+struct Raw {
+    id: u32,
+    role: u32,
+    // The surrounding group, and the row that owns this control.
+    parent: u32,
+    row: u32,
+    flags: u32,
+    rect: Rect,
+    label: *const u8,
+    label_len: usize,
+    value: *const u8,
+    value_len: usize,
+    range: [f64; 3],
+}
+
+const ENABLED: u32 = 1;
+const FOCUSED: u32 = 2;
+const EXPANDABLE: u32 = 4;
+const EXPANDED: u32 = 8;
+const RANGE: u32 = 16;
+
 unsafe extern "C" {
     safe fn eg_access_begin(id: u32);
-    fn eg_access(
-        id: u32,
-        widget: u32,
-        kind: u32,
-        row: u32,
-        flags: u32,
-        rect: Rect,
-        label: *const u8,
-        n: usize,
-        value: *const u8,
-        m: usize,
-    );
+    fn eg_access_group(id: u32, node: *const Raw);
+    fn eg_access(id: u32, node: *const Raw);
     safe fn eg_access_end(id: u32);
+    fn eg_announce(id: u32, bytes: *const u8, len: usize, urgent: u32);
 }
 
 pub fn publish(ui: &Ui) {
     let id = ui.event().viewport;
     eg_access_begin(id);
-    for item in &ui.accessibility {
-        let flags = item.enabled as u32 | ((item.focused as u32) << 1);
-        unsafe {
-            eg_access(
-                id,
-                item.id,
-                item.role,
-                item.row,
-                flags,
-                item.rect,
-                item.label.as_bytes().as_ptr(),
-                item.label.len(),
-                item.value.as_bytes().as_ptr(),
-                item.value.len(),
-            )
+    for g in &ui.access_groups {
+        let node = Raw {
+            id: g.key,
+            role: g.role,
+            parent: g.parent,
+            row: 0,
+            flags: ENABLED,
+            rect: g.rect,
+            label: g.label.as_bytes().as_ptr(),
+            label_len: g.label.len(),
+            value: g.label.as_bytes().as_ptr(),
+            value_len: 0,
+            range: [0.0; 3],
         };
+        unsafe { eg_access_group(id, &node) };
+    }
+    for item in &ui.accessibility {
+        let mut flags = if item.enabled { ENABLED } else { 0 };
+        if item.focused {
+            flags |= FOCUSED;
+        }
+        match item.expanded {
+            Some(true) => flags |= EXPANDABLE | EXPANDED,
+            Some(false) => flags |= EXPANDABLE,
+            None => {}
+        }
+        if item.range.is_some() {
+            flags |= RANGE;
+        }
+        let node = Raw {
+            id: item.id,
+            role: item.role,
+            parent: item.parent,
+            row: item.row,
+            flags,
+            rect: item.rect,
+            label: item.label.as_bytes().as_ptr(),
+            label_len: item.label.len(),
+            value: item.value.as_bytes().as_ptr(),
+            value_len: item.value.len(),
+            range: item.range.map_or([0.0; 3], |r| [r.min, r.max, r.now]),
+        };
+        unsafe { eg_access(id, &node) };
     }
     eg_access_end(id);
+}
+
+pub fn announce(id: u32, message: &str, urgent: bool) {
+    unsafe { eg_announce(id, message.as_bytes().as_ptr(), message.len(), urgent as u32) };
 }

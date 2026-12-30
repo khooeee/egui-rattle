@@ -1,0 +1,64 @@
+use crate::input::*;
+use crate::{ACCENT, Bars, LINE, MUTED, Rect, Response, ScrollArea, Ui};
+
+impl ScrollArea {
+    // Where the thumb starts along its track, and its length.
+    fn thumb(&self, axis: usize) -> (f32, f32) {
+        let track = self.view[axis];
+        let length = (track * track / self.content[axis].max(1.0)).max(28.0).min(track);
+        let at = if self.limit(axis) > 0.0 { self.offset[axis] / self.limit(axis) } else { 0.0 };
+        (at * (track - length), length)
+    }
+
+    pub(crate) fn drag_bar(&mut self, ui: &mut Ui, r: Response, axis: usize) {
+        let limit = self.limit(axis);
+        if limit <= 0.0 || r.rect.w <= 0.0 {
+            return;
+        }
+        let event = ui.event();
+        let before = self.offset[axis];
+        let (at, length) = self.thumb(axis);
+        let local = if axis == 0 { event.x - r.rect.x } else { event.y - r.rect.y };
+        if r.held && event.kind == DOWN {
+            self.grab = if local >= at && local <= at + length { local - at } else { length * 0.5 };
+        }
+        if ui.dragging(r) {
+            self.offset[axis] = (local - self.grab) / (self.view[axis] - length).max(1.0) * limit;
+        }
+        match ui.key(r) {
+            PAGE_UP => self.offset[axis] -= self.view[axis],
+            PAGE_DOWN => self.offset[axis] += self.view[axis],
+            UP_KEY | LEFT => self.offset[axis] -= 24.0,
+            DOWN_KEY | RIGHT => self.offset[axis] += 24.0,
+            HOME => self.offset[axis] = 0.0,
+            END => self.offset[axis] = limit,
+            _ => {}
+        }
+        if before != self.offset[axis] {
+            self.glide = None;
+        }
+        let name = if axis == 0 { "Horizontal scroll position" } else { "Scroll position" };
+        let value = format!("{:.0}%", self.offset[axis].clamp(0.0, limit) * 100.0 / limit);
+        ui.describe(r, crate::access::SLIDER, name, &value);
+    }
+
+    pub(crate) fn paint_bar(&self, ui: &mut Ui, r: Response, axis: usize) {
+        if r.rect.w <= 0.0 || (self.limit(axis) <= 0.0 && self.bars != Bars::Always) {
+            return;
+        }
+        let (at, length) = self.thumb(axis);
+        let color = if r.held || r.focused {
+            ACCENT
+        } else if r.hovered {
+            MUTED
+        } else {
+            LINE
+        };
+        let thumb = if axis == 0 {
+            Rect::new(r.rect.x + at, r.rect.y + 5.0, length, 5.0)
+        } else {
+            Rect::new(r.rect.x + 5.0, r.rect.y + at, 5.0, length)
+        };
+        ui.canvas.fill(thumb, 2.5, color);
+    }
+}

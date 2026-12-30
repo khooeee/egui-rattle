@@ -8,6 +8,8 @@ pub(crate) struct Memory {
     areas: Vec<(u32, crate::ScrollArea)>,
     highlighted: Vec<u32>,
     next_highlighted: Vec<u32>,
+    pub animations: Vec<crate::animation::Animation>,
+    pub expanded: Vec<(u32, bool)>,
 }
 
 const LIMIT: usize = 256;
@@ -20,11 +22,18 @@ impl Memory {
             areas: Vec::new(),
             highlighted: Vec::new(),
             next_highlighted: Vec::new(),
+            animations: Vec::new(),
+            expanded: Vec::new(),
         }
     }
 
     pub fn begin(&mut self) {
         self.highlighted = std::mem::take(&mut self.next_highlighted);
+        // Forget animations of widgets that the previous frame did not show.
+        self.animations.retain(|a| a.seen);
+        for a in self.animations.iter_mut() {
+            a.seen = false;
+        }
     }
 
     pub fn take_area(&mut self, id: u32) -> Option<crate::ScrollArea> {

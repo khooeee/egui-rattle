@@ -1,0 +1,100 @@
+use crate::curve::{corners, ellipse};
+use crate::{Canvas, Mesh, Rect, Rgba, Stroke, Ui};
+
+fn at(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
+    ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])).sqrt()
+}
+
+// Cut a line into the pieces that a pattern of dashes and gaps leaves. Each
+// dash keeps its length around the corners of the line.
+pub(crate) fn dashes(points: &[[f32; 2]], pattern: &[[f32; 2]], offset: f32) -> Vec<Vec<[f32; 2]>> {
+    let mut out: Vec<Vec<[f32; 2]>> = Vec::new();
+    if pattern.is_empty() || pattern.iter().any(|p| !(p[0] + p[1] > 0.0) || p[0] < 0.0 || p[1] < 0.0) {
+        return out;
+    }
+    let mut next = offset.max(0.0);
+    let mut step = 0;
+    let mut dash: Vec<[f32; 2]> = Vec::new();
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i]);
+        let length = distance(a, b);
+        while next < length {
+            let p = at(a, b, next / length);
+            if dash.is_empty() {
+                dash.push(p);
+                next += pattern[step][0];
+            } else {
+                dash.push(p);
+                out.push(std::mem::take(&mut dash));
+                next += pattern[step][1];
+                step = (step + 1) % pattern.len();
+            }
+        }
+        if !dash.is_empty() {
+            dash.push(b);
+        }
+        next -= length;
+    }
+    if dash.len() > 1 {
+        out.push(dash);
+    }
+    out
+}
+
+impl Canvas {
+    pub fn dashed(&mut self, points: &[[f32; 2]], stroke: Stroke, dash: f32, gap: f32) {
+        let mut mesh = Mesh::new();
+        for piece in dashes(points, &[[dash, gap]], 0.0) {
+            mesh.stroke(&piece, false, stroke);
+        }
+        self.mesh(mesh);
+    }
+
+    pub fn dotted(&mut self, points: &[[f32; 2]], color: u32, spacing: f32, radius: f32) {
+        if !(spacing > 0.0) {
+            return;
+        }
+        let mut next = 0.0;
+        for i in 1..points.len() {
+            let length = distance(points[i - 1], points[i]);
+            while next < length {
+                self.circle(at(points[i - 1], points[i], next / length), radius, color);
+                next += spacing;
+            }
+            next -= length;
+        }
+    }
+
+    pub fn ellipse(&mut self, center: [f32; 2], radius: [f32; 2], fill: Rgba, stroke: Stroke) {
+        self.path(&ellipse(center, radius), true, fill, stroke);
+    }
+
+    // A box with its own radius in every corner, from the top left clockwise.
+    pub fn corners(&mut self, rect: Rect, radii: [f32; 4], fill: Rgba, stroke: Stroke) {
+        self.path(&corners(rect, radii), true, fill, stroke);
+    }
+
+    pub fn hline(&mut self, x: [f32; 2], y: f32, width: f32, color: u32) {
+        self.fill(Rect::new(x[0], y - width * 0.5, x[1] - x[0], width), 0.0, color);
+    }
+
+    pub fn vline(&mut self, x: f32, y: [f32; 2], width: f32, color: u32) {
+        self.fill(Rect::new(x - width * 0.5, y[0], width, y[1] - y[0]), 0.0, color);
+    }
+}
+
+impl Ui {
+    // Draw one line of text against a point, without taking any space. The
+    // anchor runs from 0 at the left and top to 1 at the right and bottom.
+    pub fn text_at(&mut self, at: [f32; 2], anchor: [f32; 2], text: &str, size: f32, color: u32) -> Rect {
+        let w = self.measure(text, size, false);
+        let h = (size * 1.45).ceil();
+        let rect = Rect::new(at[0] - w * anchor[0], at[1] - h * anchor[1], w, h);
+        self.canvas.text(Rect { w: w + 3.0, ..rect }, text, size, false, color);
+        rect
+    }
+}

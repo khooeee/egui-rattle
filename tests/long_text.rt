@@ -1,0 +1,64 @@
+use crate::width;
+use egui::input::*;
+use egui::{Event, Rect, Shape, TextEdit, Ui};
+
+const PIECES: [&str; 12] =
+    ["a", " ", "\n", "word and more", "é", "e\u{301}", "🙂", "\u{200d}", "👩", "\n\n", "x\ny z", "1.5"];
+
+fn next(seed: &mut u32) -> usize {
+    *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    (*seed >> 8) as usize
+}
+
+// The view is large enough to never scroll. Collect every line on screen, then the caret, so any stale offset shows.
+fn frame(ui: &mut Ui, text: &mut String, wrap: bool, kind: u32, input: &str) -> Vec<String> {
+    let mut options = TextEdit::multiline(20000.0);
+    options.wrap = wrap;
+    ui.begin(
+        Rect::new(0.0, 0.0, if wrap { 200.0 } else { 20000.0 }, 20000.0),
+        Event::at(kind, 0.0, 0.0),
+        input,
+    );
+    ui.set_next_id(7);
+    ui.text_edit(text, "", options);
+    ui.end();
+    let mut lines: Vec<String> = Vec::new();
+    for shape in ui.canvas.shapes.iter() {
+        match shape {
+            Shape::Text(d, s, ..) | Shape::Styled(d, s, ..) => {
+                lines.push(format!("{} {} {}", d.rect.x, d.rect.y, s));
+            }
+            _ => {}
+        }
+    }
+    lines.push(format!("{:?}", ui.selection(7)));
+    lines
+}
+
+// Editing in place must land exactly where laying out the whole text would.
+fn random_edits(wrap: bool) {
+    let mut seed = if wrap { 5 } else { 9 };
+    let mut text = String::from("first line\nsecond\r\nthird line with several words\n");
+    let mut ui = Ui::new(width);
+    frame(&mut ui, &mut text, wrap, PAINT, "");
+    for _ in 0..400 {
+        let a = next(&mut seed) % (text.len() + 1);
+        let b = if next(&mut seed) % 2 == 0 { a } else { (a + next(&mut seed) % 9).min(text.len()) };
+        assert!(ui.select_text(7, a, b));
+        let piece = PIECES[next(&mut seed) % PIECES.len()];
+        frame(&mut ui, &mut text, wrap, TEXT, piece);
+        let edited = frame(&mut ui, &mut text, wrap, PAINT, "");
+        let (anchor, cursor) = ui.selection(7).unwrap();
+        let mut fresh = Ui::new(width);
+        let mut copy = text.clone();
+        frame(&mut fresh, &mut copy, wrap, PAINT, "");
+        fresh.select_text(7, anchor, cursor);
+        assert_eq!(edited, frame(&mut fresh, &mut copy, wrap, PAINT, ""));
+    }
+}
+
+pub fn run() {
+    random_edits(false);
+    random_edits(true);
+    println!("Random edits match a fresh layout");
+}

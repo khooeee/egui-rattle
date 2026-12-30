@@ -1,8 +1,7 @@
 use crate::document::Editor;
 use crate::ime::utf16_len;
-use crate::motion::LINE_HEIGHT;
 use crate::rows::Rows;
-use crate::{ACCENT, FG, MUTED, Rect, Response, Shape, TextEdit, TextInput, Ui};
+use crate::{ACCENT, MUTED, Rect, Response, Shape, TextEdit, TextInput, Ui};
 
 impl Ui {
     pub(crate) fn paint_editor(
@@ -29,11 +28,12 @@ impl Ui {
             (preview.as_str(), &layout, a + ed.marked_selection.1, a + ed.marked_selection.0)
         };
         let (lo, hi) = rules::selection(cursor, anchor);
+        let height = rows.height;
         let i = rows.row(cursor, ed.previous && ed.marked.is_empty());
         let x = rows.width_of(self, s, rows.lines[i].start, cursor);
-        let y = i as f32 * LINE_HEIGHT;
+        let y = i as f32 * height;
         if r.focused && (ed.reveal || self.event().kind == crate::input::MARK) {
-            ed.y = ed.y.min(y).max(y + LINE_HEIGHT - area.h);
+            ed.y = ed.y.min(y).max(y + height - area.h);
             ed.x = ed.x.min(x).max(x + 2.0 - area.w);
         }
         ed.reveal = false;
@@ -41,10 +41,10 @@ impl Ui {
             ed.x = 0.0;
         }
         ed.x = ed.x.min(rows.max_width + 2.0 - area.w).max(0.0);
-        ed.y = ed.y.min(rows.lines.len() as f32 * LINE_HEIGHT - area.h).max(0.0);
+        ed.y = ed.y.min(rows.lines.len() as f32 * height - area.h).max(0.0);
         let left = area.x - ed.x;
-        let first = (ed.y / LINE_HEIGHT) as usize;
-        let mut top = area.y + first as f32 * LINE_HEIGHT - ed.y;
+        let first = (ed.y / height) as usize;
+        let mut top = area.y + first as f32 * height - ed.y;
         for row in &rows.lines[first..] {
             if top >= area.y + area.h {
                 break;
@@ -54,24 +54,20 @@ impl Ui {
             if r.focused && lo < hi && lo <= end && hi > start {
                 let l = rows.width_of(self, s, start, lo.max(start));
                 let right = rows.width_of(self, s, start, hi.min(end));
-                self.canvas.fill(
-                    Rect::new(origin + l, top, (right - l).max(2.0), LINE_HEIGHT),
-                    2.0,
-                    0x285475,
-                );
+                self.canvas.fill(Rect::new(origin + l, top, (right - l).max(2.0), height), 2.0, 0x285475);
             }
             if !ed.marked.is_empty() && a <= end && a + ed.marked.len() > start {
                 let l = rows.width_of(self, s, start, a.max(start));
                 let right = rows.width_of(self, s, start, (a + ed.marked.len()).min(end));
-                self.canvas.fill(Rect::new(origin + l, top + 18.0, right - l, 1.0), 0.0, ACCENT);
+                self.canvas.fill(Rect::new(origin + l, top + height - 2.0, right - l, 1.0), 0.0, ACCENT);
             }
-            let mut box_rect = Rect::new(origin, top, area.w + ed.x, LINE_HEIGHT);
+            let mut box_rect = Rect::new(origin, top, area.w + ed.x, height);
             if s.is_empty() {
-                self.canvas.text(box_rect, hint, 14.0, false, MUTED);
+                self.canvas.text(box_rect, hint, opt.font(), false, MUTED);
             } else if start < end {
                 if opt.password {
                     let mask = "•".repeat(rows.index(end) - rows.index(start));
-                    self.canvas.text(box_rect, &mask, 14.0, false, FG);
+                    self.canvas.text(box_rect, &mask, opt.font(), false, opt.color);
                 } else {
                     let mut line = &s[start..end];
                     // Rasterize just the visible part of unwrapped, very long rows.
@@ -84,11 +80,11 @@ impl Ui {
                     self.paint_runs(line, box_rect, opt);
                 }
             }
-            top += LINE_HEIGHT;
+            top += height;
         }
         if r.focused && !opt.read_only {
             let x = x + rows.shift(self, s, rows.lines[i]);
-            let caret = Rect::new(left + x.min(area.w + ed.x - 1.5), area.y + y - ed.y, 1.5, LINE_HEIGHT);
+            let caret = Rect::new(left + x.min(area.w + ed.x - 1.5), area.y + y - ed.y, 1.5, height);
             self.canvas.fill(caret, 0.0, ACCENT);
             if opt.password {
                 self.ime_text.push_str(&"•".repeat(utf16_len(s) as usize));
@@ -115,21 +111,21 @@ impl Ui {
                     continue;
                 }
                 let part = &line[start..end];
-                self.canvas.styled_text(rect, part, 14.0, opt.style, color);
-                rect.x += self.style_width(part, 14.0, opt.style);
+                self.canvas.styled_text(rect, part, opt.font(), opt.style, color);
+                rect.x += self.style_width(part, opt.font(), opt.style);
                 start = end;
             }
         }
         if start < line.len() {
-            self.canvas.styled_text(rect, &line[start..], 14.0, opt.style, FG);
+            self.canvas.styled_text(rect, &line[start..], opt.font(), opt.style, opt.color);
         }
     }
 }
 
 impl crate::Canvas {
     pub fn styled_text(&mut self, rect: Rect, s: &str, size: f32, style: u32, color: u32) {
-        if style == 0 {
-            self.text(rect, s, size, false, color);
+        if style < 2 {
+            self.text(rect, s, size, style == 1, color);
         } else {
             let mut draw = self.draw(rect, color, 0.0, 0.0);
             draw.clip = draw.clip.intersect(rect);

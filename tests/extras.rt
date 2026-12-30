@@ -1,0 +1,197 @@
+use crate::{screen, width};
+use egui::access::PROGRESS;
+use egui::input::*;
+use egui::{
+    Button, Collapsing, Curve, Drag, Event, Film, Fit, Image, ProgressBar, Radix, Rect, Slider, Texture, Ui,
+};
+
+fn at(kind: u32, x: f32, y: f32, ms: u32) -> Event {
+    Event { time_ms: ms, ..Event::at(kind, x, y) }
+}
+
+fn animations() {
+    let mut ui = Ui::new(width);
+    let mut step = |ms: u32, on: bool, target: f32| {
+        ui.begin(screen(), at(PAINT, 0.0, 0.0, ms), "");
+        let out = (ui.animate_bool_with(1, on, 100, |t| t * t), ui.animate_value(2, target, 200));
+        ui.end();
+        (out.0, out.1, ui.repaint)
+    };
+    // The first frame starts at the end, without moving.
+    assert_eq!(step(1000, false, 5.0), (0.0, 5.0, false));
+    assert_eq!(step(1100, true, 15.0), (0.0, 5.0, true));
+    assert_eq!(step(1150, true, 15.0), (0.25, 7.5, true));
+    // Turning back takes only as long as it has already gone.
+    assert_eq!(step(1150, false, 15.0), (0.75, 7.5, true));
+    assert_eq!(step(1200, false, 15.0), (0.0, 10.0, true));
+    assert_eq!(step(1300, false, 15.0), (0.0, 15.0, false));
+    for c in Curve::ALL {
+        for f in [Curve::ease_in, Curve::ease_out, Curve::ease_in_out] {
+            assert!(f(c, 0.0).abs() < 1.0e-5 && (f(c, 1.0) - 1.0).abs() < 1.0e-5);
+        }
+    }
+}
+
+fn sections() {
+    let mut ui = Ui::new(width);
+    let mut ran = false;
+    let mut frame = |ui: &mut Ui, e: Event, section: Collapsing| {
+        ran = false;
+        ui.begin(screen(), e, "");
+        section.show(ui, |ui| {
+            ran = true;
+            ui.label("Hidden text");
+            ui.label("More");
+        });
+        let below = ui.button("Below").rect.y;
+        ui.end();
+        (ran, below)
+    };
+    let section = Collapsing::new("Section");
+    assert_eq!(frame(&mut ui, at(PAINT, 0.0, 0.0, 0), section), (false, 36.0));
+    frame(&mut ui, at(DOWN, 20.0, 10.0, 1000), section);
+    frame(&mut ui, at(UP, 20.0, 10.0, 1010), section);
+    assert_eq!(ui.accessibility[0].expanded, Some(true));
+    frame(&mut ui, at(PAINT, 20.0, 10.0, 1020), section);
+    let (shown, half) = frame(&mut ui, at(PAINT, 20.0, 10.0, 1060), section);
+    assert!(shown && half > 40.0 && half < 100.0);
+    let (_, open) = frame(&mut ui, at(PAINT, 20.0, 10.0, 1300), section);
+    assert_eq!(open, 112.0);
+    let mut left = at(KEY, 0.0, 0.0, 2000);
+    left.key = LEFT;
+    frame(&mut ui, left, section);
+    assert_eq!(ui.accessibility[0].expanded, Some(false));
+    ui.animation_ms = 0;
+    assert_eq!(frame(&mut ui, at(PAINT, 0.0, 0.0, 2010), section), (false, 36.0));
+    let forced = Collapsing { open: Some(true), ..section };
+    assert_eq!(frame(&mut ui, at(PAINT, 0.0, 0.0, 2020), forced), (true, 112.0));
+}
+
+fn numbers() {
+    assert_eq!(Radix::hex(4).format(255.0).as_str(), "00ff");
+    assert_eq!(Radix { uppercase: true, ..Radix::hex(1) }.format(-255.0).as_str(), "−FF");
+    assert_eq!(Radix { twos_complement: true, ..Radix::hex(2) }.format(-1.0).as_str(), "ffffffffffffffff");
+    assert_eq!(Radix::binary(8).format(5.0).as_str(), "00000101");
+    assert_eq!(Radix::octal(1).format(0.0).as_str(), "0");
+    assert_eq!(Radix::hex(1).parse(" −fF "), Some(-255.0));
+    assert_eq!(Radix::binary(1).parse("1000_0001"), Some(129.0));
+    assert_eq!(Radix::binary(1).parse("12"), None);
+    assert_eq!(Drag { min_decimals: 2, ..Drag::new() }.format(1.5).as_str(), "1.50");
+    let clock = |v: f64| format!("{}:{:02}", v as u32 / 60, v as u32 % 60);
+    let read = |s: &str| {
+        let (m, s) = s.split_once(':')?;
+        Some(m.parse::<f64>().ok()? * 60.0 + s.parse::<f64>().ok()?)
+    };
+    let time = Drag { write: Some(&clock), read: Some(&read), live: false, ..Drag::range(0.0, 3600.0) };
+    assert_eq!(time.format(95.0).as_str(), "1:35");
+    let mut ui = Ui::new(width);
+    let mut value = 95.0;
+    let mut frame = |ui: &mut Ui, e: Event, text: &str| {
+        ui.begin(screen(), e, text);
+        time.show(ui, &mut value);
+        ui.end();
+        value
+    };
+    frame(&mut ui, at(PAINT, 0.0, 0.0, 0), "");
+    frame(&mut ui, at(DOWN, 10.0, 10.0, 10), "");
+    frame(&mut ui, at(UP, 10.0, 10.0, 20), "");
+    frame(&mut ui, at(PAINT, 10.0, 10.0, 30), "");
+    // Nothing changes until typing ends.
+    assert_eq!(frame(&mut ui, at(TEXT, 0.0, 0.0, 40), "2:05"), 95.0);
+    let enter = Event { key: ENTER, ..at(KEY, 0.0, 0.0, 50) };
+    assert_eq!(frame(&mut ui, enter, ""), 125.0);
+}
+
+fn ranges() {
+    let mut ui = Ui::new(width);
+    let slider = Slider { show_value: false, length: 216.0, ..Slider::new(0.0, 100.0) };
+    let (mut low, mut high) = (20.0, 80.0);
+    let mut frame = |ui: &mut Ui, e: Event| {
+        ui.begin(screen(), e, "");
+        let r = slider.show_range(ui, &mut low, &mut high, 10.0);
+        ui.end();
+        (low, high, r.changed())
+    };
+    // Each value is two points wide, starting eight points in.
+    let x = |v: f32| 8.0 + v * 2.0;
+    assert_eq!(frame(&mut ui, at(PAINT, 0.0, 0.0, 0)), (20.0, 80.0, false));
+    frame(&mut ui, at(DOWN, x(20.0), 15.0, 10));
+    assert_eq!(frame(&mut ui, at(MOVE, x(40.0), 15.0, 20)), (40.0, 80.0, true));
+    // The handles stay ten apart.
+    assert_eq!(frame(&mut ui, at(MOVE, x(95.0), 15.0, 30)), (70.0, 80.0, true));
+    frame(&mut ui, at(UP, x(95.0), 15.0, 40));
+    // A press on the track moves the closest handle.
+    assert_eq!(frame(&mut ui, at(DOWN, x(100.0), 15.0, 50)), (70.0, 100.0, true));
+    frame(&mut ui, at(UP, x(100.0), 15.0, 60));
+    let left = Event { key: LEFT, ..at(KEY, 0.0, 0.0, 70) };
+    ui.focus(3);
+    assert_eq!(frame(&mut ui, left), (70.0, 99.5, true));
+}
+
+fn pictures() {
+    let wide = Texture::new(4, 2, vec![255; 32]).unwrap();
+    let image = Image::new(&wide);
+    assert_eq!(image.measure([100.0, 100.0]), [100.0, 50.0]);
+    assert_eq!(Image { fit: Fit::Original(3.0), ..image }.measure([1.0, 1.0]), [12.0, 6.0]);
+    assert_eq!(Image { max_size: [40.0, 10.0], ..image }.measure([100.0, 100.0]), [20.0, 10.0]);
+    assert_eq!(Image { keep_aspect: false, ..image.size(9.0, 7.0) }.measure([1.0, 1.0]), [9.0, 7.0]);
+    assert_eq!(Image { uv: [0.0, 0.0, 0.5, 1.0], ..image }.measure([10.0, 10.0]), [10.0, 10.0]);
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), at(PAINT, 0.0, 0.0, 100), "");
+    let r = Image { alt: "A stripe", ..image.size(20.0, 20.0) }.show(&mut ui);
+    assert_eq!((r.rect.w, r.rect.h), (20.0, 10.0));
+    ui.image_button(&wide, "Open");
+    let r = Button { small: true, tail: "⌘O", ..Button::new("Open") }.show(&mut ui);
+    assert_eq!(r.rect.h, 22.0);
+    let r = Button { min_size: [200.0, 50.0], selected: true, ..Button::new("Big") }.show(&mut ui);
+    assert_eq!((r.rect.w, r.rect.h), (200.0, 50.0));
+    let long = Button { wrap: true, ..Button::new("A label that is far too long for a column this narrow") };
+    let mut tall = 0.0;
+    ui.panel(Rect::new(0.0, 0.0, 120.0, 200.0), |ui| tall = long.show(ui).rect.h);
+    assert!(tall > 60.0);
+    ProgressBar { width: 90.0, animate: true, ..ProgressBar::new(0.333) }.show(&mut ui);
+    assert!(ui.repaint);
+    ui.spinner(24.0);
+    ui.end();
+    assert_eq!(ui.accessibility[0].label.as_str(), "A stripe");
+    let bar = ui.accessibility.iter().find(|n| n.role == PROGRESS).unwrap();
+    assert_eq!(bar.value.as_str(), "33%");
+    ui.begin(screen(), at(PAINT, 0.0, 0.0, 100), "");
+    let shown = ui.text_at([100.0, 50.0], [1.0, 0.5], "abcd", 10.0, 0xffffff);
+    assert_eq!((shown.x, shown.w, shown.y), (80.0, 20.0, 42.5));
+    ui.row(|ui| {
+        ui.label("a");
+        ui.separator();
+        ui.label("b");
+    });
+}
+
+fn films() {
+    let dot = |c: u8| Texture::new(1, 1, vec![c, 0, 0, 255]).unwrap();
+    assert!(Film::new(Vec::new()).is_none());
+    let film = Film::new(vec![(dot(1), 50), (dot(2), 5), (dot(3), 200)]).unwrap();
+    // Very short frames slow down to 100 ms, and the film loops.
+    for (ms, shade, left) in [(0, 1, 50), (49, 1, 1), (50, 2, 100), (150, 3, 200), (349, 3, 1), (350, 1, 50)]
+    {
+        let (texture, next) = film.at(ms);
+        assert_eq!((texture.pixels()[0], next), (shade, left));
+    }
+    let mut ui = Ui::new(width);
+    let mut e = Event::at(PAINT, 0.0, 0.0);
+    e.time_ms = 60;
+    ui.begin(Rect::new(0.0, 0.0, 100.0, 100.0), e, "");
+    assert_eq!(ui.film(&film, "Dots").rect.w, 1.0);
+    assert_eq!(ui.repaint_after, Some(90));
+    ui.host.still = true;
+    assert_eq!(ui.film_frame(&film).pixels()[0], 1);
+}
+
+pub fn run() {
+    films();
+    animations();
+    sections();
+    numbers();
+    ranges();
+    pictures();
+    println!("Animations, sections, number bases, ranges, images and buttons passed");
+}

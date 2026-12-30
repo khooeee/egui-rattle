@@ -1,0 +1,81 @@
+use crate::{ACCENT, BASE, FG, LINE, Rect, Response, SELECTED, Ui};
+
+// One of several alternatives, as a round button or a highlighted label.
+impl Ui {
+    pub fn radio(&mut self, selected: bool, label: &str) -> Response {
+        let size = self.style.text;
+        let w = self.measure(label, size, false) + 33.0;
+        let rect = self.allocate(w, self.style.control);
+        let r = self.interact(rect);
+        // The dot fills in the same frame as the click.
+        let on = selected || r.clicked();
+        self.describe(r, crate::access::RADIO, label, if on { "1" } else { "0" });
+        let dot = Rect::new(rect.x, rect.y + (rect.h - 18.0) * 0.5, 18.0, 18.0);
+        self.canvas.stroke(dot, 9.0, if r.hovered || r.focused { FG } else { 0x728398 }, 1.5);
+        if on {
+            self.canvas.fill(dot.inset(4.0), 5.0, ACCENT);
+        }
+        self.canvas.text(Rect::new(rect.x + 24.0, rect.y, rect.w - 24.0, rect.h), label, size, false, FG);
+        r
+    }
+
+    pub fn radio_value<T: PartialEq>(&mut self, value: &mut T, option: T, label: &str) -> Response {
+        let r = self.radio(*value == option, label);
+        choose(r, value, option)
+    }
+
+    // A label that a click turns on or off. The app keeps the state.
+    pub fn selectable_label(&mut self, selected: bool, label: &str) -> Response {
+        self.selectable(selected, selected, label)
+    }
+
+    pub fn selectable_value<T: PartialEq>(&mut self, value: &mut T, option: T, label: &str) -> Response {
+        let r = self.selectable(*value == option, true, label);
+        choose(r, value, option)
+    }
+
+    fn selectable(&mut self, before: bool, clicked: bool, label: &str) -> Response {
+        let size = self.style.small;
+        let width = self.measure(label, size, true) + 26.0;
+        let rect = self.allocate(width, self.style.control);
+        let r = self.interact(rect);
+        let on = if r.clicked() { clicked } else { before };
+        self.describe(r, crate::access::RADIO, label, if on { "1" } else { "0" });
+        self.canvas.fill(rect, self.style.radius, if on { SELECTED } else { BASE });
+        self.outline(r);
+        let text = Rect::new(rect.x + 13.0, rect.y, rect.w - 13.0, rect.h);
+        self.canvas.text(text, label, size, true, if on { ACCENT } else { FG });
+        r
+    }
+
+    pub fn toggle(&mut self, value: &mut bool) -> Response {
+        let rect = self.allocate(44.0, self.style.control);
+        let mut r = self.interact(rect);
+        if r.clicked() {
+            *value = !*value;
+            r.changed = true;
+        }
+        self.describe(r, crate::access::CHECKBOX, "Toggle", if *value { "1" } else { "0" });
+        let top = rect.y + (rect.h - 24.0) * 0.5;
+        let track = Rect::new(rect.x, top, rect.w, 24.0);
+        self.canvas.fill(track, 12.0, if *value { ACCENT } else { LINE });
+        if r.focused || r.hovered {
+            self.canvas.stroke(track, 12.0, FG, 1.0);
+        }
+        let x = if *value { rect.x + 23.0 } else { rect.x + 3.0 };
+        self.canvas.fill(
+            Rect::new(x, top + 3.0, 18.0, 18.0),
+            9.0,
+            if *value { crate::ON_ACCENT } else { FG },
+        );
+        r
+    }
+}
+
+fn choose<T: PartialEq>(mut r: Response, value: &mut T, option: T) -> Response {
+    if r.clicked() && *value != option {
+        *value = option;
+        r.changed = true;
+    }
+    r
+}

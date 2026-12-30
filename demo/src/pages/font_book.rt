@@ -67,7 +67,8 @@ impl FontBook {
 
     pub fn show(&mut self, ui: &mut Ui) {
         ui.row(|ui| {
-            let r = ui.drag_f32(&mut self.size, Drag { suffix: " pt", ..Drag::range(8.0, 64.0).speed(0.2) });
+            let r =
+                ui.drag_number(&mut self.size, Drag { suffix: " pt", ..Drag::range(8.0, 64.0).speed(0.2) });
             ui.accessible_label(r, "Size");
             choices(ui, &mut self.style, &STYLES);
         });
@@ -117,7 +118,7 @@ impl FontBook {
         let r = ui.interact(at.inset(1.0));
         let text = c.to_string();
         if r.hovered {
-            ui.canvas.fill(at.inset(1.0), 4.0, 0x355064);
+            ui.canvas.fill(at.inset(1.0), 4.0, egui::HOVER);
         }
         let width = ui.style_width(&text, self.size, style);
         let color = if self.copied == Some(c) { ACCENT } else { FG };

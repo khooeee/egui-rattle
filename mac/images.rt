@@ -3,7 +3,11 @@ use egui::Texture;
 unsafe extern "C" {
     fn eg_decode(bytes: *const u8, len: usize, width: u32, height: u32, size: *mut u32) -> usize;
     fn eg_decoded(out: *mut u8, capacity: usize);
+    fn eg_film_open(bytes: *const u8, len: usize, size: *mut u32) -> usize;
+    fn eg_film_frame(index: usize, out: *mut u8) -> u32;
+    safe fn eg_film_close();
     fn eg_copy_image(rgba: *const u8, width: u32, height: u32);
+    fn eg_offsets(bytes: *const u8, len: usize, size: f32, style: u32, out: *mut f32) -> u32;
     fn eg_glyphs(style: u32, out: *mut u32, capacity: usize) -> usize;
     fn eg_char_name(c: u32, out: *mut u8, capacity: usize) -> usize;
 }
@@ -18,6 +22,22 @@ pub fn decode(bytes: &[u8], width: u32, height: u32) -> Option<Texture> {
     let mut pixels = vec![0u8; n];
     unsafe { eg_decoded(pixels.as_mut_ptr(), n) };
     Texture::new(size[0], size[1], pixels)
+}
+
+// Every frame of an animation, with its time in milliseconds.
+pub fn decode_film(bytes: &[u8]) -> Vec<(Texture, u32)> {
+    let mut size = [0u32; 2];
+    let count = unsafe { eg_film_open(bytes.as_ptr(), bytes.len(), size.as_mut_ptr()) };
+    let mut frames = Vec::new();
+    for i in 0..count {
+        let mut pixels = vec![0u8; size[0] as usize * size[1] as usize * 4];
+        let ms = unsafe { eg_film_frame(i, pixels.as_mut_ptr()) };
+        if let Some(texture) = Texture::new(size[0], size[1], pixels) {
+            frames.push((texture, ms));
+        }
+    }
+    eg_film_close();
+    frames
 }
 
 pub fn copy_image(image: &Texture) {
@@ -40,6 +60,24 @@ pub fn char_name(c: char) -> String {
     String::from_utf8(name).unwrap_or(String::new())
 }
 
-pub fn host(scale: f32) -> egui::Host {
-    egui::Host { scale, glyphs: Some(glyphs), char_name: Some(char_name), decode: Some(decode) }
+// The position of every byte in a shaped line, and its end.
+pub fn offsets(text: &str, size: f32, style: u32) -> Vec<f32> {
+    let mut out = vec![0.0f32; text.len() + 1];
+    if unsafe { eg_offsets(text.as_bytes().as_ptr(), text.len(), size, style, out.as_mut_ptr()) } == 0 {
+        out.clear();
+    }
+    out
+}
+
+pub fn host(scale: f32, light: bool, still: bool) -> egui::Host {
+    egui::Host {
+        light,
+        still,
+        offsets: Some(offsets),
+        scale,
+        glyphs: Some(glyphs),
+        char_name: Some(char_name),
+        decode: Some(decode),
+        decode_film: Some(decode_film),
+    }
 }

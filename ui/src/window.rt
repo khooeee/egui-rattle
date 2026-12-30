@@ -18,6 +18,8 @@ pub struct Window {
     pub min_width: f32,
     pub min_height: f32,
     pub title_bar: bool,
+    // Without a frame or title bar, only the content shows.
+    pub frame: bool,
     pub closable: bool,
     pub collapsible: bool,
     pub collapsed: bool,
@@ -51,6 +53,7 @@ impl Window {
             min_height: 94.0,
             open: true,
             title_bar: true,
+            frame: true,
             closable: true,
             collapsible: false,
             collapsed: false,
@@ -123,46 +126,11 @@ impl Window {
         }
     }
 
-    fn grab(&mut self, ui: &Ui, id: u32, edges: [i32; 2]) {
+    pub(crate) fn grab(&mut self, ui: &Ui, id: u32, edges: [i32; 2]) {
         self.handle = id;
         self.edges = edges;
         self.start = self.rect;
         self.grab = ui.pointer();
-    }
-
-    // Strips along the edges and squares in the corners start a resize.
-    fn edges(&mut self, ui: &mut Ui, r: Rect) -> bool {
-        let mut active = false;
-        for (x, y) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
-            let side = |at: i32, start: f32, length: f32, size: f32| match at {
-                -1 => (start, size),
-                0 => (start, length),
-                _ => (start + length - size, size),
-            };
-            let size = if (x, y) == (1, 1) {
-                18.0
-            } else if x * y != 0 {
-                9.0
-            } else {
-                5.0
-            };
-            let (left, w) = side(x, r.x, r.w, size);
-            let (top, h) = side(y, r.y, r.h, size);
-            let grip = ui.sense(Rect::new(left, top, w, h));
-            if grip.held && ui.event().kind == DOWN {
-                self.grab(ui, grip.id, [x, y]);
-            }
-            if grip.hovered || grip.held {
-                active = true;
-                ui.cursor = match (x, y) {
-                    (_, 0) => Cursor::ResizeHorizontal,
-                    (0, _) => Cursor::ResizeVertical,
-                    _ if x == y => Cursor::ResizeDownRight,
-                    _ => Cursor::ResizeDownLeft,
-                };
-            }
-        }
-        active
     }
 
     pub fn show(&mut self, ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
@@ -174,60 +142,75 @@ impl Window {
         let r = Rect { h: if self.collapsed { TITLE } else { self.rect.h }, ..self.rect };
         let known = !self.auto_size || ui.recall(self.id).is_some();
         ui.floating(self.id, r, |ui| {
-            ui.input.cover(r);
-            if !known {
-                ui.canvas.opacity = 0.0;
+            ui.access_group(crate::access::WINDOW, title, |ui| self.contents(ui, r, title, known, body));
+        });
+    }
+
+    fn contents(&mut self, ui: &mut Ui, r: Rect, title: &str, known: bool, body: impl FnOnce(&mut Ui)) {
+        ui.input.cover(r);
+        if !known {
+            ui.canvas.opacity = 0.0;
+        }
+        let movable = self.enabled && self.anchor.is_none() && self.drag != WindowDrag::Off;
+        let whole = self.drag == WindowDrag::Anywhere || !self.title_bar;
+        let surface = ui.sense(if movable && whole { r } else { Rect { w: 0.0, ..r } });
+        if let Some(hit) = ui.input.hits.last_mut().filter(|h| h.id == surface.id) {
+            hit.kind = Kind::Backdrop;
+        }
+        let mut active = surface.held;
+        if surface.held && ui.event().kind == DOWN {
+            self.grab(ui, surface.id, [0; 2]);
+        }
+        if self.frame {
+            ui.canvas.fill(r, 10.0, crate::SURFACE);
+        }
+        let outline = ui.canvas.shapes.len();
+        if self.title_bar {
+            active |= self.title(ui, r, title, movable);
+            if !self.open {
+                return;
             }
-            let movable = self.enabled && self.anchor.is_none() && self.drag != WindowDrag::Off;
-            let whole = self.drag == WindowDrag::Anywhere || !self.title_bar;
-            let surface = ui.sense(if movable && whole { r } else { Rect { w: 0.0, ..r } });
-            let mut active = surface.held;
-            if surface.held && ui.event().kind == DOWN {
-                self.grab(ui, surface.id, [0; 2]);
-            }
-            ui.canvas.fill(r, 10.0, 0x161e2a);
-            let outline = ui.canvas.shapes.len();
-            if self.title_bar {
-                active |= self.title(ui, r, title, movable);
-                if !self.open {
-                    return;
-                }
-            }
-            if self.resizable && !self.auto_size && self.enabled && !self.collapsed {
-                active |= self.edges(ui, r);
-                let grip = Rect::new(r.x + r.w - 18.0, r.y + r.h - 18.0, 18.0, 18.0);
-                ui.canvas.text(grip, "◢", 12.0, false, if active { ACCENT } else { LINE });
-            }
+        }
+        if self.resizable && !self.auto_size && self.enabled && !self.collapsed {
+            active |= self.edges(ui, r);
+            let grip = Rect::new(r.x + r.w - 18.0, r.y + r.h - 18.0, 18.0, 18.0);
+            ui.canvas.text(grip, "◢", 12.0, false, if active { ACCENT } else { LINE });
+        }
+        if self.frame {
             ui.canvas.stroke(r, 10.0, if active { ACCENT } else { LINE }, 1.0);
             let border = ui.canvas.shapes.pop();
             if let Some(border) = border {
                 ui.canvas.shapes.insert(outline, border);
             }
-            if self.collapsed {
-                return;
-            }
-            let top = if self.title_bar { TITLE + 10.0 } else { 12.0 };
-            let inner = Rect::new(r.x + 12.0, r.y + top, r.w - 24.0, r.h - top - 18.0);
-            ui.enabled = self.enabled;
-            if !self.enabled {
-                ui.canvas.opacity *= 0.44;
-            }
-            if self.auto_size {
-                let width = self.bounds.unwrap_or(ui.screen()).w.min(self.min_width.max(320.0)) - 24.0;
-                ui.fitted(self.id, inner, width, Layout::down(), 24.0, body);
-                if let Some(mut size) = ui.recall(self.id) {
-                    size.h += top + 18.0 - 24.0;
-                    size.w = size.w.max(ui.measure(title, 14.0, true) + 90.0);
-                    ui.memory.set_size(self.id, size);
+        }
+        if self.collapsed {
+            return;
+        }
+        let [side, bottom] = if self.frame { [12.0, 18.0] } else { [0.0; 2] };
+        let top = if self.title_bar { TITLE + 10.0 } else { side };
+        let inner = Rect::new(r.x + side, r.y + top, r.w - side * 2.0, r.h - top - bottom);
+        ui.enabled = self.enabled;
+        if !self.enabled {
+            ui.canvas.opacity *= 0.44;
+        }
+        if self.auto_size {
+            let width = self.bounds.unwrap_or(ui.screen()).w.min(self.min_width.max(320.0)) - 24.0;
+            ui.fitted(self.id, inner, width, Layout::down(), 24.0, body);
+            if let Some(mut size) = ui.recall(self.id) {
+                size.h += top + bottom - 24.0;
+                size.w += side * 2.0 - 24.0;
+                if self.title_bar {
+                    size.w = size.w.max(ui.measure(title, ui.style.text, true) + 90.0);
                 }
-            } else if self.scroll != [false; 2] {
-                self.area.vertical = self.scroll[1];
-                self.area.horizontal = self.scroll[0];
-                self.area.show(ui, inner, body);
-            } else {
-                ui.panel(inner, body);
+                ui.memory.set_size(self.id, size);
             }
-        });
+        } else if self.scroll != [false; 2] {
+            self.area.vertical = self.scroll[1];
+            self.area.horizontal = self.scroll[0];
+            self.area.show(ui, inner, body);
+        } else {
+            ui.panel(inner, body);
+        }
     }
 
     fn title(&mut self, ui: &mut Ui, r: Rect, title: &str, movable: bool) -> bool {
@@ -264,26 +247,8 @@ impl Window {
             }
         }
         let x = r.x + 12.0 + if self.collapsible { 18.0 } else { 0.0 };
-        ui.canvas.text(Rect::new(x, r.y, r.x + r.w - x - 36.0, TITLE), title, 14.0, true, FG);
+        ui.canvas.text(Rect::new(x, r.y, r.x + r.w - x - 36.0, TITLE), title, ui.style.text, true, FG);
         movable && drag.held
-    }
-
-    // Arrow keys move the focused window. Shift changes its size.
-    fn nudge(&mut self, key: u32, resize: bool) {
-        let by = match key {
-            LEFT => [-12.0, 0.0],
-            RIGHT => [12.0, 0.0],
-            UP_KEY => [0.0, -12.0],
-            DOWN_KEY => [0.0, 12.0],
-            _ => return,
-        };
-        if !resize {
-            self.rect.x += by[0];
-            self.rect.y += by[1];
-        } else if self.resizable && !self.auto_size {
-            self.rect.w += by[0];
-            self.rect.h += by[1];
-        }
     }
 }
 

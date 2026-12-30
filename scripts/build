@@ -3,7 +3,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 
 target=${1:-gallery}
-window='mac/Window.m ../mac/TextInput.m ../mac/Accessibility.m ../mac/Host.m ../mac/Preferences.m ../mac/Files.m ../mac/Pointer.m ../mac/Desktop.m'
+window='mac/Window.m ../mac/Keyboard.m ../mac/TextInput.m ../mac/Accessibility.m ../mac/Control.m ../mac/Host.m ../mac/Windows.m ../mac/System.m ../mac/Preferences.m ../mac/Files.m ../mac/Pointer.m ../mac/Desktop.m'
 case "$target" in
     app)
         if [[ $# != 2 || ! -f "$2" || "$2" != *.rt ]]; then
@@ -15,11 +15,24 @@ case "$target" in
             echo 'MPE crate paths cannot contain whitespace or #.' >&2
             exit 1
         fi
-        bridge=$window ;;
+        bridge=$window
+        # Each app gets its own name, so several can build at once.
+        target=app-$(basename "$2" .rt)
+        if [[ ${HIDDEN:-0} == 1 ]]; then
+            target+=-hidden
+            for part in Examples Driver Quiet; do bridge+=" ../tests/native/$part.m"; done
+        fi ;;
     gallery)    source=gallery/main.rt; bridge=$window ;;
     test-metal) source=tests/paint.rt;  bridge=tests/paint.m ;;
+    test-native)
+        source=tests/native/main.rt
+        bridge=$window
+        for part in Script Driver Quiet Controls TextChecks WindowChecks Pages; do
+            bridge+=" ../tests/native/$part.m"
+        done ;;
     tests)      source=tests/main.rt;   bridge='' ;;
-    *) echo 'Usage: scripts/build [gallery|tests|test-metal|app path/to/main.rt]' >&2; exit 1 ;;
+    bench)      source=bench/main.rt;   bridge=bench/bench.m ;;
+    *) echo 'Usage: scripts/build [gallery|tests|test-metal|test-native|bench|app path/to/main.rt]' >&2; exit 1 ;;
 esac
 if ! command -v rattle-mac >/dev/null; then
     echo 'Install Rattle MPE with brew install punnerud/rattle/rattle-mpe' >&2
@@ -46,22 +59,27 @@ rules ../rules/src/lib.rt core std
 egui ../ui/src/lib.rt core std rules
 CRATES
 deps='core os std egui rules'
-if [[ "$target" != app ]]; then
+if [[ "$target" != app-* ]]; then
     echo 'demo ../demo/src/lib.rt core std egui rules' >> "$manifest"
     deps+=' demo'
 fi
 if [[ -n "$bridge" ]]; then
     cat >> "$manifest" <<CRATES
 metal ../mac/metal.rt core std egui
-native c:../mac/Painter.m ../mac/Text.m ../mac/Snapshot.m ../mac/Composition.m ../mac/Images.m ../mac/Glyphs.m ../$bridge $cflags
+native c:../mac/Painter.m ../mac/Text.m ../mac/Fonts.m ../mac/Cache.m ../mac/Snapshot.m ../mac/Composition.m ../mac/Images.m ../mac/Film.m ../mac/Glyphs.m ../$bridge $cflags
 CRATES
     deps+=' metal'
     CC+=' -fobjc-arc -framework AppKit -framework Metal -framework MetalKit'
-    CC+=' -framework CoreText -framework CoreGraphics -framework QuartzCore -framework UniformTypeIdentifiers'
+    CC+=' -framework ImageIO -framework CoreText -framework CoreGraphics -framework QuartzCore -framework UniformTypeIdentifiers'
 fi
-if [[ "$target" == gallery || "$target" == app ]]; then
+if [[ "$target" == gallery || "$target" == app-* || "$target" == test-native ]]; then
     echo 'egui_mac ../mac/runner.rt core std egui metal' >> "$manifest"
     deps+=' egui_mac'
 fi
 echo "app ../$source $deps" >> "$manifest"
-exec rattle-mac "$manifest" -o ".build/$target"
+output=.build/$target
+if [[ "$target" == app-* ]]; then
+    mkdir -p .build/apps
+    output=.build/apps/${target#app-}
+fi
+exec rattle-mac "$manifest" -o "$output"

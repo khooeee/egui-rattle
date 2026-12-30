@@ -1,6 +1,6 @@
 use crate::input::*;
 use crate::number::{Clamping, decimals_for, format_number, parse_number, simplest};
-use crate::{BASE, Cursor, FG, Rect, Response, TextEdit, Ui};
+use crate::{BASE, Cursor, FG, Radix, Rect, Response, TextEdit, Ui};
 
 // A number field. Drag it, use the arrow keys, or click it to type.
 #[derive(Clone, Copy)]
@@ -10,6 +10,13 @@ pub struct Drag<'a> {
     // Change per dragged point.
     pub speed: f64,
     pub decimals: Option<usize>,
+    pub min_decimals: usize,
+    pub radix: Option<Radix>,
+    // Write and read values in any other way.
+    pub write: Option<&'a dyn Fn(f64) -> String>,
+    pub read: Option<&'a dyn Fn(&str) -> Option<f64>>,
+    // Change the value on every keystroke, not only when typing ends.
+    pub live: bool,
     pub integer: bool,
     pub clamping: Clamping,
     pub prefix: &'a str,
@@ -35,6 +42,11 @@ impl<'a> Drag<'a> {
             max: f64::INFINITY,
             speed: 1.0,
             decimals: None,
+            min_decimals: 0,
+            radix: None,
+            write: None,
+            read: None,
+            live: true,
             integer: false,
             clamping: Clamping::Always,
             prefix: "",
@@ -61,21 +73,37 @@ impl<'a> Drag<'a> {
         if self.clamping == Clamping::Never { value } else { value.max(a).min(b) }
     }
 
-    // As many decimals as this value needs, up to the precision of a drag.
+    // Enough decimals for one step of a drag, and up to two more when the
+    // value needs them.
     pub fn format(&self, value: f64) -> String {
+        if let Some(write) = self.write {
+            return write(value);
+        }
+        if let Some(radix) = self.radix {
+            return radix.format(value);
+        }
         if self.integer {
             return format_number(value, 0);
         }
         if let Some(n) = self.decimals {
             return format_number(value, n);
         }
-        let most = decimals_for(self.speed) + 2;
-        for n in 0..most {
+        let least = decimals_for(self.speed);
+        let most = least + 2;
+        for n in least.max(self.min_decimals)..most {
             if (value - format_number(value, n).parse::<f64>().unwrap_or(value)).abs() < 1.0e-9 {
                 return format_number(value, n);
             }
         }
-        format_number(value, most)
+        format_number(value, most.max(self.min_decimals))
+    }
+
+    fn parse(&self, text: &str) -> Option<f64> {
+        match (self.read, self.radix) {
+            (Some(read), _) => read(text),
+            (None, Some(radix)) => radix.parse(text),
+            _ => parse_number(text),
+        }
     }
 
     pub fn show(&self, ui: &mut Ui, value: &mut f64) -> Response {
@@ -88,8 +116,8 @@ impl<'a> Drag<'a> {
             return self.edit(ui, value, old);
         }
         let shown = format!("{}{}{}", self.prefix, self.format(*value), self.suffix);
-        let width = (ui.measure(&shown, 14.0, false) + 20.0).max(self.width);
-        let rect = ui.allocate(width, 28.0);
+        let width = (ui.measure(&shown, ui.style.text, false) + 20.0).max(self.width);
+        let rect = ui.allocate(width, ui.style.control - 2.0);
         let mut r = ui.interact(rect);
         if r.hovered || r.held {
             ui.cursor = Cursor::ResizeHorizontal;
@@ -108,7 +136,7 @@ impl<'a> Drag<'a> {
                 *value = self.limit(simplest(pull.value - aim, pull.value + aim));
             }
         }
-        let typed = r.focused && event.kind == TEXT && parse_number(&ui.text_input).is_some();
+        let typed = r.focused && event.kind == TEXT && self.parse(&ui.text_input).is_some();
         let sign = r.focused && event.kind == TEXT && matches!(ui.text_input.as_str(), "-" | ".");
         match ui.key(r) {
             LEFT | DOWN_KEY => {
@@ -125,12 +153,16 @@ impl<'a> Drag<'a> {
             ui.input.focus = id;
             ui.request_repaint();
         }
+        if let Some(asked) = ui.requested_value(id) {
+            *value = self.limit(asked);
+        }
         r.changed = old != *value;
         ui.describe(r, crate::access::SLIDER, "Value", &shown);
-        ui.canvas.fill(rect, 6.0, if r.held { 0x355064 } else { BASE });
+        ui.access_range(id, self.min, self.max, *value);
+        ui.canvas.fill(rect, 6.0, if r.held { crate::HOVER } else { BASE });
         ui.outline(r);
         let text = Rect::new(rect.x + 9.0, rect.y, rect.w - 9.0, rect.h);
-        ui.canvas.text(text, &shown, 14.0, false, FG);
+        ui.canvas.text(text, &shown, ui.style.text, false, FG);
         r
     }
 
@@ -141,8 +173,8 @@ impl<'a> Drag<'a> {
         let id = typing.id;
         let event = ui.event();
         let escape = event.kind == KEY && event.key == ESCAPE;
-        let width = (ui.measure(&typing.text, 14.0, false) + 28.0).max(self.width);
-        let space = Rect { w: width.min(ui.available_width()), h: 28.0, ..ui.remaining() };
+        let width = (ui.measure(&typing.text, ui.style.text, false) + 28.0).max(self.width);
+        let space = Rect { w: width.min(ui.available_width()), h: ui.style.control - 2.0, ..ui.remaining() };
         let mut r = None;
         ui.panel(space, |ui| {
             ui.set_next_id(id);
@@ -156,8 +188,8 @@ impl<'a> Drag<'a> {
         }
         let mut r = r.unwrap_or(Response::blank(space));
         let done = ui.input.focus != id;
-        if !escape {
-            if let Some(next) = parse_number(&typing.text) {
+        if !escape && (self.live || done) {
+            if let Some(next) = self.parse(&typing.text) {
                 *value = self.limit(next);
             }
         }
@@ -190,15 +222,6 @@ impl Ui {
         let r = options.show(self, &mut turns);
         if r.changed() {
             *radians = (turns * turn) as f32;
-        }
-        r
-    }
-
-    pub fn drag_f32(&mut self, value: &mut f32, options: Drag) -> Response {
-        let mut wide = *value as f64;
-        let r = options.show(self, &mut wide);
-        if r.changed() {
-            *value = wide as f32;
         }
         r
     }

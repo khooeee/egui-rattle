@@ -12,9 +12,20 @@ typedef struct {
 } EGEvent;
 
 enum { Paint, Move, Down, Up, Wheel, Key, Text, Blur, Mark, ViewportClosed, Access,
-       AuxDown, AuxUp, Zoom, Rotate, FilesOver, FilesDropped, FilesChosen, Screenshot };
+       AuxDown, AuxUp, Zoom, Rotate, FilesOver, FilesDropped, FilesChosen, Screenshot, KeyState,
+       CloseRequested };
 enum { Backspace = 1, Delete, Left, Right, Home, End, Tab, Enter, Escape,
-       SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey, UndoKey, RedoKey, PageUpKey, PageDownKey, PasteKey };
+       SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey, UndoKey, RedoKey, PageUpKey, PageDownKey, PasteKey,
+       F1Key = 32 };
+typedef struct {
+    float width, height, min_width, min_height, x, y;
+    // Resizable, always on top, has a position, content under the title bar.
+    uint32_t flags;
+    const uint8_t *title;
+    size_t title_length;
+    const uint8_t *saved;
+    size_t saved_length;
+} EGWindowOptions;
 typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 
 @class EGComposition;
@@ -28,6 +39,9 @@ typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 @property (nonatomic, strong) NSDictionary *controls;
 @property (nonatomic, strong) NSMutableDictionary *nextControls;
 @property (nonatomic, strong) NSMutableArray *nextChildren;
+// Every control in drawing order, without the groups.
+@property (nonatomic, strong) NSArray *controlOrder;
+@property (nonatomic, strong) NSMutableArray *nextOrder;
 @property (nonatomic) CGPoint pointer;
 @property (nonatomic, strong) EGComposition *composition;
 @property (nonatomic) uint32_t editorID;
@@ -38,10 +52,32 @@ typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 @property (nonatomic) BOOL capturing;
 @property (nonatomic, strong) id<MTLTexture> captured;
 - (void)send:(EGEvent)event text:(NSString *)text;
+- (void)deliver;
+- (void)requestClose;
 @end
 
+// Rattle's points start at the top left and get larger with the zoom.
+@interface EGView (Coordinates)
+- (CGSize)logicalSize;
+- (CGPoint)logicalPoint:(NSPoint)inWindow;
+- (NSRect)viewRect:(NSRect)rect;
+@end
+
+// Redraws when the user changes the system's appearance.
+@interface EGSystem : NSObject
+@end
+CGFloat EGZoom(void);
+
+uint32_t EGModifiers(NSEvent *event);
+// The named key for a physical key, or zero.
+uint32_t EGKeyCode(uint16_t code);
+
 EGView *EGViewport(uint32_t identifier);
+void EGRedrawAll(void);
 void EGWindowClosed(uint32_t identifier);
+void EGCloseAll(void);
+BOOL EGCreateWindow(uint32_t identifier, EGWindowOptions options, NSString *title, NSString *saved,
+                    void *state, Frame frame, NSString *snapshot);
 
 @interface EGView (TextInput) <NSTextInputClient>
 - (void)cancelComposition;

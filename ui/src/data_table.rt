@@ -95,6 +95,18 @@ impl DataTable {
         ui: &mut Ui,
         rect: Rect,
         style: &TableStyle,
+        cell: impl FnMut(&mut Ui, Option<usize>, usize),
+    ) -> Option<(usize, Response)> {
+        let mut clicked = None;
+        ui.access_group(crate::access::TABLE, "", |ui| clicked = self.rows(ui, rect, style, cell));
+        clicked
+    }
+
+    fn rows(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        style: &TableStyle,
         mut cell: impl FnMut(&mut Ui, Option<usize>, usize),
     ) -> Option<(usize, Response)> {
         let seed = ui.next_id();
@@ -130,7 +142,7 @@ impl DataTable {
                 for row in first..last {
                     let (y, h) = style.span(&tops, row);
                     let line = Rect::new(top.x, top.y + y, width, h);
-                    ui.with_id(seed, row as u32 + 1, |ui| {
+                    let draw = |ui: &mut Ui| {
                         let r = decorate(ui, style, row, line, view);
                         if r.clicked() {
                             clicked = Some((row, r));
@@ -153,6 +165,9 @@ impl DataTable {
                                 }
                             }
                         }
+                    };
+                    ui.with_id(seed, row as u32 + 1, |ui| {
+                        ui.access_group(crate::access::TABLE_ROW, &format!("Row {}", row + 1), draw)
                     });
                 }
                 if let Some((row, align)) = target {
@@ -261,11 +276,11 @@ fn decorate(ui: &mut Ui, style: &TableStyle, row: usize, line: Rect, view: Rect)
     let selected = style.selected.map_or(false, |f| f(row));
     let r = if style.clickable { ui.interact(across) } else { ui.sense(Rect { w: 0.0, ..line }) };
     if selected {
-        ui.canvas.fill(across, 3.0, 0x204942);
+        ui.canvas.fill(across, 3.0, crate::SELECTED);
     } else if r.hovered || r.focused {
-        ui.canvas.faded(0.5, |c| c.fill(across, 3.0, 0x355064));
+        ui.canvas.faded(0.5, |c| c.fill(across, 3.0, crate::HOVER));
     } else if style.striped && row % 2 == 1 {
-        ui.canvas.fill(across, 3.0, 0x1b2431);
+        ui.canvas.fill(across, 3.0, crate::STRIPE);
     }
     if style.overline.map_or(false, |f| f(row)) {
         ui.canvas.fill(Rect { h: 1.0, ..across }, 0.0, ACCENT);

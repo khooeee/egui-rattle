@@ -1,4 +1,4 @@
-use crate::{Rect, Ui};
+use crate::Rect;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Direction {
@@ -16,6 +16,7 @@ impl Direction {
 
 // How a region hands out space. Alignment runs from 0 to 1 across the main
 // direction. Line is the starting row height or column width when wrapping.
+// A negative gap or line uses the current style.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Layout {
     pub direction: Direction,
@@ -28,7 +29,7 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(direction: Direction) -> Self {
-        Self { direction, wrap: false, align: 0.0, justify: false, gap: 8.0, line: 30.0 }
+        Self { direction, wrap: false, align: 0.0, justify: false, gap: -1.0, line: -1.0 }
     }
     pub fn down() -> Self {
         Self::new(Direction::TopDown)
@@ -112,7 +113,7 @@ impl Flow {
                 self.wrap_line();
             }
             let w = if self.overflow { width } else { width.min(self.width()) };
-            let cross = if s.wrap { self.line } else { self.region.h };
+            let cross = if s.wrap { self.line } else { self.line.max(self.region.h) };
             let h = if s.justify { height.max(cross) } else { height };
             let y = self.y + (cross - h).max(0.0) * s.align;
             self.line = self.line.max(h);
@@ -166,73 +167,5 @@ impl Flow {
             Some(before) => before.union(rect),
             None => rect,
         });
-    }
-}
-
-impl Ui {
-    // Lay out the body in the remaining space, then take only what it used.
-    // Returns the space covered by the body.
-    pub fn arrange(&mut self, layout: Layout, body: impl FnOnce(&mut Ui)) -> Rect {
-        let region = self.remaining();
-        let used = self.scope(region, layout, body);
-        self.allocate(used.w, used.h);
-        used
-    }
-
-    // Everything the parent layout has not handed out yet.
-    pub fn remaining(&self) -> Rect {
-        let (w, h) = (self.available_width(), self.available_height());
-        let f = &self.layout;
-        let x = if f.rules.direction == Direction::RightToLeft { f.x - w } else { f.x };
-        let y = if f.rules.direction == Direction::BottomUp { f.y - h } else { f.y };
-        Rect::new(x, y, w, h)
-    }
-
-    // A full-width strip that does not widen a box hugging its content.
-    pub fn stretch(&mut self, height: f32) -> Rect {
-        let w = self.available_width().min((self.layout.soft - self.layout.x).max(0.0));
-        let used = self.layout.used;
-        let rect = self.allocate(w, height);
-        self.layout.used = used;
-        self.layout.cover(Rect { w: 0.0, ..rect });
-        rect
-    }
-
-    pub fn space(&mut self, amount: f32) {
-        let step = amount - self.layout.rules.gap;
-        match self.layout.rules.direction {
-            Direction::LeftToRight => self.layout.x += amount,
-            Direction::RightToLeft => self.layout.x -= amount,
-            Direction::TopDown => self.layout.y += step.max(-self.layout.rules.gap),
-            Direction::BottomUp => self.layout.y -= step,
-        }
-    }
-
-    pub fn centered(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
-        self.arrange(Layout::down().aligned(0.5), body)
-    }
-
-    // Break sentences and controls across as many rows as they need.
-    pub fn wrapped(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
-        self.arrange(Layout::wrapped(), body)
-    }
-
-    pub fn row(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
-        let region = self.remaining();
-        let used = self.scope(Rect { h: 30.0, ..region }, Layout::row(), body);
-        self.allocate(used.w, used.h);
-        used
-    }
-
-    // Disable a group without changing the state of its parent.
-    pub fn enabled_if(&mut self, enabled: bool, body: impl FnOnce(&mut Ui)) {
-        let (before, opacity) = (self.enabled, self.canvas.opacity);
-        self.enabled = before && enabled;
-        if before && !enabled {
-            self.canvas.opacity *= 0.44;
-        }
-        body(self);
-        self.enabled = before;
-        self.canvas.opacity = opacity;
     }
 }

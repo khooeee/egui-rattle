@@ -1,0 +1,171 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, Rect, Response, Shortcut, TextEdit, Ui};
+
+fn key(key: u32, modifiers: u32) -> Event {
+    Event { key, modifiers, ..Event::at(KEY, 0.0, 0.0) }
+}
+
+fn text() -> Event {
+    Event::at(TEXT, 0.0, 0.0)
+}
+
+fn shortcuts() {
+    assert_eq!(Shortcut::command('s').shift().text().as_str(), "⇧⌘S");
+    assert_eq!(Shortcut::command('z').shift().text().as_str(), "⇧⌘Z");
+    assert_eq!(Shortcut::command('c').text().as_str(), "⌘C");
+    assert_eq!(Shortcut::new(CONTROL | OPTION, F1 + 4).text().as_str(), "⌃⌥F5");
+    assert_eq!(Shortcut::new(0, ENTER).text().as_str(), "↩");
+    assert_eq!(Shortcut::command('z').key, UNDO);
+    assert_eq!(Shortcut::command('z').shift().key, REDO);
+    let mut ui = Ui::new(width);
+    let save = Shortcut::command('s');
+    let send = Shortcut::new(COMMAND, ENTER);
+    for (event, expected) in
+        [(key(256 + 115, COMMAND), 1), (key(256 + 115, COMMAND | SHIFT), 0), (key(ENTER, COMMAND), 2)]
+    {
+        ui.begin(screen(), event, "");
+        let found = if ui.consume(save) { 1 } else { ui.consume(send) as u32 * 2 };
+        assert_eq!(found, expected);
+        // Nothing after the first caller sees it.
+        assert!(!ui.consume(save) && !ui.consume(send));
+        assert!(!ui.button("Focused").clicked());
+        ui.end();
+        ui.focus(1);
+    }
+}
+
+// Three by three buttons. Returns every response of the frame.
+fn grid(ui: &mut Ui, event: Event) -> Vec<Response> {
+    ui.begin(screen(), event, "");
+    let mut all = Vec::new();
+    for i in 0..9 {
+        let at = Rect::new((i % 3) as f32 * 60.0, (i / 3) as f32 * 40.0, 50.0, 30.0);
+        all.push(ui.interact(at));
+    }
+    ui.end();
+    all
+}
+
+fn arrows() {
+    let mut ui = Ui::new(width);
+    grid(&mut ui, Event::at(PAINT, 0.0, 0.0));
+    ui.focus(5);
+    for (arrow, id) in [(LEFT, 4), (LEFT, 4), (UP_KEY, 1), (RIGHT, 2), (DOWN_KEY, 5), (DOWN_KEY, 8)] {
+        grid(&mut ui, key(arrow, 0));
+        assert_eq!(ui.focused(), id);
+    }
+    let all = grid(&mut ui, Event::at(PAINT, 0.0, 0.0));
+    assert!(all[7].gained_focus() && all[4].lost_focus() && !all[0].lost_focus());
+    let all = grid(&mut ui, Event::at(PAINT, 0.0, 0.0));
+    assert!(!all[7].gained_focus() && !all[4].lost_focus());
+    ui.surrender_focus(8);
+    assert_eq!(ui.focused(), 0);
+}
+
+fn pointer() {
+    let mut ui = Ui::new(width);
+    grid(&mut ui, Event::at(PAINT, 0.0, 0.0));
+    let down = Event { key: 2, ..Event::at(AUX_DOWN, 10.0, 10.0) };
+    grid(&mut ui, down);
+    let all = grid(&mut ui, Event { kind: AUX_UP, ..down });
+    assert!(all[0].middle_clicked() && !all[0].secondary_clicked());
+    grid(&mut ui, Event::at(DOWN, 10.0, 10.0));
+    let all = grid(&mut ui, Event::at(UP, 10.0, 10.0));
+    assert!(!all[0].clicked_elsewhere() && all[1].clicked_elsewhere());
+    let both = all[0].union(all[1]);
+    assert!(both.clicked() && !both.clicked_elsewhere());
+    assert_eq!(both.rect.w, 110.0);
+    grid(&mut ui, Event::at(DOWN, 10.0, 10.0));
+    let all = grid(&mut ui, Event::at(MOVE, 12.0, 10.0));
+    assert!(!ui.drag_started(all[0]));
+    let all = grid(&mut ui, Event::at(MOVE, 30.0, 14.0));
+    assert!(ui.drag_started(all[0]) && !ui.drag_started(all[1]));
+    let total = ui.drag_total(all[0]);
+    assert_eq!((total[0], total[1]), (20.0, 4.0));
+    let all = grid(&mut ui, Event::at(MOVE, 40.0, 14.0));
+    assert!(!ui.drag_started(all[0]) && ui.dragging(all[0]));
+}
+
+fn held() {
+    let mut ui = Ui::new(width);
+    let state = |letter: char, down: f32| Event {
+        key: 256 + letter as u32,
+        delta: down,
+        ..Event::at(KEY_STATE, 0.0, 0.0)
+    };
+    for (event, w, d) in [
+        (state('w', 1.0), true, false),
+        (state('d', 1.0), true, true),
+        (state('w', 0.0), false, true),
+        (Event::at(BLUR, 0.0, 0.0), false, false),
+    ] {
+        ui.begin(screen(), event, "");
+        assert_eq!((ui.letter_down('w'), ui.letter_down('D')), (w, d));
+        ui.end();
+    }
+}
+
+struct Field {
+    ui: Ui,
+    text: String,
+}
+
+impl Field {
+    fn send(&mut self, event: Event, input: &str, options: TextEdit) -> Response {
+        self.ui.begin(screen(), event, input);
+        let r = self.ui.text_edit(&mut self.text, "", options);
+        self.ui.button("After");
+        self.ui.end();
+        r
+    }
+}
+
+fn fields() {
+    let mut f = Field { ui: Ui::new(width), text: String::new() };
+    let code = TextEdit::code(80.0);
+    f.send(Event::at(PAINT, 0.0, 0.0), "", code);
+    f.send(key(TAB, 0), "", code);
+    f.send(key(TAB, 0), "", code);
+    f.send(text(), "x", code);
+    f.send(key(ENTER, 0), "", code);
+    f.send(text(), "    y", code);
+    assert_eq!(f.text.as_str(), "\tx\n    y");
+    f.send(key(TAB, SHIFT), "", code);
+    assert_eq!(f.text.as_str(), "\tx\ny");
+    assert_eq!(f.ui.selection(1), Some((4, 4)));
+    f.send(key(TAB, CONTROL), "", code);
+    assert_eq!(f.ui.focused(), 2);
+
+    let limited = TextEdit { limit: 4, ..TextEdit::singleline() };
+    let mut f = Field { ui: Ui::new(width), text: String::new() };
+    f.send(Event::at(PAINT, 0.0, 0.0), "", limited);
+    f.send(key(TAB, 0), "", limited);
+    f.send(text(), "éa🙂bcd", limited);
+    assert_eq!(f.text.as_str(), "éa🙂b");
+    f.send(key(SELECT_ALL, COMMAND), "", limited);
+    f.send(text(), "12345", limited);
+    assert_eq!(f.text.as_str(), "1234");
+    assert!(f.send(key(ENTER, 0), "", limited).lost_focus());
+    assert!(!f.send(Event::at(PAINT, 0.0, 0.0), "", limited).lost_focus());
+
+    // Enter can be left to the app, for a message box that sends on Enter.
+    let message = TextEdit { newline: Some(Shortcut::new(SHIFT, ENTER)), ..TextEdit::multiline(60.0) };
+    let mut f = Field { ui: Ui::new(width), text: String::from("a") };
+    f.send(Event::at(PAINT, 0.0, 0.0), "", message);
+    f.send(key(TAB, 0), "", message);
+    f.send(key(ENTER, 0), "", message);
+    assert_eq!(f.text.as_str(), "a");
+    f.send(key(ENTER, SHIFT), "", message);
+    assert_eq!(f.text.as_str(), "a\n");
+    assert_eq!(f.send(Event::at(PAINT, 0.0, 0.0), "", TextEdit::multiline(0.0).rows(3)).rect.h, 72.0);
+}
+
+pub fn run() {
+    shortcuts();
+    arrows();
+    pointer();
+    held();
+    fields();
+    println!("Shortcuts, arrow focus, held keys, drags and field options passed");
+}

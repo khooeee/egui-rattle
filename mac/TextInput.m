@@ -57,8 +57,7 @@ static NSString *plain(id text) {
 - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual {
     if (actual) *actual = self.selectedRange;
     if (!self.editorID) return NSZeroRect;
-    NSRect rect = self.caret;
-    rect.origin.y = NSHeight(self.bounds) - NSMaxY(rect);
+    NSRect rect = [self viewRect:self.caret];
     return [self.window convertRectToScreen:[self convertRect:rect toView:nil]];
 }
 

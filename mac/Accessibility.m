@@ -1,83 +1,17 @@
-#import "Window.h"
+#import "Control.h"
 #import "Painter.h"
 
-@interface EGControl : NSAccessibilityElement
-@property (nonatomic, weak) EGView *view;
-@property (nonatomic) uint32_t widget;
-@property (nonatomic) BOOL focused;
-@end
+typedef struct {
+    uint32_t identifier, role, parent, row, flags;
+    EGRect rect;
+    const uint8_t *label;
+    size_t label_length;
+    const uint8_t *value;
+    size_t value_length;
+    double range[3];
+} EGNode;
 
-@implementation EGControl
-- (BOOL)sendAction:(uint32_t)action {
-    if (!self.widget || !self.view || !self.accessibilityEnabled) return NO;
-    [self.view.window makeFirstResponder:self.view];
-    [self.view send:(EGEvent){.kind=Access, .key=self.widget, .modifiers=action} text:nil];
-    return YES;
-}
-- (BOOL)isAccessibilityFocused { return self.focused; }
-- (void)setAccessibilityFocused:(BOOL)focused {
-    if (focused && !self.focused) [self sendAction:0];
-}
-- (BOOL)accessibilityPerformPress {
-    BOOL editing = [self.accessibilityRole isEqual:NSAccessibilityTextFieldRole] ||
-                   [self.accessibilityRole isEqual:NSAccessibilityTextAreaRole];
-    return [self sendAction:editing ? 0 : 1];
-}
-- (BOOL)accessibilityPerformIncrement { return [self sendAction:2]; }
-- (BOOL)accessibilityPerformDecrement { return [self sendAction:3]; }
-- (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
-    if (selector == @selector(accessibilityPerformIncrement) ||
-        selector == @selector(accessibilityPerformDecrement))
-        return [self.accessibilityRole isEqual:NSAccessibilitySliderRole];
-    if (selector == @selector(accessibilityPerformPress)) return self.widget != 0;
-    if (selector == @selector(setAccessibilitySelectedTextRange:) || selector == @selector(setAccessibilitySelectedText:) ||
-        selector == @selector(accessibilitySelectedTextRange) || selector == @selector(accessibilityStringForRange:) ||
-        selector == @selector(accessibilityNumberOfCharacters) || selector == @selector(accessibilitySelectedText))
-        return [self.accessibilityRole isEqual:NSAccessibilityTextFieldRole] ||
-               [self.accessibilityRole isEqual:NSAccessibilityTextAreaRole];
-    return [super isAccessibilitySelectorAllowed:selector];
-}
-@end
-
-// The focused editor publishes its text and selection for input methods too.
-@implementation EGControl (Editing)
-- (BOOL)isEditor {
-    return [self.accessibilityRole isEqual:NSAccessibilityTextFieldRole] ||
-           [self.accessibilityRole isEqual:NSAccessibilityTextAreaRole];
-}
-- (NSString *)words { return [self.accessibilityValue isKindOfClass:NSString.class] ? self.accessibilityValue : @""; }
-- (void)setText:(NSString *)text action:(uint32_t)action range:(NSRange)range {
-    if (!self.isEditor || !self.widget || !self.accessibilityEnabled) return;
-    [self.view.window makeFirstResponder:self.view];
-    [self.view send:(EGEvent){.kind=Access, .key=self.widget, .modifiers=action,
-        .replace_at=(uint32_t)range.location, .replace_len=(uint32_t)range.length} text:text];
-}
-- (NSInteger)accessibilityNumberOfCharacters { return self.words.length; }
-- (NSRange)accessibilitySelectedTextRange {
-    NSRange range = self.focused && self.isEditor ? self.view.selectedRange : NSMakeRange(0, 0);
-    return range.location == NSNotFound ? NSMakeRange(0, 0) : range;
-}
-- (void)setAccessibilitySelectedTextRange:(NSRange)range { [self setText:nil action:4 range:range]; }
-- (NSString *)accessibilityStringForRange:(NSRange)range {
-    NSUInteger n = self.words.length;
-    if (range.location > n) return nil;
-    return [self.words substringWithRange:NSMakeRange(range.location, MIN(range.length, n - range.location))];
-}
-- (NSString *)accessibilitySelectedText { return [self accessibilityStringForRange:self.accessibilitySelectedTextRange]; }
-- (void)setAccessibilitySelectedText:(NSString *)text { [self setText:text action:6 range:NSMakeRange(0, 0)]; }
-- (NSRange)accessibilityVisibleCharacterRange { return NSMakeRange(0, self.words.length); }
-- (NSInteger)accessibilityLineForIndex:(NSInteger)index {
-    NSString *before = [self accessibilityStringForRange:NSMakeRange(0, index)];
-    return [before componentsSeparatedByString:@"\n"].count - 1;
-}
-- (NSInteger)accessibilityInsertionPointLineNumber {
-    return [self accessibilityLineForIndex:self.accessibilitySelectedTextRange.location];
-}
-- (NSRect)accessibilityFrameForRange:(NSRange)range {
-    if (!self.focused || !self.isEditor) return self.accessibilityFrame;
-    return [self.view firstRectForCharacterRange:range actualRange:NULL];
-}
-@end
+enum { Enabled = 1, Focused = 2, Expandable = 4, Expanded = 8, Ranged = 16 };
 
 static NSAccessibilityRole roleName(uint32_t kind) {
     switch (kind) {
@@ -91,52 +25,100 @@ static NSAccessibilityRole roleName(uint32_t kind) {
         case 9: return NSAccessibilityPopUpButtonRole;
         case 10: return NSAccessibilityRadioButtonRole;
         case 11: return NSAccessibilityImageRole;
-        default: return NSAccessibilityButtonRole;
+        case 13: return NSAccessibilityProgressIndicatorRole;
+        case 14: return NSAccessibilityMenuItemRole;
+        // AppKit has no constant for the role that web pages use.
+        case 15: return @"AXHeading";
+        case 35: return NSAccessibilityMenuRole;
+        case 36: case 38: return NSAccessibilityListRole;
+        case 39: return NSAccessibilityTabGroupRole;
+        case 40: return NSAccessibilityToolbarRole;
+        default: return kind < 32 ? NSAccessibilityButtonRole : NSAccessibilityGroupRole;
     }
 }
 
+static NSString *string(const uint8_t *bytes, size_t n) {
+    return [[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding];
+}
+
 // Keep existing objects alive across repaints for VoiceOver's navigation cursor.
+static EGControl *element(EGView *view, NSNumber *key, const EGNode *n) {
+    EGControl *control = view.controls[key];
+    if (!control || ![control.accessibilityRole isEqual:roleName(n->role)]) {
+        control = [EGControl new];
+        control.view = view;
+        control.accessibilityRole = roleName(n->role);
+        control.accessibilityElement = YES;
+        if (n->role == 10) control.accessibilitySubrole = NSAccessibilityTabButtonSubrole;
+        if (n->role == 34) control.accessibilitySubrole = NSAccessibilityDialogSubrole;
+    }
+    control.place = NSMakeRect(n->rect.x, n->rect.y, n->rect.w, n->rect.h);
+    control.accessibilityLabel = string(n->label, n->label_length);
+    control.accessibilityEnabled = (n->flags & Enabled) != 0;
+    control.group = n->parent;
+    view.nextControls[key] = control;
+    return control;
+}
+
+static NSNumber *groupKey(uint32_t group) { return @((1ull << 40) + group); }
+
+// A group joins its parent with its first child, so the order of the screen
+// is also the order for navigation.
+static void attach(EGView *view, EGControl *child, uint32_t group) {
+    EGControl *parent = group ? view.nextControls[groupKey(group)] : nil;
+    if (!parent) {
+        child.accessibilityParent = view;
+        [view.nextChildren addObject:child];
+        return;
+    }
+    if (!parent.gathered.count) attach(view, parent, parent.group);
+    child.accessibilityParent = parent;
+    [parent.gathered addObject:child];
+}
+
 void eg_access_begin(uint32_t identifier) {
     EGView *view = EGViewport(identifier);
     view.nextControls = [NSMutableDictionary dictionary];
     view.nextChildren = [NSMutableArray array];
+    view.nextOrder = [NSMutableArray array];
 }
 
-void eg_access(uint32_t identifier, uint32_t widget, uint32_t kind, uint32_t row, uint32_t flags,
-               EGRect rect, const uint8_t *label, size_t n, const uint8_t *value, size_t m) {
+void eg_access_group(uint32_t identifier, const EGNode *n) {
     EGView *view = EGViewport(identifier);
-    NSNumber *key = widget ? @(widget) : @(UINT32_MAX + (uint64_t)view.nextChildren.count + 1);
-    EGControl *control = view.controls[key];
-    if (!control || ![control.accessibilityRole isEqual:roleName(kind)]) {
-        control = [EGControl new];
-        control.view = view;
-        control.widget = widget;
-        control.accessibilityParent = view;
-        control.accessibilityRole = roleName(kind);
-        control.accessibilityElement = YES;
-        if (kind == 10) control.accessibilitySubrole = NSAccessibilityTabButtonSubrole;
-    }
-    control.accessibilityFrameInParentSpace =
-        NSMakeRect(rect.x, NSHeight(view.bounds)-rect.y-rect.h, rect.w, rect.h);
-    control.accessibilityLabel = [[NSString alloc] initWithBytes:label length:n encoding:NSUTF8StringEncoding];
-    control.accessibilityEnabled = (flags & 1) != 0;
-    NSString *text = [[NSString alloc] initWithBytes:value length:m encoding:NSUTF8StringEncoding];
-    id val = (kind == 2 || kind == 6 || kind == 10) ? (id)@(text.intValue) : text;
-    BOOL changed = control.accessibilityValue && ![control.accessibilityValue isEqual:val];
-    control.accessibilityValue = val;
-    BOOL focused = (flags & 2) != 0;
+    if (view) element(view, groupKey(n->identifier), n).gathered = [NSMutableArray array];
+}
+
+void eg_access(uint32_t identifier, const EGNode *n) {
+    EGView *view = EGViewport(identifier);
+    if (!view) return;
+    NSNumber *key = n->identifier ? @(n->identifier) : @(UINT32_MAX + (uint64_t)view.nextOrder.count + 1);
+    EGControl *control = element(view, key, n);
+    control.widget = n->identifier;
+    control.expandable = (n->flags & Expandable) != 0;
+    control.open = (n->flags & Expanded) != 0;
+    control.ranged = (n->flags & Ranged) != 0;
+    NSString *text = string(n->value, n->value_length);
+    control.text = text;
+    id value = text;
+    if (control.ranged) {
+        value = @(n->range[2]);
+        control.accessibilityMinValue = isfinite(n->range[0]) ? @(n->range[0]) : nil;
+        control.accessibilityMaxValue = isfinite(n->range[1]) ? @(n->range[1]) : nil;
+    } else if (n->role == 2 || n->role == 6 || n->role == 10) value = @(text.intValue);
+    BOOL changed = control.accessibilityValue && ![control.accessibilityValue isEqual:value];
+    control.accessibilityValue = value;
+    BOOL focused = (n->flags & Focused) != 0;
     BOOL gained = focused && !control.focused;
     control.focused = focused;
-    // A row precedes its visible cells. Keep the controls independently
-    // navigable and associate them with the row for accessibility clients.
+    // A clickable row precedes its cells. Link them for accessibility clients.
     control.accessibilityLinkedUIElements = nil;
-    EGControl *owner = row ? view.nextControls[@(row)] : nil;
+    EGControl *owner = n->row ? view.nextControls[@(n->row)] : nil;
     if (owner && owner != control) {
         NSArray *linked = owner.accessibilityLinkedUIElements ?: @[];
         owner.accessibilityLinkedUIElements = [linked arrayByAddingObject:control];
     }
-    view.nextControls[key] = control;
-    [view.nextChildren addObject:control];
+    attach(view, control, n->parent);
+    [view.nextOrder addObject:control];
     if (gained) NSAccessibilityPostNotification(control, NSAccessibilityFocusedUIElementChangedNotification);
     if (changed) NSAccessibilityPostNotification(control, NSAccessibilityValueChangedNotification);
 }
@@ -144,9 +126,36 @@ void eg_access(uint32_t identifier, uint32_t widget, uint32_t kind, uint32_t row
 void eg_access_end(uint32_t identifier) {
     EGView *view = EGViewport(identifier);
     BOOL changed = ![view.accessibilityChildren isEqualToArray:view.nextChildren];
+    for (EGControl *control in view.nextControls.allValues) {
+        if (!control.gathered) continue;
+        changed |= ![control.accessibilityChildren isEqualToArray:control.gathered];
+        control.accessibilityChildren = control.gathered;
+        control.gathered = nil;
+    }
     view.controls = view.nextControls;
+    view.controlOrder = view.nextOrder;
     view.accessibilityChildren = view.nextChildren;
     view.nextControls = nil;
     view.nextChildren = nil;
+    view.nextOrder = nil;
     if (changed) NSAccessibilityPostNotification(view, NSAccessibilityLayoutChangedNotification);
 }
+
+void eg_announce(uint32_t identifier, const uint8_t *bytes, size_t n, uint32_t urgent) {
+    NSAccessibilityPriorityLevel level = urgent ? NSAccessibilityPriorityHigh : NSAccessibilityPriorityMedium;
+    NSAccessibilityPostNotificationWithUserInfo(EGViewport(identifier).window ?: (id)NSApp,
+        NSAccessibilityAnnouncementRequestedNotification,
+        @{NSAccessibilityAnnouncementKey: string(bytes, n) ?: @"", NSAccessibilityPriorityKey: @(level)});
+}
+
+@implementation EGView (Accessibility)
+- (id)accessibilityFocusedUIElement {
+    for (EGControl *control in self.controlOrder) if (control.focused) return control;
+    return self;
+}
+- (id)accessibilityHitTest:(NSPoint)point {
+    for (EGControl *control in self.controlOrder.reverseObjectEnumerator)
+        if (NSPointInRect(point, control.accessibilityFrame)) return control;
+    return self;
+}
+@end

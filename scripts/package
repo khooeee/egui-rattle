@@ -1,0 +1,15 @@
+#!/bin/bash
+# Pack the committed source, then prove that a fresh copy builds an app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+name=egui-rattle-$(<VERSION)
+archive=$PWD/.build/$name.tar.gz
+mkdir -p .build
+git archive --format=tar.gz --prefix="$name/" -o "$archive" HEAD
+copy=$(mktemp -d)
+trap 'rm -r "$copy"' EXIT
+tar -xzf "$archive" -C "$copy"
+RATTLE_STORE=${RATTLE_STORE:-$PWD/.build/mpe-cache} "$copy/$name/scripts/build" app "$copy/$name/examples/counter.rt"
+test -x "$copy/$name/.build/apps/counter"
+echo "Packed $archive"
+shasum -a 256 "$archive"

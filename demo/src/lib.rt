@@ -2,6 +2,7 @@
 // Ports of the screens in egui_demo_lib 0.38.1. See LICENSE-egui.
 mod art;
 mod catalog;
+pub mod look;
 mod lorem;
 mod notebook;
 pub mod pages;
@@ -12,10 +13,9 @@ pub use catalog::{ABOUT, PAGES, Page, find};
 pub use pages::Pages;
 
 use egui::input::DOWN;
-use egui::{Dock, MUTED, Panel, Rect, ScrollArea, Side, Theme, Ui};
+use egui::{Dock, MUTED, Panel, Rect, ScrollArea, Side, Ui};
 
 pub struct App {
-    pub light: bool,
     pub pages: Pages,
     pub dock: Dock,
     pub filter: String,
@@ -36,7 +36,6 @@ impl App {
         Self {
             scroll: [ScrollArea::new(); PAGES.len()],
             notebook: notebook::Notebook::new(),
-            light: false,
             pages: Pages::new(),
             dock,
             filter: String::new(),
@@ -67,9 +66,9 @@ impl App {
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
-        ui.canvas.theme = if self.light { Theme::Light } else { Theme::Dark };
+        self.pages.appearance.look.apply(ui);
         let screen = ui.screen();
-        ui.canvas.fill(screen, 0.0, 0x10151e);
+        ui.canvas.fill(screen, 0.0, egui::BACKGROUND);
         if ui.event().viewport != 0 {
             ui.panel(screen.inset(14.0), |ui| self.pages.viewport.inside(ui, &mut self.pages.painting));
             return;
@@ -154,7 +153,7 @@ fn header(ui: &mut Ui, page: &Page, closable: bool) -> bool {
     if r.hovered {
         ui.cursor = egui::Cursor::Link;
     }
-    ui.canvas.text(link, "egui’s source", 13.0, false, if r.focused { egui::ACCENT } else { 0x94caff });
+    ui.canvas.text(link, "egui’s source", 13.0, false, if r.focused { egui::ACCENT } else { egui::LINK });
     if r.clicked() {
         ui.url = format!("{}{}", catalog::SOURCE, page.file);
     }

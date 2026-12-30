@@ -1,0 +1,65 @@
+use crate::input::{Hit, KEY, Kind, TAB};
+use crate::ui::EMPTY;
+use crate::{Cursor, Rect, Response, Ui};
+
+impl Ui {
+    pub fn interact(&mut self, rect: Rect) -> Response {
+        let id = self.next_id();
+        self.note_id(id, rect);
+        let mut r = self.input.interact(id, rect, self.canvas.clip, self.enabled, true);
+        let visible = rect.intersect(self.canvas.clip);
+        if self.reach
+            && self.enabled
+            && rect.w > 0.0
+            && rect.h > 0.0
+            && (visible.h <= 0.0 || visible.w <= 0.0)
+        {
+            self.input.hits.push(Hit { id, rect: EMPTY, layer: self.input.layer, kind: Kind::Control });
+            if self.input.focus == id && self.event().kind == KEY && self.event().key == TAB {
+                self.scroll_to(rect, None);
+            }
+        }
+        r.highlighted = self.memory.is_highlighted(id);
+        r
+    }
+
+    // Track hovering and clicks without adding a stop to the focus order.
+    pub fn sense(&mut self, rect: Rect) -> Response {
+        let id = self.next_id();
+        let mut r = self.input.interact(id, rect, self.canvas.clip, self.enabled, false);
+        r.highlighted = self.memory.is_highlighted(id);
+        r
+    }
+
+    // The pointer moved with the button down, or just let go.
+    pub fn dragging(&self, r: Response) -> bool {
+        (r.held && matches!(self.event().kind, crate::input::DOWN | crate::input::MOVE))
+            || (r.id != 0 && self.input.released == r.id)
+    }
+
+    pub fn drag_delta(&self, r: Response) -> [f32; 2] {
+        if self.dragging(r) { [self.input.dx, self.input.dy] } else { [0.0, 0.0] }
+    }
+
+    // True once, when movement becomes a drag rather than a click.
+    pub fn drag_started(&self, r: Response) -> bool {
+        self.input.drag_began && self.dragging(r)
+    }
+
+    // How far the pointer moved since the button went down.
+    pub fn drag_total(&self, r: Response) -> [f32; 2] {
+        let [x, y] = self.input.pressed;
+        if self.dragging(r) { [self.input.x - x, self.input.y - y] } else { [0.0, 0.0] }
+    }
+
+    // Change the pointer while it is over a widget.
+    pub fn hover_cursor(&mut self, r: Response, cursor: Cursor) {
+        if r.hovered || r.held {
+            self.cursor = cursor;
+        }
+    }
+
+    pub fn pointer(&self) -> [f32; 2] {
+        [self.input.x, self.input.y]
+    }
+}

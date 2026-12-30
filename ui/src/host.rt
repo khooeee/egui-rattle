@@ -7,12 +7,19 @@ use crate::{Rect, Texture, Ui};
 pub struct Host {
     // Physical pixels per point.
     pub scale: f32,
+    // The system uses a light appearance, or asks for less movement.
+    pub light: bool,
+    pub still: bool,
+    // Shape a line once and return the position of every byte, plus the end.
+    pub offsets: Option<fn(&str, f32, u32) -> Vec<f32>>,
     // Characters with a glyph in a style's own font.
     pub glyphs: Option<fn(u32) -> Vec<char>>,
     pub char_name: Option<fn(char) -> String>,
     // Decode an image file, including SVG, at a pixel size. Zero keeps the
     // natural size.
     pub decode: Option<fn(&[u8], u32, u32) -> Option<Texture>>,
+    // All frames of an animated image, with their times in milliseconds.
+    pub decode_film: Option<fn(&[u8]) -> Vec<(Texture, u32)>>,
 }
 
 pub struct FileDialog {
@@ -30,12 +37,27 @@ pub enum HostCommand {
     CopyImage(Texture),
     // Run COPY, CUT or PASTE in the focused field, as if typed.
     Edit(u32),
+    // Speak a message. Urgent ones interrupt.
+    Announce(String, bool),
 }
 
 pub const PASTE: u32 = 20;
 
 fn paths(text: &str) -> Vec<String> {
     text.split('\0').filter(|s| !s.is_empty()).map(String::from).collect()
+}
+
+impl Host {
+    pub const NONE: Self = Self {
+        scale: 1.0,
+        light: false,
+        still: false,
+        offsets: None,
+        glyphs: None,
+        char_name: None,
+        decode: None,
+        decode_film: None,
+    };
 }
 
 impl Ui {
@@ -94,10 +116,5 @@ impl Ui {
 
     pub fn request_edit(&mut self, key: u32) {
         self.commands.push(HostCommand::Edit(key));
-    }
-
-    pub fn focus(&mut self, id: u32) {
-        self.input.focus = id;
-        self.request_repaint();
     }
 }

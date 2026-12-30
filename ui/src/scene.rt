@@ -53,7 +53,10 @@ impl View {
                 d
             }
             Shape::Box(d) | Shape::Shadow(d) => d,
-            Shape::Texture(d, _) => d,
+            Shape::Texture(d, _, place) => {
+                place.pivot = self.point(place.pivot);
+                d
+            }
             Shape::Styled(d, _, _, _) => d,
             Shape::Text(d, _, _, _) => d,
             Shape::Image(d, _, _, _) => d,

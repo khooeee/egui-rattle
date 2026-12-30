@@ -1,4 +1,4 @@
-use egui::{Canvas, Mesh, Rect, Rgba, Stroke, curve};
+use egui::{Canvas, Image, Mesh, Rect, Rgba, Stroke, Texture, curve};
 
 // Expected color at a point: x, y, red, green, blue, alpha, tolerance.
 type Probe = [u32; 7];
@@ -29,6 +29,93 @@ fn check(canvas: &Canvas, probes: &[Probe]) {
             probes.len(),
         );
     }
+}
+
+// A texture with red, green, blue and white quarters.
+fn quarters() -> Texture {
+    let mut pixels = Vec::new();
+    for y in 0..32 {
+        for x in 0..32 {
+            let color: [u8; 4] = match (x < 16, y < 16) {
+                (true, true) => [255, 0, 0, 255],
+                (false, true) => [0, 255, 0, 255],
+                (true, false) => [0, 0, 255, 255],
+                _ => [255, 255, 255, 255],
+            };
+            pixels.extend_from_slice(&color);
+        }
+    }
+    Texture::new(32, 32, pixels).unwrap()
+}
+
+fn images() {
+    let texture = quarters();
+    let mut c = Canvas::new(Rect::new(0.0, 0.0, 200.0, 100.0));
+    let plain = Image::new(&texture);
+    Image { radius: 16.0, ..plain }.paint(&mut c, Rect::new(0.0, 0.0, 40.0, 40.0));
+    // Only the lower right quarter, tinted.
+    Image { uv: [0.5, 0.5, 0.5, 0.5], tint: 0xff8000, ..plain }
+        .paint(&mut c, Rect::new(50.0, 0.0, 40.0, 40.0));
+    // A quarter turn clockwise moves the blue quarter to the top left.
+    let turn = std::f32::consts::FRAC_PI_2;
+    Image { angle: turn, ..plain }.paint(&mut c, Rect::new(100.0, 0.0, 40.0, 40.0));
+    Image { background: Rgba::rgb(0x0000ff), uv: [0.0, 0.0, 0.5, 0.5], ..plain }
+        .paint(&mut c, Rect::new(150.0, 0.0, 40.0, 40.0));
+    let line = Stroke::new(4.0, Rgba::rgb(0xff0000));
+    c.dashed(&[[0.0, 60.0], [100.0, 60.0]], line, 20.0, 20.0);
+    c.dotted(&[[0.0, 80.0], [100.0, 80.0]], 0x00ff00, 20.0, 4.0);
+    c.corners(
+        Rect::new(120.0, 50.0, 40.0, 40.0),
+        [20.0, 0.0, 0.0, 0.0],
+        Rgba::rgb(0xffffff),
+        Stroke::new(0.0, Rgba::CLEAR),
+    );
+    c.ellipse([180.0, 70.0], [16.0, 8.0], Rgba::rgb(0xffffff), Stroke::new(0.0, Rgba::CLEAR));
+    check(
+        &c,
+        &[
+            [1, 1, 0, 0, 0, 0, 1],
+            [10, 10, 255, 0, 0, 255, 1],
+            [30, 10, 0, 255, 0, 255, 1],
+            [60, 10, 255, 128, 0, 255, 2],
+            [110, 10, 0, 0, 255, 255, 1],
+            [130, 10, 255, 0, 0, 255, 1],
+            [110, 30, 255, 255, 255, 255, 1],
+            [160, 10, 255, 0, 0, 255, 1],
+            [10, 60, 255, 0, 0, 255, 2],
+            [30, 60, 0, 0, 0, 0, 0],
+            [50, 60, 255, 0, 0, 255, 2],
+            [40, 80, 0, 255, 0, 255, 1],
+            [50, 80, 0, 0, 0, 0, 0],
+            [122, 52, 0, 0, 0, 0, 1],
+            [157, 52, 255, 255, 255, 255, 1],
+            [192, 70, 255, 255, 255, 255, 1],
+            [180, 58, 0, 0, 0, 0, 1],
+        ],
+    );
+}
+
+// A GIF with a red and then a blue pixel, shown for 70 and 250 ms.
+const GIF: [u8; 63] = [
+    71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 0x91, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0x21, 0xf9, 4, 0,
+    7, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x21, 0xf9, 4, 0, 25, 0, 0, 0, 0x2c, 0, 0,
+    0, 0, 1, 0,
+];
+const REST: [u8; 9] = [1, 0, 0, 2, 2, 0x4c, 1, 0, 0x3b];
+
+fn films() {
+    let mut bytes = GIF.to_vec();
+    bytes.extend_from_slice(&REST);
+    let frames = metal::decode_film(&bytes);
+    assert_eq!(frames.iter().map(|f| f.1).collect::<Vec<u32>>(), vec![70, 250]);
+    for ((texture, _), color) in frames.iter().zip([[255u8, 0, 0, 255], [0, 0, 255, 255]]) {
+        assert_eq!((texture.width(), texture.height()), (1, 1));
+        for c in 0..4 {
+            assert!(texture.pixels()[c].abs_diff(color[c]) < 3);
+        }
+    }
+    assert!(metal::decode_film(b"not a picture").is_empty());
+    assert!(metal::decode(&bytes, 0, 0).is_some());
 }
 
 pub fn run() {
@@ -74,5 +161,7 @@ pub fn run() {
             [195, 48, 0, 0, 0, 0, 0],
         ],
     );
+    images();
+    films();
     println!("Gradients, paths, shadows, clipping and rotated text passed");
 }

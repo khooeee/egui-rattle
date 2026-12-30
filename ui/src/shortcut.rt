@@ -1,0 +1,100 @@
+use crate::input::*;
+use crate::{Response, Ui};
+
+// A key with the exact modifiers that go with it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Shortcut {
+    pub modifiers: u32,
+    pub key: u32,
+}
+
+// Letters that the Mac host already sends as editing commands.
+const EDITING: [(char, u32); 4] = [('a', SELECT_ALL), ('c', COPY), ('x', CUT), ('z', UNDO)];
+
+const NAMES: [(u32, &str); 14] = [
+    (BACKSPACE, "⌫"),
+    (DELETE, "⌦"),
+    (LEFT, "←"),
+    (RIGHT, "→"),
+    (UP_KEY, "↑"),
+    (DOWN_KEY, "↓"),
+    (HOME, "↖"),
+    (END, "↘"),
+    (PAGE_UP, "⇞"),
+    (PAGE_DOWN, "⇟"),
+    (TAB, "⇥"),
+    (ENTER, "↩"),
+    (ESCAPE, "⎋"),
+    (SPACE, "Space"),
+];
+
+impl Shortcut {
+    pub fn new(modifiers: u32, key: u32) -> Self {
+        Self { modifiers, key }
+    }
+
+    pub fn command(letter: char) -> Self {
+        let c = letter.to_ascii_lowercase();
+        let key = EDITING.iter().find(|e| e.0 == c).map_or(256 + c as u32, |e| e.1);
+        Self::new(COMMAND, key)
+    }
+
+    pub fn shift(self) -> Self {
+        let key = if self.key == UNDO { REDO } else { self.key };
+        Self { modifiers: self.modifiers | SHIFT, key }
+    }
+
+    pub fn option(self) -> Self {
+        Self { modifiers: self.modifiers | OPTION, ..self }
+    }
+
+    pub fn control(self) -> Self {
+        Self { modifiers: self.modifiers | CONTROL, ..self }
+    }
+
+    pub fn matches(self, event: Event) -> bool {
+        event.kind == KEY && event.key == self.key && event.modifiers == self.modifiers
+    }
+
+    // The way Mac menus write it, such as ⇧⌘S.
+    pub fn text(self) -> String {
+        let mut out = String::new();
+        for (flag, sign) in [(CONTROL, "⌃"), (OPTION, "⌥"), (SHIFT, "⇧"), (COMMAND, "⌘")] {
+            if self.modifiers & flag != 0 {
+                out.push_str(sign);
+            }
+        }
+        if let Some((_, name)) = NAMES.iter().find(|n| n.0 == self.key) {
+            out.push_str(name);
+        } else if self.key >= F1 && self.key < F1 + 12 {
+            out.push_str(&format!("F{}", self.key - F1 + 1));
+        } else {
+            let known = EDITING.iter().find(|e| e.1 == self.key || (e.1 == UNDO && self.key == REDO));
+            let c = known.map(|e| e.0).or(char::from_u32(self.key.wrapping_sub(256))).unwrap_or('?');
+            out.push(c.to_ascii_uppercase());
+        }
+        out
+    }
+}
+
+impl Ui {
+    // Take a shortcut before any widget sees it. The first caller wins.
+    pub fn consume(&mut self, shortcut: Shortcut) -> bool {
+        let e = self.input.event;
+        if !shortcut.matches(e) {
+            return false;
+        }
+        self.input.event.key = 0;
+        // Enter also activates the focused control.
+        if e.key == ENTER {
+            self.input.cancel_click();
+        }
+        true
+    }
+
+    // A menu item with its shortcut at the right. The shortcut itself works
+    // even while the menu is closed, so consume it outside the menu.
+    pub fn menu_shortcut(&mut self, label: &str, shortcut: Shortcut) -> Response {
+        self.item(label, &shortcut.text())
+    }
+}

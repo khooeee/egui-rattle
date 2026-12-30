@@ -1,17 +1,21 @@
 use crate::App;
-use crate::catalog::{PAGES, TESTS};
-use egui::{ACCENT, FG, MUTED, Popup, Rect, Ui};
+use crate::catalog::{MORE, PAGES, TESTS};
+use egui::{ACCENT, FG, MUTED, Popup, Rect, Style, Ui};
 
 impl App {
     pub(crate) fn sidebar(&mut self, ui: &mut Ui) {
         ui.set_next_id(100);
-        let mut light = self.light;
         let r = ui.text_edit_singleline(&mut self.filter, "Filter");
         ui.accessible_label(r, "Filter demos");
-        if ui.checkbox(&mut light, "Light theme").changed() {
-            self.light = light;
-            ui.repaint_viewport(1);
-        }
+        let line = ui.allocate(ui.available_width(), Style::COMPACT.control);
+        ui.panel(line, |ui| {
+            ui.style = Style::COMPACT;
+            ui.row(|ui| {
+                if self.pages.appearance.look.choose_mode(ui) {
+                    ui.repaint_viewport(1);
+                }
+            });
+        });
         if ui.button("Notebook").clicked() {
             self.notebook.window.open = true;
         }
@@ -32,7 +36,7 @@ impl App {
             if !wanted.is_empty() && !page.name.to_lowercase().contains(&wanted) {
                 continue;
             }
-            if wanted.is_empty() && (i == 1 || i == TESTS || i == TESTS + 11) {
+            if wanted.is_empty() && (i == 1 || i == TESTS || i == MORE) {
                 let title = Rect::new(start.x + 8.0, y + 8.0, start.w, 20.0);
                 ui.canvas.text(
                     title,
@@ -41,7 +45,7 @@ impl App {
                     } else if i == TESTS {
                         "TESTS"
                     } else {
-                        "MAC"
+                        "MORE"
                     },
                     11.0,
                     true,
@@ -56,7 +60,7 @@ impl App {
                 let on = visible.contains(&(i as u32));
                 ui.describe(r, egui::access::ROW, page.name, if on { "1" } else { "0" });
                 if on || r.hovered || r.focused {
-                    ui.canvas.fill(row, 5.0, if on { 0x204942 } else { 0x355064 });
+                    ui.canvas.fill(row, 5.0, if on { egui::SELECTED } else { egui::HOVER });
                 }
                 let text = Rect::new(row.x + 8.0, row.y, row.w - 10.0, row.h);
                 ui.canvas.text(text, page.name, 13.0, on, if on { ACCENT } else { FG });

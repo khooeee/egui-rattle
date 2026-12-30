@@ -1,102 +1,25 @@
 use crate::Rect;
+use std::mem;
 
-pub const PAINT: u32 = 0;
-pub const MOVE: u32 = 1;
-pub const DOWN: u32 = 2;
-pub const UP: u32 = 3;
-pub const WHEEL: u32 = 4;
-pub const KEY: u32 = 5;
-pub const TEXT: u32 = 6;
-pub const BLUR: u32 = 7;
-pub const MARK: u32 = 8;
-pub const VIEWPORT_CLOSED: u32 = 9;
-pub const ACCESS: u32 = 10;
-// Other mouse buttons. The key holds the button, 1 for the right button.
-pub const AUX_DOWN: u32 = 11;
-pub const AUX_UP: u32 = 12;
-// Trackpad gestures. The delta is a scale factor or an angle in radians.
-pub const ZOOM: u32 = 13;
-pub const ROTATE: u32 = 14;
-// Files dragged over or dropped on a window, or chosen in a dialog. The text
-// holds paths separated by NUL. The key holds the dialog's request ID.
-pub const FILES_OVER: u32 = 15;
-pub const FILES_DROPPED: u32 = 16;
-pub const FILES_CHOSEN: u32 = 17;
-pub const SCREENSHOT: u32 = 18;
-
-pub const SHIFT: u32 = 1;
-pub const OPTION: u32 = 2;
-pub const COMMAND: u32 = 4;
-pub const CONTROL: u32 = 8;
-
-pub const BACKSPACE: u32 = 1;
-pub const DELETE: u32 = 2;
-pub const LEFT: u32 = 3;
-pub const RIGHT: u32 = 4;
-pub const HOME: u32 = 5;
-pub const END: u32 = 6;
-pub const TAB: u32 = 7;
-pub const ENTER: u32 = 8;
-pub const ESCAPE: u32 = 9;
-pub const SELECT_ALL: u32 = 10;
-pub const COPY: u32 = 11;
-pub const CUT: u32 = 12;
-pub const UP_KEY: u32 = 13;
-pub const DOWN_KEY: u32 = 14;
-pub const SPACE: u32 = 15;
-pub const UNDO: u32 = 16;
-pub const REDO: u32 = 17;
-pub const PAGE_UP: u32 = 18;
-pub const PAGE_DOWN: u32 = 19;
-
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct Event {
-    pub kind: u32,
-    pub viewport: u32,
-    pub key: u32,
-    pub x: f32,
-    pub y: f32,
-    pub delta: f32,
-    pub modifiers: u32,
-    pub time_ms: u32,
-    // UTF-16 offsets. replace_at is one-based, zero uses the current selection.
-    pub replace_at: u32,
-    pub replace_len: u32,
-    pub mark_at: u32,
-    pub mark_len: u32,
-    pub clicks: u32,
-    pub delta_x: f32,
-}
-
-impl Event {
-    pub fn at(kind: u32, x: f32, y: f32) -> Self {
-        Self {
-            kind,
-            viewport: 0,
-            key: 0,
-            x,
-            y,
-            delta: 0.0,
-            modifiers: 0,
-            time_ms: 0,
-            replace_at: 0,
-            replace_len: 0,
-            mark_at: 0,
-            mark_len: 0,
-            clicks: 0,
-            delta_x: 0.0,
-        }
-    }
-}
-
+pub use crate::event::*;
 pub use crate::response::Response;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Kind {
+    Control,
+    // Follows the pointer without a stop in the focus order.
+    Area,
+    // The body of a window or menu, beneath everything in it.
+    Backdrop,
+    // Selectable text.
+    Label,
+}
 
 pub(crate) struct Hit {
     pub layer: u32,
     pub id: u32,
     pub rect: Rect,
-    pub focusable: bool,
+    pub kind: Kind,
 }
 
 pub(crate) struct Input {
@@ -108,17 +31,30 @@ pub(crate) struct Input {
     pub active: u32,
     pub released: u32,
     pub hover: u32,
+    hover_kind: Kind,
+    // The button went down on a label and is still held.
+    pub picking: bool,
     pub x: f32,
     pub y: f32,
-    pressed_x: f32,
-    pressed_y: f32,
     pressed_at: u32,
     pub dragged: bool,
     // Movement since the previous event.
     pub dx: f32,
     pub dy: f32,
+    pub pressed: [f32; 2],
+    // Movement just became large enough to count as a drag.
+    pub drag_began: bool,
     aux: u32,
     aux_click: u32,
+    // A plain click ended in this frame, on any widget or none.
+    pub click_ended: bool,
+    // Keyboard focus as the previous frame and this one saw it.
+    pub focus_before: u32,
+    pub focus_seen: u32,
+    // The focused widget uses the arrow keys, or Tab, itself.
+    pub arrows_used: bool,
+    pub tab_owner: u32,
+    pub down_keys: Vec<u32>,
     click: u32,
     // The widget and layer clicked in this frame, after it was delivered.
     pub clicked: u32,
@@ -136,37 +72,28 @@ impl Input {
             active: 0,
             released: 0,
             hover: 0,
+            hover_kind: Kind::Area,
+            picking: false,
             x: -1.0,
             y: -1.0,
-            pressed_x: 0.0,
-            pressed_y: 0.0,
             pressed_at: 0,
             dragged: false,
             dx: 0.0,
             dy: 0.0,
+            pressed: [0.0; 2],
+            drag_began: false,
             aux: 0,
             aux_click: 0,
+            click_ended: false,
+            focus_before: 0,
+            focus_seen: 0,
+            arrows_used: false,
+            tab_owner: 0,
+            down_keys: Vec::new(),
             click: 0,
             clicked: 0,
             clicked_layer: 0,
         }
-    }
-
-    fn advance_focus(&mut self, backwards: bool) {
-        self.hits.retain(|hit| hit.id != 0 && hit.focusable);
-        let n = self.hits.len();
-        if n == 0 {
-            self.focus = 0;
-            return;
-        }
-        let mut next = if backwards { n - 1 } else { 0 };
-        for i in 0..n {
-            if self.hits[i].id == self.focus {
-                next = if backwards { (i + n - 1) % n } else { (i + 1) % n };
-                break;
-            }
-        }
-        self.focus = self.hits[next].id;
     }
 
     // As in egui, the last widget painted at the pointer in the previous
@@ -176,6 +103,10 @@ impl Input {
         self.click = 0;
         self.released = 0;
         self.aux_click = 0;
+        self.drag_began = false;
+        self.click_ended = false;
+        self.arrows_used = false;
+        self.track_keys(event);
         self.dx = 0.0;
         self.dy = 0.0;
         if event.kind <= WHEEL || (event.kind >= AUX_DOWN && event.kind <= FILES_DROPPED) {
@@ -188,12 +119,14 @@ impl Input {
         }
         self.hover = 0;
         self.hover_layer = 0;
+        self.hover_kind = Kind::Area;
         let mut focus_exists = false;
         let mut active_exists = false;
         for hit in &self.hits {
-            if hit.rect.contains(self.x, self.y) {
+            if hit.rect.contains(self.x, self.y) && !self.yields(hit) {
                 self.hover = hit.id;
                 self.hover_layer = hit.layer;
+                self.hover_kind = hit.kind;
             }
             if hit.id == self.focus {
                 focus_exists = true;
@@ -211,25 +144,26 @@ impl Input {
         if event.kind == DOWN {
             self.active = self.hover;
             // Pressing plain text or an empty spot drops the keyboard focus.
-            let focusable = self.hits.iter().any(|h| h.id == self.hover && h.focusable);
+            let focusable = self.hits.iter().any(|h| h.id == self.hover && h.kind == Kind::Control);
+            self.picking = self.hover_kind == Kind::Label;
             self.focus = if focusable { self.hover } else { 0 };
-            self.pressed_x = self.x;
-            self.pressed_y = self.y;
+            self.pressed = [self.x, self.y];
             self.pressed_at = event.time_ms;
             self.dragged = false;
         }
         if event.kind == MOVE || event.kind == UP {
-            let dx = self.x - self.pressed_x;
-            let dy = self.y - self.pressed_y;
-            if dx * dx + dy * dy > 36.0 {
+            let dx = self.x - self.pressed[0];
+            let dy = self.y - self.pressed[1];
+            if dx * dx + dy * dy > 36.0 && !self.dragged {
                 self.dragged = true;
+                self.drag_began = self.active != 0;
             }
         }
         if event.kind == AUX_DOWN {
             self.aux = self.hover;
         }
         if event.kind == AUX_UP {
-            self.aux_click = rules::release(self.aux, self.hover, event.key != 1);
+            self.aux_click = rules::release(self.aux, self.hover, event.key > 2);
             self.aux = 0;
         }
         if event.kind == UP {
@@ -237,9 +171,12 @@ impl Input {
             let expired = event.time_ms.wrapping_sub(self.pressed_at) > 800;
             self.released = self.active;
             self.click = rules::release(self.active, self.hover, self.dragged || expired);
+            self.click_ended = !self.dragged && !expired;
             self.active = 0;
+            self.picking = false;
         }
-        if event.kind == KEY && event.key == TAB {
+        let owned = self.focus != 0 && self.focus == self.tab_owner && event.modifiers & CONTROL == 0;
+        if event.kind == KEY && event.key == TAB && !owned {
             self.advance_focus(event.modifiers & SHIFT != 0);
         }
         // A typed Space can activate a widget or enter text. Pasting a
@@ -252,24 +189,48 @@ impl Input {
             self.active = 0;
             self.aux = 0;
             self.hover = 0;
+            self.picking = false;
         }
+        self.tab_owner = 0;
+        self.focus_before = mem::replace(&mut self.focus_seen, self.focus);
         self.clicked = self.click;
         self.clicked_layer =
             self.hits.iter().rev().find(|h| h.id == self.click && h.id != 0).map_or(0, |h| h.layer);
         self.hits.clear();
     }
 
+    // A label on top of another widget leaves the pointer to that widget. A
+    // hint without a backdrop lets it through to whatever the hint covers.
+    fn yields(&self, hit: &Hit) -> bool {
+        hit.kind == Kind::Label
+            && if self.hover_layer == hit.layer {
+                self.hover != 0 && matches!(self.hover_kind, Kind::Control | Kind::Area)
+            } else {
+                hit.layer != 0
+            }
+    }
+
+    pub fn over_label(&self) -> bool {
+        self.hover_kind == Kind::Label
+    }
+
+    pub fn cancel_click(&mut self) {
+        self.click = 0;
+        self.clicked = 0;
+    }
+
     // A blank part of an overlay shields the widgets beneath it without
     // adding a stop to the keyboard focus order.
     pub fn cover(&mut self, rect: Rect) {
-        self.hits.push(Hit { id: 0, rect, layer: self.layer, focusable: false });
+        self.hits.push(Hit { id: 0, rect, layer: self.layer, kind: Kind::Backdrop });
     }
 
     pub fn interact(&mut self, id: u32, rect: Rect, clip: Rect, enabled: bool, focusable: bool) -> Response {
         let visible = rect.intersect(clip);
         let live = enabled && visible.w > 0.0 && visible.h > 0.0;
         if live {
-            self.hits.push(Hit { id, rect: visible, layer: self.layer, focusable });
+            let kind = if focusable { Kind::Control } else { Kind::Area };
+            self.hits.push(Hit { id, rect: visible, layer: self.layer, kind });
         }
         let (clicked, pending) = rules::dispatch(self.click, id, live);
         self.click = pending;
@@ -284,7 +245,11 @@ impl Input {
             over: visible.contains(self.x, self.y) && self.hover_layer == self.layer,
             highlighted: false,
             clicks: if clicked { self.event.clicks.max(1) } else { 0 },
-            secondary: live && self.aux_click == id,
+            secondary: live && self.aux_click == id && self.event.key == 1,
+            middle: live && self.aux_click == id && self.event.key == 2,
+            elsewhere: self.click_ended && !visible.contains(self.x, self.y),
+            gained_focus: live && self.focus == id && self.focus_before != id,
+            lost_focus: id != 0 && self.focus_before == id && self.focus != id,
         }
     }
 }

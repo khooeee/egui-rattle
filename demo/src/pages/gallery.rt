@@ -1,7 +1,7 @@
 // Adapted from egui_demo_lib 0.38.1 widget_gallery.rs, MIT. See LICENSE-egui.
 use super::parts::{choices, source_link};
 use crate::art;
-use egui::{ACCENT, BASE, Drag, FG, Grid, LINE, Rect, Rgba, Slider, Texture, Ui};
+use egui::{Drag, Grid, ProgressBar, Rect, Rgba, Slider, Texture, Ui};
 
 pub struct Gallery {
     pub visible: bool,
@@ -16,6 +16,8 @@ pub struct Gallery {
     pub color: Rgba,
     pub date: egui::Date,
     expanded: bool,
+    // The pointer is over the progress bar.
+    moving: bool,
     logo: Texture,
     editor: u32,
 }
@@ -61,6 +63,7 @@ impl Gallery {
             color: Rgba([122, 190, 240, 160]),
             date: egui::Date { year: 2026, month: 12, day: 29 },
             expanded: false,
+            moving: false,
             logo: art::logo(),
             editor: 0,
         }
@@ -81,7 +84,7 @@ impl Gallery {
                 if self.visible {
                     let r = ui.checkbox(&mut self.enabled, "Interactive");
                     ui.tooltip(r, "Uncheck to see how the widgets look when disabled.");
-                    let r = ui.drag_f32(&mut self.opacity, Drag::range(0.0, 1.0).speed(0.01));
+                    let r = ui.drag_number(&mut self.opacity, Drag::range(0.0, 1.0).speed(0.01));
                     ui.accessible_label(r, "Opacity");
                     ui.tooltip(r, "Reduce this value to make the widgets semi-transparent.");
                     ui.label("Opacity");
@@ -122,7 +125,7 @@ impl Gallery {
             0 => ui.label("Welcome to the widget gallery!"),
             1 => source_link(ui, "egui on GitHub", "https://github.com/emilk/egui"),
             2 => {
-                let slot = ui.allocate(280.0, 32.0);
+                let slot = ui.allocate(280.0, ui.style.control + 2.0);
                 ui.panel(slot, |ui| {
                     self.editor = ui.text_edit_singleline(&mut self.text, "Write something here").id;
                 });
@@ -180,7 +183,12 @@ impl Gallery {
                 let r = Drag::range(0.0, 360.0).show(ui, &mut self.value);
                 ui.accessible_label(r, "Value");
             }
-            12 => self.progress(ui),
+            12 => {
+                let bar = ProgressBar { width: 280.0, ..ProgressBar::new(self.value as f32 / 360.0) };
+                let r = ProgressBar { animate: self.moving, ..bar }.show(ui);
+                self.moving = r.hovered;
+                ui.tooltip(r, "The progress bar can be animated!");
+            }
             13 => {
                 let r = ui.color_edit(&mut self.color, true);
                 ui.accessible_label(r, "Color");
@@ -189,7 +197,11 @@ impl Gallery {
                 let r = ui.allocate(32.0, 32.0);
                 art::mark(ui, r, &self.logo);
             }
-            15 => self.image_button(ui),
+            15 => {
+                if ui.image_button(&self.logo, "Click me!").clicked() {
+                    self.checked = !self.checked;
+                }
+            }
             16 => {
                 ui.date_picker("Date", &mut self.date);
             }
@@ -199,13 +211,10 @@ impl Gallery {
                 ui.allocate(1.0, 4.0);
             }
             18 => {
-                let clock = ui.time_ms;
                 ui.tree_node("Click to see what is hidden!", &mut self.expanded, |ui| {
-                    ui.request_repaint();
                     ui.row(|ui| {
                         ui.label("It’s a spinner");
-                        let r = ui.allocate(32.0, 30.0);
-                        art::spinner(ui, r, clock);
+                        ui.spinner(24.0);
                     });
                 });
             }
@@ -216,33 +225,6 @@ impl Gallery {
                     "It’s easy to create your own widgets.\nThis switch is about 15 lines of code.",
                 );
             }
-        }
-    }
-
-    fn progress(&mut self, ui: &mut Ui) {
-        let slot = ui.allocate(280.0, 24.0);
-        ui.panel(slot, |ui| {
-            let r = ui.progress_bar(self.value as f32 / 360.0);
-            ui.tooltip(r, "The progress bar can be animated!");
-            if r.hovered {
-                ui.request_repaint();
-                let x = slot.x + (ui.time_ms % 1500) as f32 / 1500.0 * (slot.w * self.value as f32 / 360.0);
-                ui.canvas.fill(Rect::new(x, slot.y + 20.0, 4.0, 3.0), 1.5, ACCENT);
-            }
-        });
-    }
-
-    fn image_button(&mut self, ui: &mut Ui) {
-        let rect = ui.allocate(124.0, 32.0);
-        let r = ui.interact(rect);
-        ui.describe(r, egui::access::BUTTON, "Click me!", "");
-        let lit = r.hovered || r.focused;
-        ui.canvas.fill(rect, 7.0, BASE);
-        ui.canvas.stroke(rect, 7.0, if lit { ACCENT } else { LINE }, 1.0);
-        art::mark(ui, Rect::new(rect.x + 4.0, rect.y + 3.0, 26.0, 26.0), &self.logo);
-        ui.canvas.text(Rect::new(rect.x + 38.0, rect.y, 84.0, 32.0), "Click me!", 14.0, true, FG);
-        if r.clicked() {
-            self.checked = !self.checked;
         }
     }
 }

@@ -69,7 +69,7 @@ impl Ui {
     // focused button by days and weeks.
     pub fn date_picker(&mut self, label: &str, date: &mut Date) -> Response {
         let before = *date;
-        let rect = self.allocate(122.0, 30.0);
+        let rect = self.allocate(108.0 + self.style.padding, self.style.control);
         let mut r = self.interact(rect);
         let step = match self.key(r) {
             crate::input::LEFT => -1,
@@ -80,12 +80,12 @@ impl Ui {
         };
         *date = Date::from_days(date.days() + step);
         self.describe(r, crate::access::POPUP_BUTTON, label, &date.text());
-        self.canvas.fill(rect, 7.0, if r.lit() { 0x355064 } else { BASE });
+        self.canvas.fill(rect, self.style.radius, if r.lit() { crate::HOVER } else { BASE });
         self.outline(r);
         self.canvas.text(
             Rect::new(rect.x + 12.0, rect.y, rect.w - 14.0, rect.h),
             &date.text(),
-            14.0,
+            self.style.text,
             true,
             FG,
         );
@@ -132,7 +132,7 @@ impl Ui {
             let on = day == *date;
             self.describe(r, crate::access::BUTTON, &day.text(), "");
             if on || r.hovered || r.focused {
-                self.canvas.fill(at, 5.0, if on { 0x204942 } else { 0x355064 });
+                self.canvas.fill(at, 5.0, if on { crate::SELECTED } else { crate::HOVER });
             }
             let text = day.day.to_string();
             let x = (at.w - self.measure(&text, 13.0, on)) * 0.5;

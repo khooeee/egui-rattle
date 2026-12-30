@@ -1,0 +1,87 @@
+use egui::{Palette, Style, Theme, Ui};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    System,
+    Dark,
+    Light,
+}
+
+// How the app looks. The gallery saves it between launches.
+pub struct Look {
+    pub mode: Mode,
+    // A color from ACCENTS.
+    pub accent: usize,
+    pub compact: bool,
+    // Percent.
+    pub text: u32,
+}
+
+const MODES: [(Mode, &str); 3] = [(Mode::System, "System"), (Mode::Dark, "Dark"), (Mode::Light, "Light")];
+
+// A name, then the accent and selection colors for dark and light windows.
+pub const ACCENTS: [(&str, [u32; 2], [u32; 2]); 4] = [
+    ("Mint", [0x7ae4cd, 0x204942], [0x006453, 0xb0eee1]),
+    ("Blue", [0x8fc2ff, 0x21426b], [0x0b57b0, 0xc4defc]),
+    ("Orange", [0xffb777, 0x5c3a1c], [0x9a4a00, 0xffdcb8]),
+    ("Pink", [0xff9fcb, 0x5c2743], [0xa81560, 0xffd0e4]),
+];
+
+impl Look {
+    pub fn new() -> Self {
+        Self { mode: Mode::System, accent: 0, compact: false, text: 100 }
+    }
+
+    pub fn theme(&self, ui: &Ui) -> Theme {
+        let base = match self.mode {
+            Mode::System => ui.system_theme(),
+            Mode::Dark => Theme::Dark,
+            Mode::Light => Theme::Light,
+        };
+        if self.accent == 0 {
+            return base;
+        }
+        let (_, dark, light) = ACCENTS[self.accent];
+        let [accent, selected] = if base.is_light() { light } else { dark };
+        Theme::Custom(Palette { accent, selected, pressed: selected, ..base.palette() })
+    }
+
+    pub fn style(&self) -> Style {
+        let style = if self.compact { Style::COMPACT } else { Style::NORMAL };
+        style.text_scale(self.text as f32 / 100.0)
+    }
+
+    pub fn apply(&self, ui: &mut Ui) {
+        ui.canvas.theme = self.theme(ui);
+        ui.style = self.style();
+    }
+
+    // Returns true after a change.
+    pub fn choose_mode(&mut self, ui: &mut Ui) -> bool {
+        let before = self.mode;
+        for (mode, name) in MODES {
+            ui.selectable_value(&mut self.mode, mode, name);
+        }
+        self.mode != before
+    }
+
+    pub fn save(&self) -> String {
+        let i = MODES.iter().position(|m| m.0 == self.mode).unwrap_or(0);
+        let mode = MODES[i].1.to_lowercase();
+        format!("{} {} {} {}", mode, self.accent, if self.compact { "compact" } else { "normal" }, self.text)
+    }
+
+    // Unknown words keep their defaults, so older settings still load.
+    pub fn load(text: &str) -> Self {
+        let mut look = Self::new();
+        let mut words = text.split_whitespace();
+        let mode = words.next().unwrap_or("");
+        if let Some(m) = MODES.iter().find(|m| m.1.to_lowercase() == mode) {
+            look.mode = m.0;
+        }
+        look.accent = words.next().and_then(|w| w.parse().ok()).filter(|a| *a < ACCENTS.len()).unwrap_or(0);
+        look.compact = words.next() == Some("compact");
+        look.text = words.next().and_then(|w| w.parse().ok()).unwrap_or(100).clamp(80, 150);
+        look
+    }
+}

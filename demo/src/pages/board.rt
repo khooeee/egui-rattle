@@ -1,5 +1,5 @@
 // Adapted from egui_demo_lib 0.38.1 drag_and_drop.rs, MIT. See LICENSE-egui.
-use egui::input::{DOWN_KEY, KEY, LEFT, RIGHT, UP_KEY};
+use egui::input::{DOWN_KEY, LEFT, RIGHT, UP_KEY};
 use egui::{ACCENT, BASE, Rect, Ui};
 
 pub struct Board {
@@ -50,8 +50,9 @@ impl Board {
                     ui.set_next_id(8100 + *item);
                     let r = ui.button(&label(*item));
                     ui.drag_source(r, *item);
-                    if r.focused && e.kind == KEY {
-                        destination = match e.key {
+                    let key = ui.key(r);
+                    if key != 0 {
+                        destination = match key {
                             LEFT if c > 0 => Some((*item, c - 1, index)),
                             RIGHT if c + 1 < 3 => Some((*item, c + 1, index)),
                             UP_KEY if index > 0 => Some((*item, c, index - 1)),

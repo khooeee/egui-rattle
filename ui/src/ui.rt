@@ -1,24 +1,29 @@
 use crate::arrange::Flow;
-use crate::input::{Hit, Input, KEY, TAB};
-use crate::{Canvas, Event, Layout, Rect, Response};
+use crate::input::Input;
+use crate::{ACCENT, Canvas, Event, FG, LINE, Layout, Rect, Response, Style};
 
-pub const FG: u32 = 0xe6ecf6;
-pub const MUTED: u32 = 0x9caac1;
-pub const ACCENT: u32 = 0x7ae4cd;
-pub const LINE: u32 = 0x354052;
-pub const BASE: u32 = 0x212a39;
-
-const EMPTY: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+pub(crate) const EMPTY: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
 
 pub struct Ui {
     pub canvas: Canvas,
+    pub style: Style,
     pub cursor: crate::Cursor,
     pub accessibility: Vec<crate::access::Node>,
-    pub viewports: Vec<crate::ViewportCommand>,
+    pub access_groups: Vec<crate::access::Group>,
+    pub(crate) access_parent: u32,
+    pub(crate) access_value: u32,
+    pub viewports: Vec<(u32, crate::ViewportCommand)>,
+    pub window: crate::WindowInfo,
+    pub kept_open: bool,
+    // Scales the whole window. All of the app's windows share it.
+    pub zoom: f32,
+    pub zoom_with_keyboard: bool,
     screen: Rect,
     pub time_ms: u32,
     pub url: String,
     pub repaint: bool,
+    // How long built-in animations take. Zero turns them off.
+    pub animation_ms: u32,
     // A grid is still measuring its cells. Defer presentation until the next frame.
     pub measuring: bool,
     // Milliseconds until the next frame, unless input arrives first.
@@ -27,7 +32,9 @@ pub struct Ui {
     pub(crate) overlays: crate::overlay::Overlays,
     pub(crate) layout: Flow,
     pub(crate) memory: crate::memory::Memory,
+    pub(crate) labels: crate::pick::Labels,
     pub(crate) galleys: Vec<crate::galley::Galley>,
+    pub(crate) next_galley: usize,
     pub(crate) next: u32,
     pub(crate) group: u32,
     pub(crate) seen: Option<Vec<(u32, Rect)>>,
@@ -64,20 +71,31 @@ impl Ui {
         let empty = EMPTY;
         Self {
             canvas: Canvas::new(empty),
+            style: Style::NORMAL,
             cursor: crate::Cursor::Arrow,
             accessibility: Vec::new(),
+            access_groups: Vec::new(),
+            access_parent: 0,
+            access_value: 0,
             viewports: Vec::new(),
+            window: crate::WindowInfo::UNKNOWN,
+            kept_open: false,
+            zoom: 1.0,
+            zoom_with_keyboard: true,
             screen: empty,
             time_ms: 0,
             url: String::new(),
             repaint: false,
+            animation_ms: 83,
             measuring: false,
             repaint_after: None,
             input: Input::new(),
             overlays: crate::overlay::Overlays::new(),
             layout: Flow::new(empty, Layout::down()),
             memory: crate::memory::Memory::new(),
+            labels: crate::pick::Labels::new(),
             galleys: Vec::new(),
+            next_galley: 0,
             wheel: crate::scroll_state::Wheel::new(),
             scroll_request: None,
             reach: false,
@@ -89,7 +107,7 @@ impl Ui {
             next: 1,
             group: 1,
             seen: None,
-            host: crate::Host { scale: 1.0, glyphs: None, char_name: None, decode: None },
+            host: crate::Host::NONE,
             commands: Vec::new(),
             screenshot: None,
             files_over: Vec::new(),
@@ -113,7 +131,10 @@ impl Ui {
         self.screen = screen;
         self.cursor = crate::Cursor::Arrow;
         self.viewports.clear();
+        self.kept_open = false;
         self.accessibility.clear();
+        self.access_groups.clear();
+        self.access_parent = 0;
         self.time_ms = event.time_ms;
         self.url.clear();
         self.repaint = false;
@@ -123,10 +144,12 @@ impl Ui {
         self.wheel.begin(self.input.event, self.input.hover_layer);
         self.scroll_request = None;
         self.reach = false;
-        self.layout = Flow::new(screen, Layout::down());
+        self.layout = Flow::new(screen, self.resolve(Layout::down()));
         self.memory.begin();
+        self.labels.begin(self.input.event, self.input.over_label());
         // Forget paragraphs that the previous frame did not draw.
         self.galleys.retain(|g| g.fresh);
+        self.next_galley = 0;
         for g in self.galleys.iter_mut() {
             g.fresh = false;
         }
@@ -142,6 +165,7 @@ impl Ui {
         self.text_input.push_str(text);
         self.commands.clear();
         self.receive_files();
+        self.zoom_keys();
     }
 
     pub fn screen(&self) -> Rect {
@@ -172,55 +196,13 @@ impl Ui {
         self.layout.width()
     }
 
-    pub fn interact(&mut self, rect: Rect) -> Response {
-        let id = self.next_id();
-        self.note_id(id, rect);
-        let mut r = self.input.interact(id, rect, self.canvas.clip, self.enabled, true);
-        let visible = rect.intersect(self.canvas.clip);
-        if self.reach
-            && self.enabled
-            && rect.w > 0.0
-            && rect.h > 0.0
-            && (visible.h <= 0.0 || visible.w <= 0.0)
-        {
-            self.input.hits.push(Hit { id, rect: EMPTY, layer: self.input.layer, focusable: true });
-            if self.input.focus == id && self.event().kind == KEY && self.event().key == TAB {
-                self.scroll_to(rect, None);
-            }
-        }
-        r.highlighted = self.memory.is_highlighted(id);
-        r
-    }
-
-    // Track hovering and clicks without adding a stop to the focus order.
-    pub fn sense(&mut self, rect: Rect) -> Response {
-        let id = self.next_id();
-        let mut r = self.input.interact(id, rect, self.canvas.clip, self.enabled, false);
-        r.highlighted = self.memory.is_highlighted(id);
-        r
-    }
-
-    // The pointer moved with the button down, or just let go.
-    pub fn dragging(&self, r: Response) -> bool {
-        (r.held && matches!(self.event().kind, crate::input::DOWN | crate::input::MOVE))
-            || (r.id != 0 && self.input.released == r.id)
-    }
-
-    pub fn drag_delta(&self, r: Response) -> [f32; 2] {
-        if self.dragging(r) { [self.input.dx, self.input.dy] } else { [0.0, 0.0] }
-    }
-
-    pub fn pointer(&self) -> [f32; 2] {
-        [self.input.x, self.input.y]
-    }
-
     pub fn allocate(&mut self, width: f32, height: f32) -> Rect {
         self.layout.place(width, height)
     }
 
     pub(crate) fn indent(&mut self, body: impl FnOnce(&mut Ui)) {
         let x = self.layout.x;
-        self.layout.x += 16.0;
+        self.layout.x += self.style.indent;
         body(self);
         self.layout.x = x;
     }
@@ -240,7 +222,8 @@ impl Ui {
         let clip = self.canvas.clip;
         let enabled = self.enabled;
         let opacity = self.canvas.opacity;
-        self.layout = Flow::new(region, rules);
+        let style = self.style;
+        self.layout = Flow::new(region, self.resolve(rules));
         self.layout.soft = layout.soft;
         self.layout.overflow = layout.overflow;
         if !layout.overflow {
@@ -251,36 +234,25 @@ impl Ui {
         self.layout = layout;
         self.canvas.clip = clip;
         self.enabled = enabled;
+        self.style = style;
         self.canvas.opacity = opacity;
         used
     }
 
     pub fn label(&mut self, text: &str) {
-        let w = self.measure(text, 14.0, false) + 3.0;
-        let rect = self.allocate(w, 30.0);
+        let size = self.style.text;
+        let w = self.measure(text, size, false) + 3.0;
+        let rect = self.allocate(w, self.style.control);
         self.describe_text(rect, text);
-        self.canvas.text(rect, text, 14.0, false, FG);
-    }
-
-    pub fn button(&mut self, text: &str) -> Response {
-        let w = self.measure(text, 14.0, true) + 28.0;
-        let rect = self.allocate(w, 30.0);
-        let response = self.interact(rect);
-        self.describe(response, crate::access::BUTTON, text, "");
-        let bg = if response.held {
-            0x215c57
-        } else if response.lit() {
-            0x355064
-        } else {
-            BASE
-        };
-        self.canvas.fill(rect, 7.0, bg);
-        self.outline(response);
-        self.canvas.text(Rect::new(rect.x + 14.0, rect.y, rect.w - 16.0, rect.h), text, 14.0, true, FG);
-        response
+        self.pick_line(rect, text, size, 0, false);
+        self.canvas.text(rect, text, size, false, FG);
     }
 
     pub(crate) fn outline(&mut self, r: Response) {
+        self.outline_radius(r, self.style.radius);
+    }
+
+    pub(crate) fn outline_radius(&mut self, r: Response, radius: f32) {
         let color = if r.focused {
             ACCENT
         } else if r.lit() {
@@ -288,6 +260,6 @@ impl Ui {
         } else {
             LINE
         };
-        self.canvas.stroke(r.rect, 7.0, color, 1.0);
+        self.canvas.stroke(r.rect, radius, color, 1.0);
     }
 }

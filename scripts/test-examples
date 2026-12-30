@@ -1,0 +1,20 @@
+#!/bin/bash
+# Build every example and use it in the real Mac host, without showing a window.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+names=() pids=()
+for source in examples/*.rt; do
+    name=$(basename "$source" .rt)
+    (
+        export HIDDEN=1 RATTLE_STORE="$PWD/.build/store-example-$name"
+        scripts/build app "$source"
+        ".build/apps/$name-hidden"
+    ) >".build/example-$name.log" 2>&1 &
+    names+=("$name") pids+=($!)
+done
+status=0
+for i in "${!names[@]}"; do
+    if wait "${pids[$i]}"; then tail -1 ".build/example-${names[$i]}.log"
+    else status=1; echo "${names[$i]} failed" >&2; tail -25 ".build/example-${names[$i]}.log" >&2; fi
+done
+exit $status

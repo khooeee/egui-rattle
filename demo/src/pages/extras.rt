@@ -1,0 +1,166 @@
+// Widgets and helpers that no page of the original demo shows.
+use crate::art;
+use egui::{
+    Button, Collapsing, Curve, Drag, Film, Fit, Frame, Image, MUTED, Popup, ProgressBar, Radix, Rect, Rgba,
+    Shortcut, Texture, Ui, Window,
+};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Size {
+    Small,
+    Medium,
+    Large,
+}
+
+pub struct Extras {
+    pub saved: u32,
+    pub size: Size,
+    pub mask: u8,
+    offset: i32,
+    turn: f32,
+    done: f32,
+    far: bool,
+    logo: Texture,
+    film: Film,
+    bubble: Window,
+}
+
+impl Extras {
+    pub fn new() -> Self {
+        let mut bubble = Window::new(7300, Rect::new(620.0, 560.0, 200.0, 90.0));
+        bubble.open = false;
+        bubble.title_bar = false;
+        bubble.frame = false;
+        bubble.auto_size = true;
+        bubble.min_width = 60.0;
+        Self {
+            saved: 0,
+            size: Size::Medium,
+            mask: 0b1010,
+            offset: -12,
+            turn: 0.0,
+            done: 0.4,
+            far: false,
+            logo: art::logo(),
+            film: art::film(),
+            bubble,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        if ui.consume(Shortcut::command('s')) {
+            self.save(ui);
+        }
+        self.bubble.show(ui, "Bubble", |ui| {
+            Frame { fill: Rgba::rgb(egui::SELECTED), ..Frame::group() }.show(ui, |ui| {
+                ui.label("Drag me anywhere");
+            });
+        });
+        ui.scrolled(|ui| {
+            Collapsing::open("Buttons").show(ui, |ui| self.buttons(ui));
+            Collapsing::open("Choices and numbers").show(ui, |ui| self.numbers(ui));
+            Collapsing::open("Images").show(ui, |ui| self.images(ui));
+            Collapsing::open("Progress").show(ui, |ui| self.progress(ui));
+            Collapsing::open("Animation curves").show(ui, |ui| self.curves(ui));
+            ui.collapsing("Closed until you open it", |ui| {
+                ui.paragraph("A section remembers whether it is open without any state in the app.");
+            });
+        });
+    }
+
+    fn save(&mut self, ui: &mut Ui) {
+        self.saved += 1;
+        // VoiceOver reads this aloud.
+        ui.announce(&format!("Saved {} times", self.saved), false);
+    }
+
+    fn buttons(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            let keys = Shortcut::command('s').text();
+            if (Button { tail: &keys, ..Button::new("Save") }).show(ui).clicked() {
+                self.save(ui);
+            }
+            ui.small_button("Small");
+            Button { quiet: true, ..Button::new("Quiet") }.show(ui);
+            Button { frame: false, ..Button::new("No frame") }.show(ui);
+            Button { fill: Some(Rgba([176, 44, 60, 255])), ..Button::new("Delete") }.show(ui);
+            let r = ui.image_button(&self.logo, "Image");
+            Popup::menu().context(ui, r, |ui| {
+                ui.menu_item("A context menu");
+            });
+        });
+        ui.sides(
+            |ui| {
+                ui.label(&format!("Saved {} times", self.saved));
+                ui.checkbox(&mut self.bubble.open, "Floating bubble");
+            },
+            |ui| {
+                ui.button("At the right");
+                ui.button("Next to it");
+            },
+        );
+    }
+
+    fn numbers(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            for size in [Size::Small, Size::Medium, Size::Large] {
+                ui.selectable_value(&mut self.size, size, &format!("{:?}", size));
+            }
+        });
+        ui.row(|ui| {
+            let binary = Drag { radix: Some(Radix::binary(8)), width: 96.0, ..Drag::new() };
+            let r = ui.drag_number(&mut self.mask, binary);
+            ui.accessible_label(r, "Binary byte");
+            let hex = Drag { radix: Some(Radix::hex(2)), prefix: "0x", ..Drag::new() };
+            let r = ui.drag_number(&mut self.mask, hex);
+            ui.accessible_label(r, "Hexadecimal byte");
+            let r = ui.drag_number(&mut self.mask, Drag::new());
+            ui.accessible_label(r, "Decimal byte");
+            ui.label("One byte in three bases");
+        });
+        ui.row(|ui| {
+            let r = ui.drag_number(&mut self.offset, Drag { suffix: " px", ..Drag::new() });
+            ui.accessible_label(r, "Signed number");
+            ui.label("Fields keep to the limits of their number type");
+        });
+    }
+
+    fn images(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            let base = Image { alt: "Logo", ..Image::new(&self.logo) }.size(56.0, 56.0);
+            base.show(ui);
+            Image { tint: egui::ACCENT, background: Rgba([90, 100, 120, 90]), radius: 12.0, ..base }.show(ui);
+            Image { angle: self.turn, ..base }.show(ui);
+            ui.film(&self.film, "Moving bars");
+            // Only the middle of the picture.
+            Image { uv: [0.35, 0.2, 0.3, 0.6], fit: Fit::Exact([28.0, 56.0]), ..base }.show(ui);
+            let r =
+                ui.drag_number(&mut self.turn, Drag { suffix: " rad", ..Drag::range(-3.1, 3.1).speed(0.02) });
+            ui.accessible_label(r, "Angle");
+        });
+    }
+
+    fn progress(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            ui.spinner(24.0);
+            let r = ui.drag_number(&mut self.done, Drag::range(0.0, 1.0).speed(0.01));
+            ui.accessible_label(r, "Progress");
+        });
+        ProgressBar { animate: true, ..ProgressBar::new(self.done) }.show(ui);
+        ProgressBar { height: 6.0, text: None, ..ProgressBar::new(self.done) }.show(ui);
+    }
+
+    fn curves(&mut self, ui: &mut Ui) {
+        if ui.button("Move").clicked() {
+            self.far = !self.far;
+        }
+        for (i, curve) in Curve::ALL.iter().enumerate() {
+            let line = ui.allocate(ui.available_width().min(420.0), 20.0);
+            ui.canvas.text(line, &format!("{:?}", curve), 13.0, false, MUTED);
+            let curve = *curve;
+            let t = ui.animate_bool_with(0x0c0_e500 + i as u32, self.far, 900, |t| curve.ease_in_out(t));
+            let x = line.x + 100.0 + t * (line.w - 130.0);
+            ui.canvas.fill(Rect::new(x, line.y + 3.0, 14.0, 14.0), 7.0, egui::ACCENT);
+        }
+    }
+}

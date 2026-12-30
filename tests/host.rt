@@ -22,8 +22,11 @@ fn editing() {
     send(0, 0, 0, "", &mut text);
     // Ranges arrive in UTF-16 units and never split a character.
     assert_eq!(send(4, 1, 2, "", &mut text), Some((1, 5)));
-    send(6, 0, 0, "b", &mut text);
+    send(6, 1, 2, "b", &mut text);
     assert_eq!(text.as_str(), "ab word");
+    // Setting the whole value replaces it, wherever the cursor is.
+    send(6, 0, 7, "new", &mut text);
+    assert_eq!(text.as_str(), "new");
 }
 
 fn files() {

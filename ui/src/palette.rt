@@ -1,0 +1,130 @@
+// The colors of the built-in controls in the dark theme. Draw with these
+// names and the active theme replaces them with its own.
+pub const BACKGROUND: u32 = 0x10151e;
+pub const SURFACE: u32 = 0x161e2a;
+pub const FIELD: u32 = 0x10151f;
+pub const STRIPE: u32 = 0x1b2431;
+pub const BASE: u32 = 0x212a39;
+pub const HOVER: u32 = 0x355064;
+pub const SELECTED: u32 = 0x204942;
+pub const PRESSED: u32 = 0x215c57;
+pub const LINE: u32 = 0x354052;
+pub const FG: u32 = 0xe6ecf6;
+pub const MUTED: u32 = 0x9caac1;
+pub const ACCENT: u32 = 0x7ae4cd;
+pub const ON_ACCENT: u32 = 0x083932;
+pub const LINK: u32 = 0x94caff;
+
+// Colors as 0xRRGGBB. Start from DARK or LIGHT and change a few.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Palette {
+    pub background: u32,
+    // Panels, windows and menus.
+    pub surface: u32,
+    // Text fields and canvases.
+    pub field: u32,
+    // Every other table row.
+    pub stripe: u32,
+    pub control: u32,
+    pub hover: u32,
+    pub selected: u32,
+    pub pressed: u32,
+    pub line: u32,
+    pub text: u32,
+    pub muted: u32,
+    pub accent: u32,
+    // Marks on top of the accent color.
+    pub on_accent: u32,
+    pub link: u32,
+}
+
+impl Palette {
+    pub const DARK: Self = Self {
+        background: BACKGROUND,
+        surface: SURFACE,
+        field: FIELD,
+        stripe: STRIPE,
+        control: BASE,
+        hover: HOVER,
+        selected: SELECTED,
+        pressed: PRESSED,
+        line: LINE,
+        text: FG,
+        muted: MUTED,
+        accent: ACCENT,
+        on_accent: ON_ACCENT,
+        link: LINK,
+    };
+
+    pub const LIGHT: Self = Self {
+        background: 0xf3f6fa,
+        surface: 0xffffff,
+        field: 0xffffff,
+        stripe: 0xf5f8fc,
+        control: 0xe6ebf3,
+        hover: 0xcce0ef,
+        selected: 0xb0eee1,
+        pressed: 0xb0eee1,
+        line: 0xb5c2d1,
+        text: 0x15253c,
+        muted: 0x485a72,
+        accent: 0x006453,
+        on_accent: 0xffffff,
+        link: 0x164f98,
+    };
+
+    // Dark text on a light background.
+    pub fn is_light(&self) -> bool {
+        crate::Rgba::rgb(self.background).contrast() == 0x111111
+    }
+
+    // Other colors, including image pixels, pass through unchanged.
+    pub(crate) fn color(&self, c: u32) -> u32 {
+        match c {
+            BACKGROUND => self.background,
+            SURFACE | 0x181f2b => self.surface,
+            FIELD => self.field,
+            STRIPE => self.stripe,
+            BASE | 0x36465c => self.control,
+            HOVER => self.hover,
+            SELECTED | 0x285475 => self.selected,
+            PRESSED | 0x226b63 => self.pressed,
+            LINE => self.line,
+            FG => self.text,
+            MUTED => self.muted,
+            ACCENT => self.accent,
+            ON_ACCENT | 0x0d3a34 => self.on_accent,
+            LINK => self.link,
+            _ => c,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Theme {
+    Dark,
+    Light,
+    Custom(Palette),
+}
+
+impl Theme {
+    pub fn palette(self) -> Palette {
+        match self {
+            Theme::Dark => Palette::DARK,
+            Theme::Light => Palette::LIGHT,
+            Theme::Custom(palette) => palette,
+        }
+    }
+
+    pub fn is_light(self) -> bool {
+        self.palette().is_light()
+    }
+
+    pub(crate) fn color(self, c: u32) -> u32 {
+        match self {
+            Theme::Dark => c,
+            Theme::Light => Palette::LIGHT.color(c),
+            Theme::Custom(palette) => palette.color(c),
+        }
+    }
+}

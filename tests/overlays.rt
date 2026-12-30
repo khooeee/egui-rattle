@@ -98,7 +98,26 @@ fn windows() {
     assert!(!a.open);
 }
 
+fn bare() {
+    let mut ui = Ui::new(width);
+    let mut area = Window::new(70, Rect::new(40.0, 40.0, 100.0, 80.0));
+    area.title_bar = false;
+    area.frame = false;
+    (area.min_width, area.min_height) = (60.0, 40.0);
+    let mut inside = Rect::new(0.0, 0.0, 0.0, 0.0);
+    for (kind, x, y) in [(PAINT, 0.0, 0.0), (DOWN, 60.0, 60.0), (MOVE, 80.0, 70.0), (UP, 80.0, 70.0)] {
+        ui.begin(Rect::new(0.0, 0.0, 400.0, 300.0), Event::at(kind, x, y), "");
+        area.show(&mut ui, "Bare", |ui| inside = ui.remaining());
+        ui.end();
+        // Only the resize grip draws anything.
+        assert!(ui.canvas.shapes.iter().all(|s| matches!(s, Shape::Text(..))));
+    }
+    assert!(area.rect.x == 60.0 && area.rect.y == 50.0);
+    assert!(inside.x == 60.0 && inside.y == 50.0 && inside.w == 100.0 && inside.h == 80.0);
+}
+
 pub fn run() {
+    bare();
     popups();
     windows();
     let mut ui = Ui::new(width);

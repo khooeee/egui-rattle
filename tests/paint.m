@@ -99,7 +99,7 @@ void eg_test_metal(void *state, Frame frame) {
 }
 
 void eg_test_gallery(const void *canvas, void (*paint)(const void *), uint32_t width, uint32_t height,
-                     const char *name, size_t len, int scale) {
+                     const char *name, size_t len, int scale, uint32_t background, uint32_t surface) {
     @autoreleasepool {
         NSString *label = [[NSString alloc] initWithBytes:name length:len encoding:NSUTF8StringEncoding];
         NSString *path = [NSString stringWithFormat:@".build/%@-%dx.png", label, scale];
@@ -111,16 +111,17 @@ void eg_test_gallery(const void *canvas, void (*paint)(const void *), uint32_t w
         assert(image.pixelsWide == width*scale && image.pixelsHigh == height*scale);
         NSUInteger pixel[4];
         [image getPixel:pixel atX:0 y:0];
-        assert(pixel[0] == 0x10 && pixel[1] == 0x15 && pixel[2] == 0x1e && pixel[3] == 255);
+        assert((pixel[0] << 16 | pixel[1] << 8 | pixel[2]) == background && pixel[3] == 255);
         // Check the panel fill, and require content in the page body
         // distinct from the dock background (even with an empty log).
         [image getPixel:pixel atX:12*scale y:100*scale];
-        assert(pixel[0] == 0x16 && pixel[1] == 0x1e && pixel[2] == 0x2a);
+        assert((pixel[0] << 16 | pixel[1] << 8 | pixel[2]) == surface);
+        int empty[3] = {surface >> 16 & 255, surface >> 8 & 255, surface & 255};
         int painted = 0;
         for (uint32_t y=82; y<height-16 && painted<25; y+=3) {
             for (uint32_t x=245; x<width-18; x+=3) {
                 [image getPixel:pixel atX:x*scale y:y*scale];
-                if (pixel[0]>64 || pixel[1]>80 || pixel[2]>100) painted++;
+                for (int c=0; c<3; c++) if (abs((int)pixel[c] - empty[c]) > 45) { painted++; break; }
             }
         }
         assert(painted>=25);

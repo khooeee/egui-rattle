@@ -1,0 +1,120 @@
+use crate::{Canvas, Rect, Response, Rgba, Shape, Texture, Ui};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fit {
+    // Multiples of the image's own size, one pixel per point.
+    Original(f32),
+    // Part of the available space on each axis.
+    Fraction([f32; 2]),
+    Exact([f32; 2]),
+}
+
+// The part of a texture to show, in texture coordinates from 0 to 1, and a
+// rotation around a pivot in canvas points.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(C)]
+pub struct Placement {
+    pub uv: [f32; 4],
+    pub angle: f32,
+    pub pivot: [f32; 2],
+}
+
+impl Placement {
+    pub const WHOLE: Placement = Placement { uv: [0.0, 0.0, 1.0, 1.0], angle: 0.0, pivot: [0.0; 2] };
+}
+
+#[derive(Clone, Copy)]
+pub struct Image<'a> {
+    pub texture: &'a Texture,
+    pub fit: Fit,
+    pub max_size: [f32; 2],
+    pub keep_aspect: bool,
+    pub radius: f32,
+    pub tint: u32,
+    pub background: Rgba,
+    // The visible part as x, y, width and height, from 0 to 1.
+    pub uv: [f32; 4],
+    // Radians, around a point given as a fraction of the size.
+    pub angle: f32,
+    pub origin: [f32; 2],
+    // What a screen reader says.
+    pub alt: &'a str,
+}
+
+fn scaled(image: [f32; 2], space: [f32; 2], keep: bool) -> [f32; 2] {
+    if !keep {
+        return space;
+    }
+    let ratio = (space[0] / image[0]).min(space[1] / image[1]);
+    let ratio = if ratio.is_finite() { ratio } else { 1.0 };
+    [image[0] * ratio, image[1] * ratio]
+}
+
+impl<'a> Image<'a> {
+    pub fn new(texture: &'a Texture) -> Self {
+        Self {
+            texture,
+            fit: Fit::Fraction([1.0; 2]),
+            max_size: [f32::INFINITY; 2],
+            keep_aspect: true,
+            radius: 0.0,
+            tint: 0xffffff,
+            background: Rgba::CLEAR,
+            uv: Placement::WHOLE.uv,
+            angle: 0.0,
+            origin: [0.5; 2],
+            alt: "",
+        }
+    }
+
+    pub fn size(self, width: f32, height: f32) -> Self {
+        Self { fit: Fit::Exact([width, height]), ..self }
+    }
+
+    // The space it takes, following egui's rules.
+    pub fn measure(&self, available: [f32; 2]) -> [f32; 2] {
+        let own =
+            [self.texture.width() as f32 * self.uv[2].abs(), self.texture.height() as f32 * self.uv[3].abs()];
+        let max = self.max_size;
+        let wanted = match self.fit {
+            Fit::Original(scale) => {
+                let size = [own[0] * scale, own[1] * scale];
+                let fits = size[0] <= max[0] && size[1] <= max[1];
+                return if fits { size } else { scaled(size, max, self.keep_aspect) };
+            }
+            Fit::Fraction(part) => [available[0] * part[0], available[1] * part[1]],
+            Fit::Exact(size) => size,
+        };
+        scaled(own, [wanted[0].min(max[0]), wanted[1].min(max[1])], self.keep_aspect)
+    }
+
+    // It responds to clicks without adding a stop to the focus order.
+    pub fn show(&self, ui: &mut Ui) -> Response {
+        let [w, h] = self.measure([ui.available_width(), ui.available_height()]);
+        let rect = ui.allocate(w, h);
+        let r = ui.sense(rect);
+        ui.describe(r, crate::access::IMAGE, self.alt, "");
+        self.paint(&mut ui.canvas, rect);
+        r
+    }
+
+    pub fn paint(&self, canvas: &mut Canvas, rect: Rect) {
+        let back = self.background;
+        if back.0[3] > 0 {
+            canvas.faded(back.alpha(), |c| c.fill(rect, self.radius, back.hex()));
+        }
+        let pivot = [rect.x + rect.w * self.origin[0], rect.y + rect.h * self.origin[1]];
+        let mut d = canvas.draw(rect, 0xffffff, self.radius, 0.0);
+        d.color = self.tint;
+        let placed = Placement { uv: self.uv, angle: self.angle, pivot };
+        canvas.shapes.push(Shape::Texture(d, self.texture.clone(), placed));
+    }
+}
+
+impl Ui {
+    // An image in the space that is left, no larger than its own size.
+    pub fn image(&mut self, texture: &Texture, alt: &str) -> Response {
+        let own = [texture.width() as f32, texture.height() as f32];
+        Image { max_size: own, alt, ..Image::new(texture) }.show(self)
+    }
+}

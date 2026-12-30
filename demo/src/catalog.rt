@@ -13,6 +13,7 @@ pub struct Page {
 pub const SOURCE: &str = "https://github.com/emilk/egui/blob/0.38.1/crates/egui_demo_lib/src/demo/";
 pub const ABOUT: u32 = 0;
 pub const TESTS: usize = 31;
+pub const MORE: usize = 42;
 
 const fn page(
     name: &'static str,
@@ -23,7 +24,7 @@ const fn page(
     Page { name, file, about, show }
 }
 
-pub const PAGES: [Page; 43] = [
+pub const PAGES: [Page; 45] = [
     page("About", "about.rs", "What this is", |_, ui| pages::about::show(ui)),
     page("Band", "band.rs", "An animated waveform drawn as a rotated band", |p, ui| p.band.show(ui)),
     page("Bézier Curve", "paint_bezier.rs", "Drag the control points", |p, ui| p.bezier.show(ui)),
@@ -93,6 +94,8 @@ pub const PAGES: [Page; 43] = [
     page("Window Resize Test", "tests/window_resize_test.rs", "Windows with different contents", |p, ui| {
         p.windows.show(ui)
     }),
+    page("Appearance", "", "Theme, colors, spacing, text size and zoom", |p, ui| p.appearance.show(ui)),
+    page("More Widgets", "", "Buttons, number bases, images and animation", |p, ui| p.extras.show(ui)),
     page("Files", "", "Mac file dialogs and files dropped from the Finder", |p, ui| p.files.show(ui)),
 ];
 

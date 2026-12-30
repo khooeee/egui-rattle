@@ -2,16 +2,6 @@
 #import "Painter.h"
 #import "Snapshot.h"
 
-void eg_edit(uint32_t viewport, uint32_t key);
-
-static uint32_t modifiers(NSEvent *e) {
-    NSEventModifierFlags f = e.modifierFlags;
-    return ((f & NSEventModifierFlagShift) ? 1 : 0) |
-           ((f & NSEventModifierFlagOption) ? 2 : 0) |
-           ((f & NSEventModifierFlagCommand) ? 4 : 0) |
-           ((f & NSEventModifierFlagControl) ? 8 : 0);
-}
-
 @interface EGView ()
 @property (nonatomic, strong) EGPainter *painter;
 @property (nonatomic, strong) id<MTLCommandQueue> queue;
@@ -43,20 +33,6 @@ static uint32_t modifiers(NSEvent *e) {
     return self;
 }
 
-- (id)accessibilityFocusedUIElement {
-    for (NSAccessibilityElement *element in self.accessibilityChildren) {
-        if (element.isAccessibilityFocused) return element;
-    }
-    return [super accessibilityFocusedUIElement];
-}
-
-- (id)accessibilityHitTest:(NSPoint)point {
-    for (NSAccessibilityElement *element in self.accessibilityChildren.reverseObjectEnumerator) {
-        if (NSPointInRect(point, element.accessibilityFrame)) return element;
-    }
-    return [super accessibilityHitTest:point];
-}
-
 - (BOOL)acceptsFirstResponder { return YES; }
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
@@ -77,24 +53,40 @@ static uint32_t modifiers(NSEvent *e) {
         EGView *view = weakView;
         if (!view.frameFn) return;
         const char *bytes = text.UTF8String ?: "";
-        view.frameFn(view.state, event, view.bounds.size.width, view.bounds.size.height,
+        CGSize size = view.logicalSize;
+        view.frameFn(view.state, event, size.width, size.height,
                      bytes, [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
     }];
     self.needsDisplay = YES;
 }
 
+- (void)deliver {
+    NSArray *batch = self.pending;
+    self.pending = [NSMutableArray array];
+    for (void (^event)(void) in batch) event();
+}
+
+// A hidden or minimized window does not draw, so do not wait for a frame.
+- (void)requestClose {
+    [self send:(EGEvent){.kind=CloseRequested} text:nil];
+    dispatch_async(dispatch_get_main_queue(), ^{ [self deliver]; });
+}
+- (BOOL)windowShouldClose:(NSWindow *)window {
+    [self requestClose];
+    return NO;
+}
+
 - (void)mouse:(NSEvent *)e kind:(uint32_t)kind {
-    CGPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    p.y = NSHeight(self.bounds) - p.y;
+    CGPoint p = [self logicalPoint:e.locationInWindow];
     self.pointer = p;
     BOOL aux = kind == AuxDown || kind == AuxUp;
-    CGFloat factor = kind == Wheel && !e.hasPreciseScrollingDeltas ? 20 : 1;
+    CGFloat factor = kind == Wheel && !e.hasPreciseScrollingDeltas ? 20 : 1 / EGZoom();
     [self send:(EGEvent){.kind=kind, .x=p.x, .y=p.y,
         .key=aux ? MAX(1, (uint32_t)e.buttonNumber) : 0,
         .delta=kind == Wheel ? -e.scrollingDeltaY * factor : 0,
         .delta_x=kind == Wheel ? -e.scrollingDeltaX * factor : 0,
         .clicks=kind == Down || kind == Up ? (uint32_t)e.clickCount : 0,
-        .modifiers=modifiers(e), .time_ms=(uint32_t)(uint64_t)(e.timestamp*1000.0)} text:nil];
+        .modifiers=EGModifiers(e), .time_ms=(uint32_t)(uint64_t)(e.timestamp*1000.0)} text:nil];
 }
 - (void)mouseDown:(NSEvent *)e {
     [self cancelComposition];
@@ -108,7 +100,7 @@ static uint32_t modifiers(NSEvent *e) {
 - (void)otherMouseDown:(NSEvent *)e { [self mouse:e kind:AuxDown]; }
 - (void)otherMouseUp:(NSEvent *)e { [self mouse:e kind:AuxUp]; }
 - (void)otherMouseDragged:(NSEvent *)e { [self mouse:e kind:Move]; }
-- (void)flagsChanged:(NSEvent *)e { [self send:(EGEvent){.kind=Key, .modifiers=modifiers(e)} text:nil]; }
+- (void)flagsChanged:(NSEvent *)e { [self send:(EGEvent){.kind=Key, .modifiers=EGModifiers(e)} text:nil]; }
 - (void)mouseMoved:(NSEvent *)e { [self mouse:e kind:Move]; }
 - (void)mouseDragged:(NSEvent *)e { [self mouse:e kind:Move]; }
 - (void)mouseExited:(NSEvent *)e { [self mouse:e kind:Move]; }
@@ -119,60 +111,6 @@ static uint32_t modifiers(NSEvent *e) {
     self.pointer = CGPointMake(-1, -1);
     [self send:(EGEvent){.kind=Blur} text:nil];
 }
-- (void)keyDown:(NSEvent *)e {
-    if (self.hasMarkedText) {
-        if (e.keyCode == 53) { [self cancelComposition]; return; }
-        if (!(e.modifierFlags & NSEventModifierFlagCommand)) {
-            [self interpretKeyEvents:@[e]];
-            return;
-        }
-        [self cancelComposition];
-    }
-    uint32_t key = 0;
-    if (e.modifierFlags & NSEventModifierFlagCommand) {
-        NSString *s = e.charactersIgnoringModifiers.lowercaseString;
-        if ([s isEqual:@"v"]) {
-            eg_edit(self.viewport, PasteKey);
-            return;
-        }
-        if ([s isEqual:@"z"]) key = (e.modifierFlags & NSEventModifierFlagShift) ? RedoKey : UndoKey;
-        if ([s isEqual:@"a"]) key = SelectAll;
-        if ([s isEqual:@"c"]) key = Copy;
-        if ([s isEqual:@"x"]) key = Cut;
-        if (e.keyCode == 123) key = Home;
-        if (e.keyCode == 124) key = End;
-        if (e.keyCode == 126) key = UpKey;
-        if (e.keyCode == 125) key = DownKey;
-        if (e.keyCode == 51) key = Backspace;
-        if (e.keyCode == 117) key = Delete;
-        // Other Command chords reach the app as their letter plus 256.
-        unichar c = s.length == 1 ? [s characterAtIndex:0] : 0;
-        if (!key && c > 32 && c < 127) key = 256 + c;
-        if (!key) { [super keyDown:e]; return; }
-    } else if ([e.characters isEqual:@" "]) {
-        [self send:(EGEvent){.kind=Text, .key=SpaceKey} text:@" "];
-        return;
-    } else {
-        switch (e.keyCode) {
-            case 51: key = Backspace; break;
-            case 117: key = Delete; break;
-            case 123: key = Left; break;
-            case 124: key = Right; break;
-            case 126: key = UpKey; break;
-            case 125: key = DownKey; break;
-            case 115: key = Home; break;
-            case 119: key = End; break;
-            case 116: key = PageUpKey; break;
-            case 121: key = PageDownKey; break;
-            case 48: key = Tab; break;
-            case 36: case 76: key = Enter; break;
-            case 53: key = Escape; break;
-            default: [self interpretKeyEvents:@[e]]; return;
-        }
-    }
-    [self send:(EGEvent){.kind=Key, .key=key,
-        .modifiers=modifiers(e)} text:nil];
-}
 - (void)insertText:(id)text {
     [self insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
 }
@@ -182,17 +120,16 @@ static uint32_t modifiers(NSEvent *e) {
 }
 - (void)drawInMTKView:(MTKView *)view {
     if (!self.frameFn || !self.bounds.size.width || !self.bounds.size.height) return;
-    NSArray *batch = self.pending;
-    self.pending = [NSMutableArray array];
-    for (void (^deliver)(void) in batch) deliver();
+    [self deliver];
     MTLRenderPassDescriptor *pass = view.currentRenderPassDescriptor;
     id<CAMetalDrawable> drawable = view.currentDrawable;
     if (!pass || !drawable) return;
     id<MTLCommandBuffer> commands = [self.queue commandBuffer];
     id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
-    [self.painter begin:encoder size:view.bounds.size pixels:view.drawableSize];
+    CGSize size = self.logicalSize;
+    [self.painter begin:encoder size:size pixels:view.drawableSize];
     EGEvent paint = {.kind=Paint, .viewport=self.viewport, .x=self.pointer.x, .y=self.pointer.y};
-    self.frameFn(self.state, paint, self.bounds.size.width, self.bounds.size.height, "", 0);
+    self.frameFn(self.state, paint, size.width, size.height, "", 0);
     [self.painter end];
     [encoder endEncoding];
     // A measurement pass can contain invisible cells. Leave the last

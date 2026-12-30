@@ -1,0 +1,48 @@
+use crate::{buttons, parity_keys, parity_math, screen, width};
+use egui::{Event, Rect, Ui};
+
+// Prints what the port does for the inputs in tests/reference. Running
+// scripts/compare checks every line against egui itself.
+pub fn run() {
+    pointer();
+    parity_math::run();
+    parity_keys::run();
+}
+
+// The same small generator runs on both sides, so no input files are needed.
+pub struct Dice(pub u32);
+
+impl Dice {
+    pub fn roll(&mut self, sides: u32) -> u32 {
+        self.0 = self.0.wrapping_mul(1103515245).wrapping_add(12345);
+        (self.0 >> 16) % sides
+    }
+}
+
+fn pointer() {
+    let mut ui = Ui::new(width);
+    let mut checked = false;
+    let mut checkbox = false;
+    for line in include_str!("trace.txt").lines().chain(["check"]).chain(include_str!("check.txt").lines()) {
+        if line == "check" {
+            ui = Ui::new(width);
+            checkbox = true;
+            continue;
+        }
+        let v: Vec<u32> = line.split_whitespace().map(|t| t.parse::<u32>().unwrap()).collect();
+        let mut event = Event::at(v[1], v[2] as f32, v[3] as f32);
+        event.time_ms = v[0];
+        let mut result = 0;
+        if checkbox {
+            ui.begin(screen(), event, "");
+            ui.panel(Rect::new(20.0, 15.0, 20.0, 30.0), |ui| {
+                let r = ui.checkbox(&mut checked, "");
+                result = checked as u32 + 2 * r.changed() as u32;
+            });
+            ui.end();
+        } else {
+            result = buttons(&mut ui, event);
+        }
+        println!("trace {} {}", v[0], result);
+    }
+}

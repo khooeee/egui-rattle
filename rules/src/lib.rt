@@ -118,3 +118,62 @@ pub fn panel(span: u32, request: u32, minimum: u32, reserve: u32) -> (u32, u32)
     let size = bound(wanted, scroll_limit(span, reserve));
     (size, span - size)
 }
+
+// Move through a list and around its ends, for the focus and suggestions.
+#[total]
+pub fn cycle(at: usize, count: usize, backwards: bool) -> usize
+    ensures inside { 0 < count → at < count → result < count }
+    ensures next { backwards ≡ false → at + 1 < count → result ≡ at + 1 }
+    ensures back { backwards ≡ true → 0 < at → result + 1 ≡ at }
+    ensures around { backwards ≡ false → at + 1 ≡ count → result ≡ 0 }
+    ensures behind { backwards ≡ true → at ≡ 0 → 0 < count → result + 1 ≡ count }
+{
+    if backwards {
+        if at > 0 {
+            at - 1
+        } else if count > 0 {
+            count - 1
+        } else {
+            0
+        }
+    } else if count > 0 && at < count - 1 {
+        at + 1
+    } else {
+        0
+    }
+}
+
+// How much new text fits in a field with a character limit.
+#[total]
+pub fn fitting(limit: usize, used: usize, wanted: usize) -> usize
+    ensures limited { used ≤ limit → used + result ≤ limit }
+    ensures bounded { result ≤ wanted }
+    ensures kept { used + wanted ≤ limit → result ≡ wanted }
+    ensures full { limit ≤ used → result ≡ 0 }
+{
+    if limit <= used {
+        0
+    } else if limit - used < wanted {
+        limit - used
+    } else {
+        wanted
+    }
+}
+
+// Rows crossed by the arrow and page keys. They stop at the first and last.
+#[total]
+pub fn travel(at: usize, by: usize, last: usize, up: bool) -> usize
+    ensures inside { at ≤ last → result ≤ last }
+    ensures rises { up ≡ true → result ≤ at }
+    ensures falls { up ≡ false → at ≤ last → at ≤ result }
+    ensures up { up ≡ true → by ≤ at → result + by ≡ at }
+    ensures down { up ≡ false → at + by ≤ last → result ≡ at + by }
+{
+    if up {
+        if by < at { at - by } else { 0 }
+    } else if at < last && by < last - at {
+        at + by
+    } else {
+        last
+    }
+}

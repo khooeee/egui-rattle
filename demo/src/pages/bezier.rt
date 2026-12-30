@@ -64,8 +64,7 @@ impl Bezier {
             let at = [area.x + p[0], area.y + p[1]];
             let r = ui.interact(Rect::new(at[0] - RADIUS, at[1] - RADIUS, 2.0 * RADIUS, 2.0 * RADIUS));
             let by = ui.drag_delta(r);
-            let key = if r.focused && ui.event().kind == egui::input::KEY { ui.event().key } else { 0 };
-            let step = match key {
+            let step = match ui.key(r) {
                 egui::input::LEFT => [-4.0, 0.0],
                 egui::input::RIGHT => [4.0, 0.0],
                 egui::input::UP_KEY => [0.0, -4.0],

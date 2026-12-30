@@ -22,7 +22,7 @@ pub struct Colors {
 
 impl Colors {
     pub fn new() -> Self {
-        Self { comment: MUTED, keyword: 0xff7a9c, literal: 0x94caff, text: 0xe5b567, punctuation: MUTED }
+        Self { comment: MUTED, keyword: 0xff7a9c, literal: egui::LINK, text: 0xe5b567, punctuation: MUTED }
     }
 
     pub fn of(&self, token: Token) -> u32 {

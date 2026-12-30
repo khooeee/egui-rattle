@@ -3,8 +3,7 @@
 
 enum { MaxSide = 4096 };
 
-// Straight RGBA pixels, as the portable textures expect.
-static NSData *pixelsOf(NSImage *image, uint32_t w, uint32_t h) {
+NSData *EGPixels(NSImage *image, uint32_t w, uint32_t h) {
     NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)w * h * 4];
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef ctx = CGBitmapContextCreate(data.mutableBytes, w, h, 8, w * 4, space,
@@ -43,7 +42,7 @@ size_t eg_decode(const uint8_t *bytes, size_t length, uint32_t width, uint32_t h
         double fit = MIN(1, MaxSide / MAX(1, MAX(w, h)));
         size[0] = MAX(1, round(w * fit));
         size[1] = MAX(1, round(h * fit));
-        decoded = pixelsOf(image, size[0], size[1]);
+        decoded = EGPixels(image, size[0], size[1]);
         return decoded.length;
     }
 }

@@ -1,0 +1,115 @@
+use crate::width;
+use egui::access::*;
+use egui::input::*;
+use egui::*;
+
+fn screen() -> Rect {
+    Rect::new(0.0, 0.0, 400.0, 300.0)
+}
+
+fn set(id: u32) -> Event {
+    let mut e = Event::at(ACCESS, 0.0, 0.0);
+    e.key = id;
+    e.modifiers = 7;
+    e
+}
+
+fn group<'a>(ui: &'a Ui, role: u32) -> &'a Group {
+    ui.access_groups.iter().find(|g| g.role == role).unwrap()
+}
+
+fn node<'a>(ui: &'a Ui, label: &str) -> &'a Node {
+    ui.accessibility.iter().find(|n| n.label == label).unwrap()
+}
+
+fn groups() {
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    ui.button("Outside");
+    ui.modal(900, 200.0, |ui| {
+        ui.heading("Delete it?");
+        ui.access_group(TOOLBAR, "Answers", |ui| {
+            ui.button("Yes");
+        });
+        ui.access_group(LIST, "Nothing", |_| {});
+    });
+    ui.end();
+    // An open dialog hides what it covers. It is named after its heading, and
+    // an empty group disappears.
+    assert!(ui.accessibility.iter().all(|n| n.label != "Outside"));
+    let dialog = group(&ui, DIALOG);
+    assert_eq!(dialog.label, "Delete it?");
+    assert_eq!(node(&ui, "Delete it?").role, HEADING);
+    let answers = group(&ui, TOOLBAR);
+    assert!(answers.parent == dialog.key && node(&ui, "Yes").parent == answers.key);
+    assert!(ui.access_groups.iter().all(|g| g.role != LIST));
+    // Each group covers its content.
+    let (yes, all) = (node(&ui, "Yes").rect, dialog.rect);
+    assert!(answers.rect.x == yes.x && answers.rect.w == yes.w && answers.rect.h == yes.h);
+    assert!(all.y < yes.y && all.y + all.h >= yes.y + yes.h);
+
+    // Tabs and tables name their role, and every row is a group of its own.
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    let mut tab = 0;
+    ui.tabs(&mut tab, &["One", "Two"]);
+    ui.end();
+    assert_eq!(node(&ui, "Two").parent, group(&ui, TABS).key);
+}
+
+fn values() {
+    let mut ui = Ui::new(width);
+    let (mut volume, mut speed, mut open) = (30u32, 2.0f64, false);
+    let mut show = |ui: &mut Ui, event: Event, text: &str, volume: &mut u32, speed: &mut f64| {
+        ui.begin(screen(), event, text);
+        let a = ui.slider(volume, 100, "%").id;
+        let b = Slider::new(0.5, 8.0).show(ui, speed).id;
+        ui.tree_node("Details", &mut open, |ui| {
+            ui.label("Inside");
+        });
+        ui.end();
+        (a, b)
+    };
+    let (a, b) = show(&mut ui, Event::at(PAINT, 0.0, 0.0), "", &mut volume, &mut speed);
+    let range = |ui: &Ui, id: u32| ui.accessibility.iter().find(|n| n.id == id).unwrap().range;
+    assert_eq!(range(&ui, a), Some(Range { min: 0.0, max: 100.0, now: 30.0 }));
+    assert_eq!(range(&ui, b), Some(Range { min: 0.5, max: 8.0, now: 2.0 }));
+    assert_eq!(node(&ui, "Details").expanded, Some(false));
+
+    // Set a number directly. It stays inside the range, and words do nothing.
+    show(&mut ui, set(a), "75", &mut volume, &mut speed);
+    assert_eq!((volume, speed), (75, 2.0));
+    show(&mut ui, set(a), "900", &mut volume, &mut speed);
+    show(&mut ui, set(b), " 4.5 ", &mut volume, &mut speed);
+    assert_eq!((volume, speed), (100, 4.5));
+    show(&mut ui, set(b), "fast", &mut volume, &mut speed);
+    show(&mut ui, set(b), "NaN", &mut volume, &mut speed);
+    show(&mut ui, set(b), "-1", &mut volume, &mut speed);
+    assert_eq!((volume, speed), (100, 0.5));
+
+    // Pressing a section opens it.
+    let id = node(&ui, "Details").id;
+    let mut press = set(id);
+    press.modifiers = 1;
+    show(&mut ui, press, "", &mut volume, &mut speed);
+    show(&mut ui, Event::at(PAINT, 0.0, 0.0), "", &mut volume, &mut speed);
+    assert_eq!(node(&ui, "Details").expanded, Some(true));
+    assert_eq!(node(&ui, "Inside").role, STATIC_TEXT);
+}
+
+fn announcements() {
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    ui.announce("Saved", false);
+    let said = ui.commands.iter().any(|c| match c {
+        HostCommand::Announce(text, urgent) => text == "Saved" && !urgent,
+        _ => false,
+    });
+    assert!(said);
+}
+
+pub fn run() {
+    groups();
+    values();
+    announcements();
+    println!("Groups, ranges, set values and announcements passed");
+}

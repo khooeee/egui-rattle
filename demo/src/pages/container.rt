@@ -18,7 +18,7 @@ impl Container {
         ui.describe(r, egui::access::BUTTON, "Count", &self.count.to_string());
         let lit = r.hovered || r.focused;
         let stroke = Stroke::new(1.0, Rgba::rgb(if lit { ACCENT } else { egui::LINE }));
-        let fill = Rgba::rgb(if r.held { 0x204942 } else { 0x212a39 });
+        let fill = Rgba::rgb(if r.held { egui::SELECTED } else { 0x212a39 });
         Frame { fill, stroke, ..Frame::canvas() }.paint(ui, slot);
         if r.clicked() {
             self.count += 1;

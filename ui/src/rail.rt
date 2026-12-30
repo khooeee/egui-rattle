@@ -1,0 +1,58 @@
+use crate::{ACCENT, BASE, Event, FG, Handle, LINE, Rect, Response, Ui};
+
+// The geometry of a slider track. Positions run from 0 to 1.
+#[derive(Clone, Copy)]
+pub(crate) struct Rail {
+    pub rect: Rect,
+    pub length: f32,
+    start: f32,
+    half: f32,
+    vertical: bool,
+    handle: Handle,
+}
+
+impl Rail {
+    pub fn new(rect: Rect, vertical: bool, handle: Handle) -> Self {
+        let half = if let Handle::Rect(aspect) = handle { 8.0 * aspect } else { 8.0 };
+        let start = if vertical { rect.y + rect.h - half } else { rect.x + half };
+        let length = (if vertical { rect.h } else { rect.w } - half * 2.0).max(1.0);
+        Self { rect, length, start, half, vertical, handle }
+    }
+
+    pub fn under(&self, e: Event) -> f64 {
+        let along = if self.vertical { self.start - e.y } else { e.x - self.start };
+        (along / self.length).clamp(0.0, 1.0) as f64
+    }
+
+    pub fn knob(&self, t: f32) -> Rect {
+        let at = self.length * t;
+        if self.vertical {
+            Rect::new(self.rect.x + 3.0, self.start - at - self.half, 16.0, self.half * 2.0)
+        } else {
+            Rect::new(self.start + at - self.half, self.rect.y + 3.0, self.half * 2.0, 16.0)
+        }
+    }
+
+    pub fn line(&self, ui: &mut Ui, from: f32, to: f32, fill: bool) {
+        let mut line = Rect::new(self.rect.x + self.half, self.rect.y + 8.0, self.length, 6.0);
+        let mut done = Rect { x: line.x + self.length * from, w: self.length * (to - from), ..line };
+        if self.vertical {
+            line = Rect::new(self.rect.x + 8.0, self.rect.y + self.half, 6.0, self.length);
+            done = Rect { y: self.start - self.length * to, h: self.length * (to - from), ..line };
+        }
+        ui.canvas.fill(line, 3.0, LINE);
+        if fill {
+            ui.canvas.fill(done, 3.0, ACCENT);
+        }
+    }
+
+    pub fn paint_knob(&self, ui: &mut Ui, t: f32, r: Response) {
+        let knob = self.knob(t);
+        let radius = if self.handle == Handle::Circle { 8.0 } else { 2.5 };
+        ui.canvas.fill(knob, radius, if r.held { ACCENT } else { FG });
+        ui.canvas.stroke(knob, radius, BASE, 1.0);
+        if r.lit() || r.focused {
+            ui.canvas.stroke(knob.inset(-2.0), radius + 2.0, ACCENT, 1.0);
+        }
+    }
+}
