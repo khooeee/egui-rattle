@@ -2,20 +2,26 @@
 
 An unofficial, MIT-licensed Rattle port of the interactive [egui 0.38.1 Widget Gallery](https://github.com/emilk/egui/blob/0.38.1/crates/egui_demo_lib/src/demo/widget_gallery.rs) for Apple silicon. It implements the subset of egui used by the gallery. The API and styling differ from upstream.
 
-Rattle owns layout, controls, input, state and drawing commands. A small Objective-C library hosts one AppKit window, measures and rasterizes text with Core Text, and draws with Metal. The app builds without Cargo, Rust crates or wgpu.
+Rattle owns layout, controls, input, state and drawing commands. The Objective-C code hosts one AppKit window, measures and rasterizes text with Core Text, and draws with Metal. The app builds without Cargo, Rust crates or wgpu.
 
 ## Run on a Mac
 
-Use macOS 15 or later, Xcode Command Line Tools and the [Rattle Foundation Mac compiler package](https://github.com/rattle-foundation/rattle/blob/631d6848a021131ca9f3ddd9b4fa436f4c8cc915/rattle/docs/macos.md). The tested build is `0.1.0-ci` at `631d6848a021`. Keep its compiler, dynamic library and library sources together.
+Use an Apple silicon Mac with macOS 15 or later and Xcode Command Line Tools. Install [Rattle MPE](https://github.com/punnerud/rattle-mpe) with Homebrew if `rattle-mac` is missing.
 
-The build looks in `~/.local/opt/rattle-foundation`. To use another package, set `RATTLE_COMPILER` to its directory. This leaves the default `rattle` command alone.
+```sh
+brew install punnerud/rattle/rattle-mpe
+```
+
+From the repository root, build and run the gallery.
 
 ```sh
 scripts/build
 .build/gallery
 ```
 
-For an optimized build use `RELEASE=1 scripts/build`. Keep `libegui.dylib` beside the executable.
+The build uses `rattle-mac` from `PATH` and links the Objective-C code directly into the executable. Build files and the default compiler cache stay in `.build/`. Set `RATTLE_STORE` to reuse an existing MPE cache.
+
+For a release build, use `RELEASE=1 scripts/build`. This enables `-O3` for Objective-C and removes unused code at link time. Both modes use the baseline Rattle backend in the tested Homebrew MPE package (`2026.12.23.3`).
 
 To save the running app’s first Metal frame and exit, use `.build/gallery --snapshot .build/live.png`. The PNG contains only the gallery content at the display’s backing scale. This command opens an AppKit window and requires a Mac desktop session.
 
@@ -54,18 +60,18 @@ The [portable UI](ui/src) assigns interactive controls sequential IDs. Start con
 
 The Metal test saves 14 PNGs under `.build/`. It checks the image dimensions and color channels, then compares the initial screen with the result of Reset after focus clears. The sequence includes text editing, selection, a 480×360 window, scrolling and expanded controls. It supplies events to the Rattle UI directly.
 
-Set `RELEASE=1` for any of these checks to exercise optimized code. The trace uses milliseconds, event kind, x and y. Kinds 0–3 mean paint, move, press and release. It covers overlapping targets, drags, presses outside the widgets and a long hold.
+Set `RELEASE=1` to run any of these checks with release settings. The trace uses milliseconds, event kind, x and y. Kinds 0–3 mean paint, move, press and release. It covers overlapping targets, drags, presses outside the widgets and a long hold.
 
-### Proofs on Linux
+### Optional Linux proofs
 
-With the [Foundation x86-64 Linux preview 4 kit](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.4) on `PATH` and Python 3.11 or later, run the proof from this checkout.
+The Mac build and tests skip this proof step. To check the rules separately on Linux, put the [Foundation x86-64 Linux preview 4 kit](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.4) on `PATH` and use Python 3.11 or later.
 
 ```sh
 cd rules
 cargo-rattle prove
 ```
 
-The [five contracts](rules/src/lib.rt) cover release ownership, consuming a click, clamping a value, stepping a bounded value and computing a scroll limit. The proof covers that library alone. The experimental Mac compiler builds the application with `--unproved`.
+The [five contracts](rules/src/lib.rt) cover release ownership, consuming a click, clamping a value, stepping a bounded value and computing a scroll limit. The proof covers that library alone. The Mac application is built without proofs.
 
 ## License
 
