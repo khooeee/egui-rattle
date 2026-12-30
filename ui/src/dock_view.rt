@@ -1,0 +1,223 @@
+use crate::dock::{Dock, DockAt, Node};
+use crate::input::*;
+use crate::{ACCENT, Axis, BASE, Cursor, FG, LINE, Rect, Side, Ui};
+
+struct Destination {
+    rect: Rect,
+    target: u32,
+    at: DockAt,
+}
+
+struct Frame {
+    seed: u32,
+    drag: Option<(u32, u32)>,
+    dest: Option<Destination>,
+    command: Option<(u32, u32, DockAt)>,
+    // Applied after drawing, so one key press moves by a single tab.
+    focus: Option<u32>,
+}
+
+fn destination(pane: Rect, tabs: &[u32], active: u32, source: u32, x: f32, y: f32) -> Option<Destination> {
+    if !pane.contains(x, y) {
+        return None;
+    }
+    let width = pane.w / tabs.len() as f32;
+    if y - pane.y < 32.0 {
+        let i = (((x - pane.x) / width) as usize).min(tabs.len() - 1);
+        let target = tabs[i];
+        if source == target {
+            return None;
+        }
+        let edge = pane.x + i as f32 * width;
+        let before = x < edge + width * 0.5;
+        return Some(Destination {
+            target,
+            at: if before { DockAt::Before } else { DockAt::After },
+            rect: Rect::new(if before { edge } else { edge + width - 3.0 }, pane.y, 3.0, 32.0),
+        });
+    }
+    let target = if active != source { active } else { *tabs.iter().find(|v| **v != source)? };
+    let dx = (x - pane.x) / pane.w;
+    let dy = (y - pane.y - 32.0) / (pane.h - 32.0);
+    let side = if dx < 0.22 {
+        Some(Side::Left)
+    } else if dx > 0.78 {
+        Some(Side::Right)
+    } else if dy < 0.22 {
+        Some(Side::Top)
+    } else if dy > 0.78 {
+        Some(Side::Bottom)
+    } else {
+        None
+    };
+    if let Some(side) = side {
+        let axis = side.axis();
+        let half = axis.length(pane) * 0.5;
+        let rect = axis.slice(pane, if side.trailing() { half } else { 0.0 }, half);
+        Some(Destination { target, at: DockAt::Split(side), rect })
+    } else if tabs.contains(&source) {
+        None
+    } else {
+        Some(Destination { target, at: DockAt::After, rect: pane.inset(6.0) })
+    }
+}
+
+impl Frame {
+    fn tab(&mut self, ui: &mut Ui, rect: Rect, ids: &[u32], i: usize, active: &mut u32, label: &str) {
+        let id = ids[i];
+        let e = ui.event();
+        let r = ui.interact(rect);
+        if r.held && e.kind == DOWN {
+            self.drag = Some((id, r.id));
+        }
+        if r.clicked() {
+            *active = id;
+        }
+        let key = ui.key(r);
+        if matches!(key, LEFT | RIGHT | UP_KEY | DOWN_KEY) && ids.len() > 1 {
+            let next = if key == LEFT || key == UP_KEY {
+                (i + ids.len() - 1) % ids.len()
+            } else {
+                (i + 1) % ids.len()
+            };
+            if e.modifiers & OPTION != 0 {
+                let side = match key {
+                    LEFT => Side::Left,
+                    RIGHT => Side::Right,
+                    UP_KEY => Side::Top,
+                    _ => Side::Bottom,
+                };
+                self.command = Some((id, ids[next], DockAt::Split(side)));
+            } else if e.modifiers & SHIFT != 0 {
+                self.command = Some((id, ids[next], if next < i { DockAt::Before } else { DockAt::After }));
+            } else {
+                *active = ids[next];
+                ui.with_id(self.seed, *active, |ui| self.focus = Some(ui.next_id()));
+            }
+        }
+        let on = *active == id;
+        ui.describe(r, crate::access::RADIO, label, if on { "1" } else { "0" });
+        if r.hovered {
+            ui.cursor = Cursor::Grab;
+        }
+        ui.canvas.fill(
+            rect,
+            5.0,
+            if on {
+                0x204942
+            } else if r.hovered {
+                0x355064
+            } else {
+                BASE
+            },
+        );
+        if r.focused {
+            ui.canvas.stroke(rect, 5.0, ACCENT, 1.0);
+        }
+        let x = ((rect.w - ui.measure(label, 13.0, true)) * 0.5).max(5.0);
+        ui.canvas.text(
+            Rect::new(rect.x + x, rect.y, rect.w - x - 4.0, rect.h),
+            label,
+            13.0,
+            true,
+            if on { ACCENT } else { FG },
+        );
+    }
+
+    fn draw<'a>(
+        &mut self,
+        node: &mut Node,
+        ui: &mut Ui,
+        rect: Rect,
+        label: &impl Fn(u32) -> &'a str,
+        body: &mut impl FnMut(&mut Ui, u32),
+    ) {
+        match node {
+            Node::Tabs(ids, active) => {
+                if ids.is_empty() {
+                    return;
+                }
+                ui.canvas.fill(rect, 7.0, 0x161e2a);
+                ui.canvas.stroke(rect, 7.0, LINE, 1.0);
+                let pitch = rect.w / ids.len() as f32;
+                for i in 0..ids.len() {
+                    let r = Rect::new(rect.x + pitch * i as f32, rect.y, pitch - 1.0, rect.h.min(32.0));
+                    ui.with_id(self.seed, ids[i], |ui| self.tab(ui, r, ids, i, active, label(ids[i])));
+                }
+                let content = Rect::new(rect.x + 10.0, rect.y + 42.0, rect.w - 20.0, rect.h - 52.0);
+                // The body is keyed by the tab, never the leaf or its position.
+                ui.with_id(self.seed ^ 0x85e01, *active, |ui| ui.panel(content, |ui| body(ui, *active)));
+                if let Some((src, _)) = self.drag {
+                    if let Some(dest) = destination(rect, ids, *active, src, ui.input.x, ui.input.y) {
+                        self.dest = Some(dest);
+                    }
+                }
+            }
+            Node::Split(side, ratio, a, b) => {
+                let axis = side.axis();
+                let space = (axis.length(rect) - 10.0).max(0.0);
+                let min = if axis == Axis::Horizontal { 96 } else { 72 };
+                let minimum = min.min(space as u32 / 2);
+                let mut size = (*ratio * space).round() as u32;
+                let (one, two, r) = ui.divide(rect, *side, &mut size, minimum, minimum, true);
+                if r.changed() && space > 0.0 {
+                    *ratio = size as f32 / space;
+                }
+                self.draw(a, ui, one, label, body);
+                self.draw(b, ui, two, label, body);
+            }
+        }
+    }
+}
+
+impl Dock {
+    pub fn show<'a>(
+        &mut self,
+        ui: &mut Ui,
+        area: Rect,
+        label: impl Fn(u32) -> &'a str,
+        mut body: impl FnMut(&mut Ui, u32),
+    ) {
+        let seed = ui.next_id();
+        if let Some((_, owner)) = self.drag {
+            if ui.input.active != owner && ui.input.released != owner {
+                self.drag = None;
+            }
+        }
+        let mut frame = Frame { seed, drag: self.drag, dest: None, command: None, focus: None };
+        ui.with_id(seed, 0x54ca, |ui| {
+            ui.panel(area, |ui| {
+                frame.draw(&mut self.root, ui, area, &label, &mut body);
+            })
+        });
+        self.drag = frame.drag;
+        if let Some(id) = frame.focus {
+            ui.input.focus = id;
+            ui.request_repaint();
+        }
+        if let Some((tab, owner)) = self.drag {
+            if ui.input.dragged {
+                ui.cursor = Cursor::Grabbing;
+                if let Some(dest) = frame.dest {
+                    if ui.input.released == owner {
+                        frame.command = Some((tab, dest.target, dest.at));
+                    } else {
+                        let alpha = ui.canvas.opacity;
+                        ui.canvas.opacity *= 0.21;
+                        ui.canvas.fill(dest.rect, 5.0, ACCENT);
+                        ui.canvas.opacity = alpha;
+                        ui.canvas.stroke(dest.rect, 5.0, ACCENT, 2.0);
+                    }
+                }
+            }
+            if ui.input.released == owner {
+                self.drag = None;
+            }
+        }
+        if let Some((tab, target, at)) = frame.command {
+            if self.move_tab(tab, target, at) {
+                ui.request_repaint();
+            }
+        }
+    }
+}

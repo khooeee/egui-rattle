@@ -1,0 +1,159 @@
+use crate::width;
+use egui::input::*;
+use egui::{Dock, DockAt, Event, Rect, Side, Ui};
+
+const NAMES: [&str; 5] = ["", "Files", "Editor", "Log", "Help"];
+
+fn area() -> Rect {
+    Rect::new(0.0, 0.0, 600.0, 400.0)
+}
+
+struct Desk {
+    ui: Ui,
+    dock: Dock,
+    text: Vec<String>,
+    ids: Vec<u32>,
+    bodies: Vec<(u32, Rect)>,
+}
+
+impl Desk {
+    fn new(tabs: &[u32]) -> Self {
+        let text = NAMES.iter().map(|s| String::from(*s)).collect();
+        let mut desk =
+            Self { ui: Ui::new(width), dock: Dock::new(tabs), text, ids: vec![0; 5], bodies: Vec::new() };
+        desk.send(Event::at(PAINT, -1.0, -1.0), "");
+        desk
+    }
+
+    fn send(&mut self, event: Event, s: &str) {
+        self.ui.begin(area(), event, s);
+        let (text, ids, bodies) = (&mut self.text, &mut self.ids, &mut self.bodies);
+        bodies.clear();
+        self.dock.show(
+            &mut self.ui,
+            area(),
+            |id| NAMES[id as usize],
+            |ui, id| {
+                bodies.push((id, ui.canvas.clip));
+                ids[id as usize] = ui.text_edit_singleline(&mut text[id as usize], "").id;
+            },
+        );
+        self.ui.end();
+    }
+
+    fn at(&mut self, kind: u32, x: f32, y: f32) {
+        self.send(Event::at(kind, x, y), "");
+    }
+
+    fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
+        self.at(MOVE, from.0, from.1);
+        self.at(DOWN, from.0, from.1);
+        self.at(MOVE, to.0, to.1);
+        self.at(UP, to.0, to.1);
+        self.at(PAINT, to.0, to.1);
+    }
+
+    fn body(&self, id: u32) -> Rect {
+        self.bodies.iter().find(|b| b.0 == id).unwrap().1
+    }
+}
+
+fn model() {
+    let mut dock = Dock::new(&[1, 2, 2, 3]);
+    assert_eq!(dock.group(1).unwrap(), &[1, 2, 3]);
+    assert_eq!(dock.visible(), vec![1]);
+    assert!(dock.move_tab(3, 1, DockAt::Before));
+    assert_eq!(dock.group(1).unwrap(), &[3, 1, 2]);
+    assert!(dock.move_tab(3, 2, DockAt::After));
+    assert_eq!(dock.group(1).unwrap(), &[1, 2, 3]);
+    assert!(dock.move_tab(2, 1, DockAt::Split(Side::Bottom)));
+    assert!(dock.move_tab(3, 2, DockAt::Split(Side::Left)));
+    assert_eq!(dock.visible().len(), 3);
+    assert!(!dock.move_tab(1, 1, DockAt::After) && !dock.move_tab(9, 1, DockAt::After));
+    // Emptying a pane promotes its sibling. The last tab can close too.
+    assert!(dock.close(2) && !dock.close(2));
+    assert_eq!(dock.visible().len(), 2);
+    assert!(dock.add(2, 3) && !dock.add(2, 1) && !dock.add(4, 9));
+    assert_eq!(dock.group(3).unwrap(), &[3, 2]);
+    assert!(dock.close(1) && dock.close(3) && dock.close(2));
+    assert!(dock.visible().is_empty());
+    assert!(dock.add(4, 0) && dock.select(4) && !dock.select(1));
+}
+
+fn pointer() {
+    let mut d = Desk::new(&[1, 2, 3]);
+    let id = d.ids[1];
+    // A click selects. Drop on an edge splits, then on a tab bar rejoins.
+    for kind in [MOVE, DOWN, UP, PAINT] {
+        d.at(kind, 300.0, 15.0);
+    }
+    assert_eq!(d.dock.visible(), vec![2]);
+    d.drag((100.0, 15.0), (590.0, 200.0));
+    assert_eq!(d.dock.visible().len(), 2);
+    assert_eq!(d.dock.group(1).unwrap(), &[1]);
+    assert!(d.body(1).x > d.body(2).x + d.body(2).w);
+    assert_eq!(id, d.ids[1]);
+    // Divider between the two panes.
+    let before = d.body(1).w;
+    d.drag((300.0, 200.0), (400.0, 200.0));
+    assert!((before - d.body(1).w - 100.0).abs() < 2.0);
+    let bar = d.body(2).x + 10.0;
+    d.drag((d.body(1).x + 20.0, 15.0), (bar, 15.0));
+    assert_eq!(d.dock.group(2).unwrap(), &[1, 2, 3]);
+    assert_eq!(id, d.ids[1]);
+    // Focus loss and a drop outside both leave the layout alone.
+    d.at(DOWN, 100.0, 15.0);
+    d.at(MOVE, 590.0, 200.0);
+    d.at(BLUR, 0.0, 0.0);
+    d.at(UP, 590.0, 200.0);
+    d.drag((100.0, 15.0), (700.0, 200.0));
+    assert_eq!(d.dock.visible().len(), 1);
+}
+
+fn keyboard() {
+    let mut d = Desk::new(&[1, 2, 3]);
+    let mut key = Event::at(KEY, 0.0, 0.0);
+    key.key = TAB;
+    d.send(key, "");
+    key.key = RIGHT;
+    d.send(key, "");
+    d.send(key, "");
+    assert_eq!(d.dock.visible(), vec![3]);
+    key.modifiers = SHIFT;
+    key.key = LEFT;
+    d.send(key, "");
+    assert_eq!(d.dock.group(1).unwrap(), &[1, 3, 2]);
+    key.modifiers = OPTION;
+    key.key = DOWN_KEY;
+    d.send(key, "");
+    d.at(PAINT, -1.0, -1.0);
+    assert_eq!(d.dock.visible().len(), 2);
+    assert!(d.body(3).y > d.body(d.dock.visible()[0]).y || d.body(3).y > 200.0);
+}
+
+fn edits() {
+    // A field keeps its text, selection and undo history as its tab moves.
+    let mut d = Desk::new(&[1, 2]);
+    let b = d.body(1);
+    for kind in [MOVE, DOWN, UP] {
+        d.at(kind, b.x + 200.0, b.y + 12.0);
+    }
+    d.send(Event::at(TEXT, 0.0, 0.0), " now");
+    assert_eq!(d.text[1].as_str(), "Files now");
+    let id = d.ids[1];
+    assert!(d.dock.move_tab(1, 2, DockAt::Split(Side::Top)));
+    d.at(PAINT, -1.0, -1.0);
+    let mut undo = Event::at(KEY, 0.0, 0.0);
+    undo.key = UNDO;
+    d.send(undo, "");
+    assert_eq!(d.text[1].as_str(), "Files");
+    assert_eq!(d.ui.selection(id).unwrap(), (5, 5));
+}
+
+pub fn run() {
+    model();
+    pointer();
+    keyboard();
+    edits();
+    println!("Docking by pointer and keyboard passed");
+}
