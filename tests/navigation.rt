@@ -79,6 +79,35 @@ fn clusters() {
     assert_eq!(p.text, "b🇳🇿");
 }
 
+// Where Option-arrows stop in a Mac text view, from both ends.
+fn stops() {
+    for (text, right, left) in [
+        ("one two\nthree (a+b)", [3, 7, 13, 16], [17, 15, 8, 4]),
+        ("www.site.com 3.14 x", [12, 17, 19, 19], [18, 13, 0, 0]),
+        ("can't snake_case a-b", [5, 16, 18, 20], [19, 17, 6, 0]),
+        ("e.g. foo.bar(x) y", [3, 12, 14, 17], [16, 13, 5, 0]),
+    ] {
+        let mut p = Pad::new(text, 60, TextEdit::multiline(92.0));
+        p.key(DOWN_KEY, COMMAND);
+        for at in left {
+            p.key(LEFT, OPTION);
+            assert_eq!(p.cursor(), at, "left in {}", text);
+        }
+        p.key(UP_KEY, COMMAND);
+        for at in right {
+            p.key(RIGHT, OPTION);
+            assert_eq!(p.cursor(), at, "right in {}", text);
+        }
+    }
+    // Command-arrows stay at the edge of a line, and Command-Delete joins it.
+    let mut p = Pad::new("one\ntwo", 40, TextEdit::multiline(92.0));
+    p.key(HOME, 0);
+    p.key(LEFT, COMMAND);
+    assert_eq!(p.cursor(), 4);
+    p.key(BACKSPACE, COMMAND);
+    assert_eq!(p.text, "onetwo");
+}
+
 fn words() {
     let mut p = Pad::new("One can't  naïve\nthree four", 40, TextEdit::multiline(92.0));
     p.key(UP_KEY, COMMAND);
@@ -182,6 +211,7 @@ fn privacy() {
 pub fn run() {
     clusters();
     words();
+    stops();
     wrapping();
     privacy();
     println!("Grapheme edits, word movement, click selection, soft wrapping and masks passed");

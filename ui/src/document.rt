@@ -192,7 +192,11 @@ impl Editor {
                 let mut end = b;
                 if a == b && event.key != CUT {
                     let forward = event.key == DELETE;
-                    let target = self.adjacent(text, event.modifiers, forward);
+                    let mut target = self.adjacent(text, event.modifiers, forward);
+                    if target == a {
+                        // Already at the edge of the line, so join it.
+                        target = self.rows.step(text, a, forward, false);
+                    }
                     start = a.min(target);
                     end = b.max(target);
                 }

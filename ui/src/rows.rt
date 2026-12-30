@@ -105,7 +105,7 @@ impl Rows {
         (self.floor(self.words.at(i - 1)), self.ceil(self.words.at(i)))
     }
 
-    // Option-arrows skip separators, then cross one Unicode word.
+    // Option-arrows skip separators and line breaks, then cross one word.
     pub fn step(&self, s: &str, at: usize, forward: bool, word: bool) -> usize {
         if !word {
             let i = self.index(at);
@@ -116,10 +116,7 @@ impl Rows {
         while if forward { pos < s.len() } else { pos > 0 } {
             let (a, b) = self.word(if forward { pos } else { pos - 1 });
             pos = if forward { b } else { a };
-            let piece = &s[a..b];
-            if piece.contains('\n')
-                || piece.chars().any(|c| !c.is_whitespace() && !c.is_ascii_punctuation() || c == '_')
-            {
+            if s[a..b].chars().any(|c| !c.is_whitespace() && !c.is_ascii_punctuation() || c == '_') {
                 break;
             }
         }

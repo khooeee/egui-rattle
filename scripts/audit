@@ -1,46 +1,110 @@
 #!/usr/bin/env python3
-"""Check the two upstream registry lists against the port's behavior inventory."""
+"""Check the gallery inventory and the API comparison against an egui 0.38.1 checkout."""
 from collections import Counter
 from pathlib import Path
 import argparse
 import re
 
-root = Path(__file__).resolve().parents[1]
-parser = argparse.ArgumentParser()
-parser.add_argument("upstream", type=Path, nargs="?", default=root / ".build/upstream",
-                    help="path to a checkout of egui 0.38.1")
-args = parser.parse_args()
-registry = args.upstream / "crates/egui_demo_lib/src/demo/demo_app_windows.rs"
-if not registry.is_file():
-    parser.error("pass a path to the egui 0.38.1 source tree")
-source = registry.read_text()
-audit = (root / "PARITY.md").read_text()
-for name, title in [("demos", "Demo"), ("tests", "Diagnostic")]:
-    section = source.split(f"{name}: DemoGroup::new(vec![", 1)[1].split("]),", 1)[0]
-    expected = re.findall(r"Box::<[\w:]+::(\w+)>::default\(\)", section)
-    table = audit.split(f"## {title} inventory", 1)[1].split("\n## ", 1)[0]
-    documented = re.findall(r"^\| (\w+) \|", table, flags=re.M)
-    if not expected or Counter(documented) != Counter(expected):
-        raise SystemExit(f"{name}: missing {Counter(expected)-Counter(documented)}, "
-                         f"unexpected {Counter(documented)-Counter(expected)}")
-    print(f"Accounted for {len(expected)} upstream {name}")
+ROOT = Path(__file__).resolve().parents[1]
+CRATES = ["emath", "ecolor", "epaint", "egui", "egui_extras", "eframe"]
+# Pages with no upstream screen: About leads the sidebar and these end it.
+EXTRA = [("Appearance", ""), ("More Widgets", ""), ("Files", "")]
 
-# Check that the runnable catalogue also links every entry to the right
-# version of its source. About and the Mac-only Files page are outside it.
-catalog = (root / "demo/src/catalog.rt").read_text()
-pages = re.findall(r'\bpage\(\s*"([^"]+)",\s*"([^"]*)"', catalog)
-if len({p[0] for p in pages}) != len(pages):
-    raise SystemExit("page names must be unique")
-registered = []
-for title in ["Demo", "Diagnostic"]:
-    table = audit.split(f"## {title} inventory", 1)[1].split("\n## ", 1)[0]
-    registered.extend(re.findall(r"^\| (\w+) \| ([^|]+?) \|", table, flags=re.M))
-if len(pages) != len(registered) + 2 or pages[0] != ("About", "about.rs") or pages[-1] != ("Files", ""):
-    raise SystemExit("expected About, the registered pages and Files")
-for (label, file), (screen, documented_label) in zip(pages[1:-1], registered):
-    if label != documented_label:
-        raise SystemExit(f"{screen}: expected {label}, found {documented_label}")
-    path = registry.parent / file
-    if not path.is_file() or not re.search(rf"\bstruct\s+{screen}\b", path.read_text()):
-        raise SystemExit(f"{label}: expected {screen} in {file}")
-print(f"Matched {len(registered)} gallery pages to their upstream sources")
+
+def table(text, title):
+    return text.split(f"## {title}", 1)[1].split("\n## ", 1)[0]
+
+
+def check_inventory(registry, parity):
+    source = registry.read_text()
+    for name, title in [("demos", "Demo"), ("tests", "Diagnostic")]:
+        section = source.split(f"{name}: DemoGroup::new(vec![", 1)[1].split("]),", 1)[0]
+        expected = Counter(re.findall(r"Box::<[\w:]+::(\w+)>::default\(\)", section))
+        documented = Counter(re.findall(r"^\| (\w+) \|", table(parity, f"{title} inventory"), flags=re.M))
+        if not expected or documented != expected:
+            raise SystemExit(f"{name}: missing {expected - documented}, unexpected {documented - expected}")
+        print(f"Accounted for {expected.total()} upstream {name}")
+
+
+def check_catalog(registry, parity):
+    """Every gallery page links to the right version of its source."""
+    pages = re.findall(r'\bpage\(\s*"([^"]+)",\s*"([^"]*)"', (ROOT / "demo/src/catalog.rt").read_text())
+    if len({p[0] for p in pages}) != len(pages):
+        raise SystemExit("page names must be unique")
+    registered = []
+    for title in ["Demo", "Diagnostic"]:
+        registered += re.findall(r"^\| (\w+) \| ([^|]+?) \|", table(parity, f"{title} inventory"), flags=re.M)
+    if pages[0] != ("About", "about.rs") or pages[-len(EXTRA):] != EXTRA:
+        raise SystemExit("expected About first and the Mac pages last")
+    pages = pages[1:-len(EXTRA)]
+    if len(pages) != len(registered):
+        raise SystemExit(f"expected {len(registered)} registered pages, found {len(pages)}")
+    for (label, file), (screen, documented) in zip(pages, registered):
+        if label != documented:
+            raise SystemExit(f"{screen}: expected {label}, found {documented}")
+        path = registry.parent / file
+        if not path.is_file() or not re.search(rf"\bstruct\s+{screen}\b", path.read_text()):
+            raise SystemExit(f"{label}: expected {screen} in {file}")
+    print(f"Matched {len(registered)} gallery pages to their upstream sources")
+
+
+def port_names():
+    """Public functions by file and by the type they belong to, plus fields."""
+    names = set()
+    for path in [*ROOT.glob("ui/src/*.rt"), *ROOT.glob("mac/*.rt"), ROOT / "rules/src/lib.rt"]:
+        stem = "rules" if path.parent.parent.name == "rules" else path.stem
+        names.add(path.name)
+        owner = None
+        for line in path.read_text().splitlines():
+            if found := re.match(r"(?:pub(?:\(crate\))? )?impl(?:<.*?>)? (?:[\w:<>', ]+ for )?(?:crate::)?(\w+)", line):
+                owner = found[1]
+            elif found := re.match(r"pub (?:struct|enum|trait) (\w+)", line):
+                owner = found[1]
+                names.add(owner)
+            elif line.startswith("}"):
+                owner = None
+            elif found := re.match(r"\s*pub fn (\w+)", line):
+                names.add(f"{owner}::{found[1]}" if owner and line[0] == " " else f"{stem}.{found[1]}")
+            elif owner and (found := re.match(r"    pub (\w+):", line)):
+                names.add(f"{owner}.{found[1]}")
+    return names
+
+
+def check_api(upstream):
+    """Every upstream module has one row, and every Rattle name in it exists."""
+    public = re.compile(r"^\s*pub (?:const fn|unsafe fn|async fn|fn|struct|enum|trait|type|const) ", re.M)
+    modules = {str(path.relative_to(upstream / "crates")) for crate in CRATES
+               for path in (upstream / "crates" / crate / "src").rglob("*.rs") if public.search(path.read_text())}
+    names, listed, missing = port_names(), Counter(), []
+    for row in re.findall(r"^\| (`.+?) \| (.+?) \| (.*?) ?\|$", (ROOT / "docs/API.md").read_text(), flags=re.M):
+        for pattern in re.findall(r"`([^`]+)`", row[0]):
+            found = {m for m in modules if re.fullmatch(re.escape(pattern).replace(r"\*", "[^/]*"), m)}
+            missing += [] if found else [f"no upstream module matches {pattern}"]
+            listed.update(found)
+        if row[1] == "—":
+            missing += [] if row[2] else [f"{row[0]} needs a reason"]
+        for name in re.findall(r"`([^`]+)`", row[1]):
+            full = re.sub(r"^ui\.", "Ui::", re.sub(r"^canvas\.", "Canvas::", name))
+            missing += [] if full in names else [f"{name} is not public in the port"]
+    missing += [f"{m} is not listed" for m in sorted(modules - set(listed))]
+    missing += [f"{m} is listed {n} times" for m, n in listed.items() if n > 1]
+    if missing:
+        raise SystemExit("\n".join(missing))
+    print(f"Accounted for {len(modules)} upstream modules")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("upstream", type=Path, nargs="?", default=ROOT / ".build/upstream",
+                        help="path to a checkout of egui 0.38.1")
+    upstream = parser.parse_args().upstream
+    registry = upstream / "crates/egui_demo_lib/src/demo/demo_app_windows.rs"
+    if not registry.is_file():
+        parser.error("pass a path to the egui 0.38.1 source tree")
+    parity = (ROOT / "PARITY.md").read_text()
+    check_inventory(registry, parity)
+    check_catalog(registry, parity)
+    check_api(upstream)
+
+
+main()

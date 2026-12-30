@@ -6,10 +6,7 @@ impl Editor {
     pub fn adjacent(&self, text: &str, flags: u32, forward: bool) -> usize {
         if flags & COMMAND != 0 {
             let line = self.rows.lines[self.rows.row(self.cursor, self.previous)];
-            let end = if forward { line.end } else { line.start };
-            if self.cursor != end {
-                return end;
-            }
+            return if forward { line.end } else { line.start };
         }
         self.rows.step(text, self.cursor, forward, flags & OPTION != 0)
     }

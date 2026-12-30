@@ -1,0 +1,57 @@
+use egui::{Curve, Rect, RectAlign, Rgba, from_hsv, to_hsv};
+
+pub fn run() {
+    aim();
+    easing();
+    placement();
+    color();
+}
+
+// Smart aim over symmetric, signed and fractional ranges.
+fn aim() {
+    for scale in [0.001, 1.0, 250.0] {
+        for i in -64..=64 {
+            let low = (i as f64 - 0.25) * scale;
+            let high = (i as f64 + 1.25) * scale;
+            println!("trace aim {:.8}", egui::number::simplest(low, high));
+        }
+    }
+}
+
+// Four digits, cut where these curves never land, so that the last bit of a
+// float cannot change the text.
+fn digits(v: f32) -> i32 {
+    (v * 10000.0 + 0.3).floor() as i32
+}
+
+fn easing() {
+    for (n, curve) in Curve::ALL.iter().enumerate() {
+        for i in 0..=20 {
+            let t = i as f32 / 20.0;
+            let (a, b, c) = (curve.ease_in(t), curve.ease_out(t), curve.ease_in_out(t));
+            println!("trace ease {} {} {} {} {}", n, i, digits(a), digits(b), digits(c));
+        }
+    }
+}
+
+fn placement() {
+    let parent = Rect::new(100.0, 80.0, 60.0, 24.0);
+    for (align, name) in RectAlign::PRESETS {
+        for (w, h, gap) in [(40.0, 10.0, 0.0), (90.0, 70.0, 4.0), (60.0, 24.0, 7.5)] {
+            let r = align.place(parent, [w, h], gap);
+            println!("trace place {} {:.2} {:.2} {:.2} {:.2}", name, r.x, r.y, r.w, r.h);
+        }
+    }
+}
+
+fn color() {
+    for r in [0u8, 51, 128, 200, 255] {
+        for g in [0u8, 77, 128, 255] {
+            for b in [0u8, 30, 128, 255] {
+                let hsv = to_hsv(Rgba([r, g, b, 255]));
+                let back = from_hsv(hsv, 255);
+                println!("trace hsv {:.4} {:.4} {:.4} {:?}", hsv[0], hsv[1], hsv[2], &back.0[..3]);
+            }
+        }
+    }
+}
