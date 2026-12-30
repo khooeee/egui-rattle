@@ -1,0 +1,84 @@
+#![dialect(Rust)]
+use egui::input::ENTER;
+use egui::{Button, ScrollArea, Ui};
+
+// A list that is still there the next time you open the app.
+struct Todo {
+    items: Vec<(bool, String)>,
+    draft: String,
+    list: ScrollArea,
+}
+
+impl Todo {
+    fn load() -> Self {
+        let saved = egui_mac::load("todo.items").unwrap_or_default();
+        let items = saved.lines().filter(|l| l.len() > 1);
+        Self {
+            items: items.map(|l| (l.starts_with('x'), String::from(&l[1..]))).collect(),
+            draft: String::new(),
+            list: ScrollArea::new(),
+        }
+    }
+
+    fn save(&self) {
+        let mut text = String::new();
+        for (done, item) in &self.items {
+            text.push(if *done { 'x' } else { '-' });
+            text.push_str(item);
+            text.push('\n');
+        }
+        egui_mac::save("todo.items", &text);
+    }
+
+    fn show(&mut self, ui: &mut Ui) {
+        ui.heading("To do");
+        let field = ui.text_edit_singleline(&mut self.draft, "What’s next?");
+        // Enter leaves a single-line field. Tab and clicks do too.
+        let entered = field.lost_focus() && ui.event().key == ENTER;
+        let ready = !self.draft.trim().is_empty();
+        let mut changed = false;
+        ui.row(|ui| {
+            ui.enabled_if(ready, |ui| {
+                if ui.button("Add").clicked() || (entered && ready) {
+                    self.items.push((false, String::from(self.draft.trim())));
+                    self.draft.clear();
+                    ui.focus(field.id);
+                    changed = true;
+                }
+            });
+            let left = self.items.iter().filter(|i| !i.0).count();
+            ui.weak(&format!("{} left", left));
+        });
+        ui.separator();
+        let area = ui.remaining();
+        let mut removed = None;
+        self.list.show(ui, area, |ui| {
+            for (i, item) in self.items.iter_mut().enumerate() {
+                let (done, text) = item;
+                ui.sides(
+                    |ui| changed |= ui.checkbox(done, text).changed(),
+                    |ui| {
+                        let button = Button { small: true, quiet: true, ..Button::new("Remove") }.show(ui);
+                        ui.accessible_label(button, &format!("Remove {}", text));
+                        if button.clicked() {
+                            removed = Some(i);
+                        }
+                    },
+                );
+            }
+        });
+        if let Some(i) = removed {
+            self.items.remove(i);
+        }
+        if changed || removed.is_some() {
+            self.save();
+        }
+    }
+}
+
+fn main() -> u8 {
+    let mut todo = Todo::load();
+    egui_mac::run_sized("To Do", [420, 560], |ui| {
+        ui.panel(ui.screen().inset(20.0), |ui| todo.show(ui));
+    })
+}

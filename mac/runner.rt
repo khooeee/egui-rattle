@@ -89,9 +89,10 @@ pub fn run<F: FnMut(&mut Ui)>(title: &str, show: F) -> u8 {
 }
 
 pub fn run_sized<F: FnMut(&mut Ui)>(title: &str, size: [u32; 2], show: F) -> u8 {
+    let size = [size[0] as f32, size[1] as f32];
     let options = WindowOptions {
-        size: [size[0] as f32, size[1] as f32],
-        min_size: [480.0, 360.0],
+        size,
+        min_size: [size[0].min(480.0), size[1].min(360.0)],
         ..WindowOptions::new(title)
     };
     run_with(options, show)

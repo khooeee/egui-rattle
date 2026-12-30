@@ -1,0 +1,159 @@
+#![dialect(Rust)]
+use egui::{FileDialog, Shortcut, TextEdit, Ui, ViewportCommand, WindowOptions};
+
+const OPEN: u32 = 1;
+const SAVE: u32 = 2;
+const QUESTION: u32 = 3;
+
+// A small text editor that asks before it loses your changes.
+struct Notes {
+    path: Option<String>,
+    text: String,
+    saved: String,
+    problem: String,
+    asking: bool,
+    // Quit once the file has been saved.
+    leaving: bool,
+}
+
+impl Notes {
+    fn new() -> Self {
+        Self {
+            path: None,
+            text: String::new(),
+            saved: String::new(),
+            problem: String::new(),
+            asking: false,
+            leaving: false,
+        }
+    }
+
+    fn changed(&self) -> bool {
+        self.text != self.saved
+    }
+
+    fn open(&mut self, ui: &mut Ui, path: String) {
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                self.saved = text.clone();
+                self.text = text;
+                self.path = Some(path);
+                self.problem.clear();
+                ui.clear_editor_memory();
+            }
+            Err(_) => self.problem = format!("Could not read {}", path),
+        }
+    }
+
+    fn save(&mut self, ui: &mut Ui) {
+        let Some(path) = self.path.clone() else {
+            ui.save_file(SAVE, "Notes.txt");
+            return;
+        };
+        if std::fs::write(&path, &self.text).is_ok() {
+            self.saved = self.text.clone();
+            self.problem.clear();
+            if self.leaving {
+                ui.close_viewport(0);
+            }
+        } else {
+            self.problem = format!("Could not write {}", path);
+            self.leaving = false;
+        }
+    }
+
+    fn files(&mut self, ui: &mut Ui) {
+        if let Some(path) = ui.chosen_files(OPEN).and_then(|mut paths| paths.pop()) {
+            self.open(ui, path);
+        }
+        if let Some(mut paths) = ui.chosen_files(SAVE) {
+            match paths.pop() {
+                Some(path) => {
+                    self.path = Some(path);
+                    self.save(ui);
+                }
+                None => self.leaving = false,
+            }
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui) {
+        self.files(ui);
+        let mut save = ui.consume(Shortcut::command('s'));
+        let mut open = ui.consume(Shortcut::command('o'));
+        ui.row(|ui| {
+            // Opening would replace what has not been saved.
+            ui.enabled_if(!self.changed(), |ui| open |= ui.button("Open…").clicked());
+            ui.enabled_if(self.changed(), |ui| save |= ui.button("Save").clicked());
+            let name = self.path.as_ref().and_then(|p| p.rsplit('/').next()).unwrap_or("Untitled");
+            ui.weak(&format!("{}{}", name, if self.changed() { " (edited)" } else { "" }));
+        });
+        if open && !self.changed() {
+            let types = ["txt", "md"].iter().map(|t| String::from(*t)).collect();
+            let title = String::from("Open a note");
+            ui.open_files(OPEN, FileDialog { title, types, multiple: false, folders: false });
+        }
+        if save {
+            self.save(ui);
+        }
+        if !self.problem.is_empty() {
+            ui.strong(&self.problem);
+        }
+        let area = ui.remaining();
+        let rows = TextEdit { inset: [10.0, 8.0], ..TextEdit::multiline(area.h) };
+        ui.text_edit(&mut self.text, "Write something", rows);
+        self.question(ui);
+    }
+
+    fn question(&mut self, ui: &mut Ui) {
+        if ui.close_requested() && self.changed() {
+            ui.keep_open();
+            self.asking = true;
+        }
+        if !self.asking {
+            return;
+        }
+        let mut done = false;
+        let dismissed = ui.modal(QUESTION, 340.0, |ui| {
+            ui.heading("Save changes?");
+            ui.paragraph("Your changes are lost if you don’t save them.");
+            ui.sides(
+                |ui| {
+                    if ui.button("Don’t save").clicked() {
+                        ui.close_viewport(0);
+                    }
+                },
+                |ui| {
+                    if ui.button("Save").clicked() {
+                        self.leaving = true;
+                        self.save(ui);
+                        done = true;
+                    }
+                    done |= ui.button("Cancel").clicked();
+                },
+            );
+        });
+        if dismissed || done {
+            self.asking = false;
+        }
+    }
+}
+
+fn main() -> u8 {
+    let mut notes = Notes::new();
+    let mut title = String::new();
+    let options = WindowOptions {
+        size: [620.0, 520.0],
+        min_size: [360.0, 260.0],
+        saved_as: String::from("notes"),
+        ..WindowOptions::new("Notes")
+    };
+    egui_mac::run_with(options, |ui| {
+        ui.panel(ui.screen().inset(12.0), |ui| notes.show(ui));
+        let name = notes.path.as_ref().and_then(|p| p.rsplit('/').next()).unwrap_or("Notes");
+        if title != name {
+            title = String::from(name);
+            ui.send_viewport(0, ViewportCommand::Title(title.clone()));
+        }
+    })
+}

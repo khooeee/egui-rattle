@@ -1,0 +1,65 @@
+#![dialect(Rust)]
+use egui::{ACCENT, Frame, LINE, MUTED, Rect, Slider, Stroke, Ui};
+
+// Draws its own chart. Drag it sideways to move along the wave.
+struct Plot {
+    waves: f64,
+    height: f64,
+    offset: f32,
+    running: bool,
+}
+
+impl Plot {
+    fn at(&self, t: f32) -> f32 {
+        let turn = std::f32::consts::TAU * (t * self.waves as f32 + self.offset);
+        turn.sin() * self.height as f32
+    }
+
+    fn show(&mut self, ui: &mut Ui) {
+        ui.heading("Wave");
+        Slider::new(0.5, 12.0).text("Waves").show(ui, &mut self.waves);
+        Slider::new(0.0, 1.0).text("Height").show(ui, &mut self.height);
+        ui.checkbox(&mut self.running, "Animate");
+        let area = ui.remaining();
+        self.chart(ui, area);
+        if self.running && ui.event().kind == egui::input::PAINT {
+            self.offset += 0.01;
+            ui.request_repaint();
+        }
+    }
+
+    fn chart(&mut self, ui: &mut Ui, area: Rect) {
+        let plot = ui.interact(area);
+        ui.describe(plot, egui::access::IMAGE, "Chart of the wave", "");
+        self.offset -= ui.drag_delta(plot)[0] / area.w * self.waves as f32;
+        Frame::canvas().paint(ui, area);
+        let middle = area.y + area.h * 0.5;
+        let reach = area.h * 0.45;
+        for i in 1..4 {
+            let x = area.x + area.w * i as f32 / 4.0;
+            ui.canvas.vline(x, [area.y, area.y + area.h], 1.0, LINE);
+        }
+        ui.canvas.hline([area.x, area.x + area.w], middle, 1.0, LINE);
+        let count = (area.w / 2.0) as usize;
+        let mut points = Vec::new();
+        for i in 0..=count {
+            let t = i as f32 / count as f32;
+            points.push([area.x + t * area.w, middle - self.at(t) * reach]);
+        }
+        let accent = ui.canvas.rgba(ACCENT);
+        ui.canvas.path(&points, false, accent, Stroke::new(2.5, accent));
+        if plot.hovered {
+            let [x, _] = ui.pointer();
+            let value = self.at((x - area.x) / area.w);
+            ui.canvas.circle([x, middle - value * reach], 4.0, ACCENT);
+            ui.text_at([x, area.y + 8.0], [0.5, 0.0], &format!("{:.2}", value), 13.0, MUTED);
+        }
+    }
+}
+
+fn main() -> u8 {
+    let mut plot = Plot { waves: 3.0, height: 0.8, offset: 0.0, running: false };
+    egui_mac::run_sized("Wave", [680, 480], |ui| {
+        ui.panel(ui.screen().inset(20.0), |ui| plot.show(ui));
+    })
+}

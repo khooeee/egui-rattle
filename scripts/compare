@@ -1,12 +1,18 @@
 #!/bin/bash
+# Run the headless suite, then compare what it did with egui 0.38.1 itself.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-# The same timestamped pointer events feed both egui implementations.
+mkdir -p .build
+reference=tests/reference
+cargo build --quiet --locked --manifest-path $reference/Cargo.toml &
+pid=$!
 scripts/build tests
+wait $pid
+$reference/target/debug/egui-reference > .build/egui.trace &
+pid=$!
 .build/tests > .build/tests.log
-sed -n '/^trace /!p' .build/tests.log
+wait $pid
+sed '/^trace /d' .build/tests.log
 sed -n 's/^trace //p' .build/tests.log > .build/rattle.trace
-cargo run --quiet --locked --manifest-path tests/reference/Cargo.toml > .build/egui.trace
 diff -u .build/egui.trace .build/rattle.trace
-echo "Pointer, checkbox and slider aim traces match egui 0.38.1"
+echo "All $(wc -l < .build/egui.trace | tr -d ' ') results match egui 0.38.1"
