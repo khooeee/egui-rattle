@@ -87,6 +87,9 @@ impl Ui {
     pub fn text_edit(&mut self, text: &mut String, hint: &str, options: TextEdit) -> Response {
         let rect = self.allocate(self.available_width(), options.height.max(32.0));
         let mut r = self.interact(rect);
+        if r.hovered || r.held {
+            self.cursor = crate::Cursor::Text;
+        }
         let area = Rect::new(rect.x + 9.0, rect.y + 6.0, (rect.w - 18.0).max(1.0), rect.h - 12.0);
         let event = self.event();
         let mut ed = match self.editors.iter().position(|ed| ed.id == r.id) {

@@ -2,6 +2,8 @@
 
 pub mod access;
 mod collections;
+mod cursor;
+pub use cursor::Cursor;
 mod desktop;
 pub use desktop::{Theme, ViewportCommand};
 mod document;
@@ -18,10 +20,14 @@ pub mod input;
 mod layout;
 mod overlay;
 mod paint;
+mod panel;
+pub use panel::{Panel, Side};
 mod scroll;
 mod scroll_state;
 pub use scroll_state::Scroll;
 mod slider;
+mod strip;
+pub use strip::{Axis, Track, distribute};
 pub mod text;
 mod ui;
 mod widgets;

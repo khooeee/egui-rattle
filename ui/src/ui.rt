@@ -23,6 +23,7 @@ impl Layout {
 
 pub struct Ui {
     pub canvas: Canvas,
+    pub cursor: crate::Cursor,
     pub accessibility: Vec<crate::access::Node>,
     pub viewports: Vec<crate::ViewportCommand>,
     screen: Rect,
@@ -53,6 +54,7 @@ impl Ui {
         let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
         Self {
             canvas: Canvas::new(empty),
+            cursor: crate::Cursor::Arrow,
             accessibility: Vec::new(),
             viewports: Vec::new(),
             screen: empty,
@@ -81,6 +83,7 @@ impl Ui {
 
     pub fn begin(&mut self, screen: Rect, event: Event, text: &str) {
         self.screen = screen;
+        self.cursor = crate::Cursor::Arrow;
         self.viewports.clear();
         self.accessibility.clear();
         self.time_ms = event.time_ms;

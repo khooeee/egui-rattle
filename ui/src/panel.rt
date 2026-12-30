@@ -1,0 +1,150 @@
+use crate::input::*;
+use crate::{ACCENT, Axis, BASE, Cursor, FG, LINE, Rect, Ui};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Side {
+    pub fn axis(self) -> Axis {
+        match self {
+            Self::Left | Self::Right => Axis::Horizontal,
+            Self::Top | Self::Bottom => Axis::Vertical,
+        }
+    }
+    pub fn trailing(self) -> bool {
+        matches!(self, Self::Right | Self::Bottom)
+    }
+}
+
+pub struct Panel {
+    pub side: Side,
+    pub size: u32,
+    pub minimum: u32,
+    pub reserve: u32,
+    pub collapsed: bool,
+    pub resizable: bool,
+}
+
+impl Panel {
+    pub fn new(side: Side, size: u32) -> Self {
+        Self { side, size, minimum: 60, reserve: 80, collapsed: false, resizable: true }
+    }
+
+    // Carve this panel from the remaining space. A collapsed panel keeps
+    // its preferred extent for the next time the user expands it.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        remaining: &mut Rect,
+        title: &str,
+        body: impl FnOnce(&mut Ui),
+    ) -> Rect {
+        let seed = ui.next_id();
+        let mut panel = *remaining;
+        ui.with_id(seed, 0x351, |ui| {
+            let mut requested = if self.collapsed { 32 } else { self.size };
+            let minimum = if self.collapsed { 32 } else { self.minimum };
+            let drag = self.resizable && !self.collapsed;
+            let (pane, center, response) =
+                ui.divide(*remaining, self.side, &mut requested, minimum, self.reserve, drag);
+            panel = pane;
+            *remaining = center;
+            if response.changed() {
+                self.size = requested;
+            }
+            if pane.w <= 0.0 || pane.h <= 0.0 {
+                return;
+            }
+            ui.panel(pane, |ui| {
+                ui.canvas.fill(pane, 6.0, 0x161e2a);
+                let head = Rect::new(pane.x, pane.y, pane.w, 32.0f32.min(pane.h));
+                let toggle = ui.interact(head);
+                let action = if self.collapsed { "Expand" } else { "Collapse" };
+                ui.describe(toggle, crate::access::BUTTON, &format!("{} {}", action, title), "");
+                ui.canvas.fill(head, 6.0, if toggle.hovered { 0x355064 } else { BASE });
+                ui.outline(toggle);
+                let symbol = if self.collapsed { "▸" } else { "▾" };
+                let label =
+                    if head.w < 60.0 { String::from(symbol) } else { format!("{}  {}", symbol, title) };
+                let t = Rect::new(head.x + 10.0, head.y, head.w - 12.0, head.h);
+                ui.canvas.text(t, &label, 13.0, true, if toggle.focused { ACCENT } else { FG });
+                if toggle.clicked() {
+                    self.collapsed = !self.collapsed;
+                    ui.request_repaint();
+                }
+                if !self.collapsed {
+                    ui.panel(Rect::new(pane.x + 8.0, pane.y + 40.0, pane.w - 16.0, pane.h - 48.0), body);
+                }
+            });
+        });
+        panel
+    }
+}
+
+impl Ui {
+    pub fn divide(
+        &mut self,
+        area: Rect,
+        side: Side,
+        size: &mut u32,
+        minimum: u32,
+        reserve: u32,
+        draggable: bool,
+    ) -> (Rect, Rect, Response) {
+        let axis = side.axis();
+        let horizontal = axis == Axis::Horizontal;
+        let total = axis.length(area);
+        let thickness = if draggable { 10.0f32.min(total) } else { 0.0 };
+        let span = (total - thickness) as u32;
+        let (start, _) = rules::panel(span, *size, minimum, reserve);
+        let offset = |n: u32| if side.trailing() { total - thickness - n as f32 } else { n as f32 };
+        let mut r = self.interact(axis.slice(area, offset(start), thickness));
+        let e = self.event();
+        let point = if horizontal { e.x - area.x } else { e.y - area.y };
+        if r.held && e.kind == DOWN {
+            self.drag_origin = point - offset(start);
+        }
+        let request = if (r.held && e.kind == MOVE) || self.input.released == r.id {
+            let at = point - self.drag_origin;
+            if side.trailing() { (total - thickness - at).max(0.0) as u32 } else { at.max(0.0) as u32 }
+        } else {
+            match self.key(r) {
+                HOME => 0,
+                END => span,
+                LEFT | UP_KEY if side.trailing() => start.saturating_add(8),
+                RIGHT | DOWN_KEY if side.trailing() => start.saturating_sub(8),
+                LEFT | UP_KEY => start.saturating_sub(8),
+                RIGHT | DOWN_KEY => start.saturating_add(8),
+                _ => start,
+            }
+        };
+        let (actual, _) = rules::panel(span, request, minimum, reserve);
+        if actual != start && draggable {
+            *size = actual;
+            r.changed = true;
+            r.rect = axis.slice(area, offset(actual), thickness);
+            self.request_repaint();
+        }
+        if draggable {
+            if r.held || r.hovered {
+                self.cursor = if horizontal { Cursor::ResizeHorizontal } else { Cursor::ResizeVertical };
+            }
+            self.describe(
+                r,
+                crate::access::SLIDER,
+                if horizontal { "Panel width" } else { "Panel height" },
+                &actual.to_string(),
+            );
+            let color = if r.held || r.hovered || r.focused { ACCENT } else { LINE };
+            self.canvas.fill(axis.slice(r.rect, 4.0, 2.0), 1.0, color);
+        }
+        let before = axis.slice(area, 0.0, offset(actual));
+        let after = axis.slice(area, offset(actual) + thickness, total - offset(actual) - thickness);
+        if side.trailing() { (after, before, r) } else { (before, after, r) }
+    }
+}

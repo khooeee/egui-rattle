@@ -1,0 +1,86 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Axis, Event, Panel, Rect, Side, Track, Ui, distribute};
+
+fn tracks() {
+    let p = Track::points;
+    let f = Track::fraction;
+    let w = Track::share;
+    assert_eq!(distribute(400.0, &[p(40.0), f(0.25), w(1.0), w(3.0)]), vec![40.0, 100.0, 65.0, 195.0]);
+    assert_eq!(distribute(300.0, &[w(2.0).limits(20.0, 60.0), w(1.0)]), vec![60.0, 240.0]);
+    assert_eq!(distribute(100.0, &[p(100.0).limits(50.0, 100.0), p(50.0)]), vec![75.0, 25.0]);
+    assert_eq!(distribute(30.0, &[p(32.0).limits(20.0, 32.0), w(1.0).limits(40.0, 60.0)]), vec![10.0, 20.0]);
+    assert!(distribute(0.0, &[]).is_empty());
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    ui.strip(screen(), Axis::Vertical, &[p(60.0), w(1.0)], 8.0, |ui, i| {
+        assert_eq!(ui.available_height(), if i == 0 { 60.0 } else { 232.0 });
+        ui.strip(ui.canvas.clip, Axis::Horizontal, &[w(1.0), w(1.0)], 4.0, |ui, _| {
+            assert_eq!(ui.available_width(), 198.0);
+        });
+    });
+    let mut ids = [0; 4];
+    for size in [400.0, 180.0] {
+        ui.begin(Rect::new(0.0, 0.0, size, 300.0), Event::at(PAINT, 0.0, 0.0), "");
+        ui.flow(&[84.0, 80.0, 65.0, 500.0], 30.0, 5.0, 1.0, |ui, i| {
+            let r = ui.button("Item");
+            if size == 400.0 {
+                ids[i] = r.id;
+            } else {
+                assert_eq!(ids[i], r.id);
+            }
+            if i == 0 {
+                assert_eq!(r.rect.x, if size == 400.0 { 161.0 } else { 11.0 });
+            }
+            if i == 3 {
+                assert_eq!(r.rect.y, if size == 400.0 { 38.0 } else { 76.0 });
+            }
+        });
+    }
+}
+
+fn edges() {
+    for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {
+        let mut ui = Ui::new(width);
+        let mut panel = Panel::new(side, 100);
+        let axis = side.axis();
+        let span = axis.length(screen());
+        for (kind, dist) in [(PAINT, 105.0), (DOWN, 105.0), (UP, 145.0)] {
+            let d = if side.trailing() { span - dist } else { dist };
+            let e = if axis == Axis::Vertical { Event::at(kind, 30.0, d) } else { Event::at(kind, d, 30.0) };
+            ui.begin(screen(), e, "");
+            let mut rect = screen();
+            let r = panel.show(&mut ui, &mut rect, "Files", |ui| ui.label("Items"));
+            assert_eq!(axis.length(r) + axis.length(rect) + 10.0, span);
+            assert_eq!(r.intersect(rect).w * r.intersect(rect).h, 0.0);
+            ui.end();
+        }
+        assert_eq!(panel.size, 140);
+        let small = Rect::new(0.0, 0.0, 110.0, 110.0);
+        ui.begin(small, Event::at(PAINT, 0.0, 0.0), "");
+        let mut center = small;
+        let r = panel.show(&mut ui, &mut center, "Files", |_| {});
+        assert_eq!(axis.length(center), 80.0);
+        assert_eq!(axis.length(r), 20.0);
+        assert_eq!(panel.size, 140);
+        for kind in [PAINT, DOWN, UP, PAINT] {
+            let mut area = screen();
+            let x = if side == Side::Right { area.w - 15.0 } else { 15.0 };
+            let y = if side == Side::Bottom { area.h - panel.size as f32 + 15.0 } else { 15.0 };
+            ui.begin(area, Event::at(kind, x, y), "");
+            let r = panel.show(&mut ui, &mut area, "Files", |_| {});
+            if panel.collapsed && kind == PAINT {
+                assert_eq!(axis.length(r), 32.0);
+            }
+            ui.end();
+        }
+        assert!(panel.collapsed);
+        assert_eq!(panel.size, 140);
+    }
+}
+
+pub fn run() {
+    tracks();
+    edges();
+    println!("Flexible strips, flow IDs and all four resizable edges passed");
+}

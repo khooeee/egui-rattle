@@ -6,6 +6,7 @@ mod collections;
 mod demos;
 mod desktop;
 mod edit;
+mod flexible;
 mod gallery;
 mod layout;
 mod navigation;
@@ -145,6 +146,7 @@ fn main() {
     widgets::run();
     gallery::run();
     layout::run();
+    flexible::run();
     scrolling::run();
     overlays::run();
     clicks();

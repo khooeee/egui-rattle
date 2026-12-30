@@ -1,0 +1,20 @@
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u32)]
+pub enum Cursor {
+    Arrow,
+    Text,
+    Link,
+    Crosshair,
+    Grab,
+    Grabbing,
+    ResizeHorizontal,
+    ResizeVertical,
+    Forbidden,
+    Copy,
+    Context,
+    VerticalText,
+    ZoomIn,
+    ZoomOut,
+    ResizeDownRight,
+    ResizeDownLeft,
+}

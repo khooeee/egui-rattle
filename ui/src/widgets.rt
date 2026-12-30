@@ -12,6 +12,9 @@ impl Ui {
         let rect = self.allocate(w + 2.0, 30.0);
         let r = self.interact(rect);
         self.describe(r, crate::access::LINK, text, "");
+        if r.hovered {
+            self.cursor = crate::Cursor::Link;
+        }
         self.canvas.text(rect, text, 14.0, false, 0x94caff);
         if r.hovered || r.focused {
             self.canvas.fill(Rect::new(rect.x, rect.y + 24.0, w, 1.0), 0.0, 0x94caff);
