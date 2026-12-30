@@ -61,6 +61,7 @@ pub fn run_commands(ui: &Ui, id: u32) {
             HostCommand::Screenshot(request) => eg_capture(id, *request),
             HostCommand::CopyImage(image) => metal::copy_image(image),
             HostCommand::Edit(key) => eg_edit(id, *key),
+            HostCommand::Announce(message, urgent) => crate::access::announce(id, message, *urgent),
         }
     }
 }

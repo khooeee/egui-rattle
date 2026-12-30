@@ -33,20 +33,6 @@
     return self;
 }
 
-- (id)accessibilityFocusedUIElement {
-    for (NSAccessibilityElement *element in self.accessibilityChildren) {
-        if (element.isAccessibilityFocused) return element;
-    }
-    return [super accessibilityFocusedUIElement];
-}
-
-- (id)accessibilityHitTest:(NSPoint)point {
-    for (NSAccessibilityElement *element in self.accessibilityChildren.reverseObjectEnumerator) {
-        if (NSPointInRect(point, element.accessibilityFrame)) return element;
-    }
-    return [super accessibilityHitTest:point];
-}
-
 - (BOOL)acceptsFirstResponder { return YES; }
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];

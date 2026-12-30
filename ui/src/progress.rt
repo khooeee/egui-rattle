@@ -34,6 +34,7 @@ impl<'a> ProgressBar<'a> {
         let r = ui.interact(rect);
         let percent = format!("{}%", (self.fraction * 100.0 + 0.5) as u32);
         ui.describe(r, crate::access::PROGRESS, self.text.unwrap_or(""), &percent);
+        ui.access_range(r.id, 0.0, 1.0, self.fraction as f64);
         ui.canvas.fill(rect, self.radius, BASE);
         let filled = Rect { w: rect.w * self.fraction, ..rect };
         ui.canvas.fill(filled, self.radius, self.fill);

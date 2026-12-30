@@ -78,6 +78,11 @@ impl Popup {
     }
 
     fn draw(&self, ui: &mut Ui, id: u32, rect: Rect, known: bool, body: impl FnOnce(&mut Ui)) {
+        let role = if self.fill { crate::access::MENU } else { crate::access::GROUP };
+        ui.access_group(role, "", |ui| self.content(ui, id, rect, known, body));
+    }
+
+    fn content(&self, ui: &mut Ui, id: u32, rect: Rect, known: bool, body: impl FnOnce(&mut Ui)) {
         if !known {
             ui.canvas.opacity = 0.0;
         }
@@ -256,7 +261,7 @@ impl Ui {
         let rect =
             self.allocate(w + 23.0 + extra, lines.len() as f32 * text.height() + self.style.control - 23.0);
         let r = self.interact(rect);
-        self.describe(r, crate::access::BUTTON, label, "");
+        self.describe(r, crate::access::MENU_ITEM, label, "");
         if r.lit() || r.focused || self.is_open(r.id) {
             self.canvas.fill(rect, 5.0, crate::HOVER);
         }
@@ -283,6 +288,7 @@ impl Ui {
         let rect = self.allocate(width, self.style.control);
         let r = self.interact(rect);
         self.describe(r, crate::access::POPUP_BUTTON, label, selected);
+        self.access_expanded(r.id, self.is_open(r.id));
         self.canvas.fill(rect, self.style.radius, if r.lit() { crate::HOVER } else { BASE });
         self.outline(r);
         let line = Rect::new(rect.x + 10.0, rect.y, rect.w - 30.0, rect.h);

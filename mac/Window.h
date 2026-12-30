@@ -39,6 +39,9 @@ typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 @property (nonatomic, strong) NSDictionary *controls;
 @property (nonatomic, strong) NSMutableDictionary *nextControls;
 @property (nonatomic, strong) NSMutableArray *nextChildren;
+// Every control in drawing order, without the groups.
+@property (nonatomic, strong) NSArray *controlOrder;
+@property (nonatomic, strong) NSMutableArray *nextOrder;
 @property (nonatomic) CGPoint pointer;
 @property (nonatomic, strong) EGComposition *composition;
 @property (nonatomic) uint32_t editorID;

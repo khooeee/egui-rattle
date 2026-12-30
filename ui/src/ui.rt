@@ -9,6 +9,9 @@ pub struct Ui {
     pub style: Style,
     pub cursor: crate::Cursor,
     pub accessibility: Vec<crate::access::Node>,
+    pub access_groups: Vec<crate::access::Group>,
+    pub(crate) access_parent: u32,
+    pub(crate) access_value: u32,
     pub viewports: Vec<(u32, crate::ViewportCommand)>,
     pub window: crate::WindowInfo,
     pub kept_open: bool,
@@ -71,6 +74,9 @@ impl Ui {
             style: Style::NORMAL,
             cursor: crate::Cursor::Arrow,
             accessibility: Vec::new(),
+            access_groups: Vec::new(),
+            access_parent: 0,
+            access_value: 0,
             viewports: Vec::new(),
             window: crate::WindowInfo::UNKNOWN,
             kept_open: false,
@@ -127,6 +133,8 @@ impl Ui {
         self.viewports.clear();
         self.kept_open = false;
         self.accessibility.clear();
+        self.access_groups.clear();
+        self.access_parent = 0;
         self.time_ms = event.time_ms;
         self.url.clear();
         self.repaint = false;

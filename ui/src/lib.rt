@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
 pub mod access;
+mod access_tree;
 mod animation;
 mod area;
 pub use area::{Bars, ScrollArea};

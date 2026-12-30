@@ -35,6 +35,8 @@ pub enum HostCommand {
     CopyImage(Texture),
     // Run COPY, CUT or PASTE in the focused field, as if typed.
     Edit(u32),
+    // Speak a message. Urgent ones interrupt.
+    Announce(String, bool),
 }
 
 pub const PASTE: u32 = 20;

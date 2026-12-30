@@ -4,7 +4,12 @@ pub const MONO: u32 = 4;
 
 impl Ui {
     pub fn heading(&mut self, text: &str) -> Rect {
-        self.text_block(text, &TextLayout { style: 1, ..TextLayout::new(self.style.heading, FG) })
+        let node = self.accessibility.len();
+        let rect = self.text_block(text, &TextLayout { style: 1, ..TextLayout::new(self.style.heading, FG) });
+        if let Some(node) = self.accessibility.get_mut(node) {
+            node.role = crate::access::HEADING;
+        }
+        rect
     }
 
     // The current style's plain text.

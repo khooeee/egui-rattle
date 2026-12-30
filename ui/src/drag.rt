@@ -151,8 +151,12 @@ impl<'a> Drag<'a> {
             ui.input.focus = id;
             ui.request_repaint();
         }
+        if let Some(asked) = ui.requested_value(id) {
+            *value = self.limit(asked);
+        }
         r.changed = old != *value;
         ui.describe(r, crate::access::SLIDER, "Value", &shown);
+        ui.access_range(id, self.min, self.max, *value);
         ui.canvas.fill(rect, 6.0, if r.held { crate::HOVER } else { BASE });
         ui.outline(r);
         let text = Rect::new(rect.x + 9.0, rect.y, rect.w - 9.0, rect.h);

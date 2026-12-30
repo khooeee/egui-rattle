@@ -139,63 +139,67 @@ impl Window {
         let r = Rect { h: if self.collapsed { TITLE } else { self.rect.h }, ..self.rect };
         let known = !self.auto_size || ui.recall(self.id).is_some();
         ui.floating(self.id, r, |ui| {
-            ui.input.cover(r);
-            if !known {
-                ui.canvas.opacity = 0.0;
-            }
-            let movable = self.enabled && self.anchor.is_none() && self.drag != WindowDrag::Off;
-            let whole = self.drag == WindowDrag::Anywhere || !self.title_bar;
-            let surface = ui.sense(if movable && whole { r } else { Rect { w: 0.0, ..r } });
-            if let Some(hit) = ui.input.hits.last_mut().filter(|h| h.id == surface.id) {
-                hit.kind = Kind::Backdrop;
-            }
-            let mut active = surface.held;
-            if surface.held && ui.event().kind == DOWN {
-                self.grab(ui, surface.id, [0; 2]);
-            }
-            ui.canvas.fill(r, 10.0, crate::SURFACE);
-            let outline = ui.canvas.shapes.len();
-            if self.title_bar {
-                active |= self.title(ui, r, title, movable);
-                if !self.open {
-                    return;
-                }
-            }
-            if self.resizable && !self.auto_size && self.enabled && !self.collapsed {
-                active |= self.edges(ui, r);
-                let grip = Rect::new(r.x + r.w - 18.0, r.y + r.h - 18.0, 18.0, 18.0);
-                ui.canvas.text(grip, "◢", 12.0, false, if active { ACCENT } else { LINE });
-            }
-            ui.canvas.stroke(r, 10.0, if active { ACCENT } else { LINE }, 1.0);
-            let border = ui.canvas.shapes.pop();
-            if let Some(border) = border {
-                ui.canvas.shapes.insert(outline, border);
-            }
-            if self.collapsed {
+            ui.access_group(crate::access::WINDOW, title, |ui| self.contents(ui, r, title, known, body));
+        });
+    }
+
+    fn contents(&mut self, ui: &mut Ui, r: Rect, title: &str, known: bool, body: impl FnOnce(&mut Ui)) {
+        ui.input.cover(r);
+        if !known {
+            ui.canvas.opacity = 0.0;
+        }
+        let movable = self.enabled && self.anchor.is_none() && self.drag != WindowDrag::Off;
+        let whole = self.drag == WindowDrag::Anywhere || !self.title_bar;
+        let surface = ui.sense(if movable && whole { r } else { Rect { w: 0.0, ..r } });
+        if let Some(hit) = ui.input.hits.last_mut().filter(|h| h.id == surface.id) {
+            hit.kind = Kind::Backdrop;
+        }
+        let mut active = surface.held;
+        if surface.held && ui.event().kind == DOWN {
+            self.grab(ui, surface.id, [0; 2]);
+        }
+        ui.canvas.fill(r, 10.0, crate::SURFACE);
+        let outline = ui.canvas.shapes.len();
+        if self.title_bar {
+            active |= self.title(ui, r, title, movable);
+            if !self.open {
                 return;
             }
-            let top = if self.title_bar { TITLE + 10.0 } else { 12.0 };
-            let inner = Rect::new(r.x + 12.0, r.y + top, r.w - 24.0, r.h - top - 18.0);
-            ui.enabled = self.enabled;
-            if !self.enabled {
-                ui.canvas.opacity *= 0.44;
+        }
+        if self.resizable && !self.auto_size && self.enabled && !self.collapsed {
+            active |= self.edges(ui, r);
+            let grip = Rect::new(r.x + r.w - 18.0, r.y + r.h - 18.0, 18.0, 18.0);
+            ui.canvas.text(grip, "◢", 12.0, false, if active { ACCENT } else { LINE });
+        }
+        ui.canvas.stroke(r, 10.0, if active { ACCENT } else { LINE }, 1.0);
+        let border = ui.canvas.shapes.pop();
+        if let Some(border) = border {
+            ui.canvas.shapes.insert(outline, border);
+        }
+        if self.collapsed {
+            return;
+        }
+        let top = if self.title_bar { TITLE + 10.0 } else { 12.0 };
+        let inner = Rect::new(r.x + 12.0, r.y + top, r.w - 24.0, r.h - top - 18.0);
+        ui.enabled = self.enabled;
+        if !self.enabled {
+            ui.canvas.opacity *= 0.44;
+        }
+        if self.auto_size {
+            let width = self.bounds.unwrap_or(ui.screen()).w.min(self.min_width.max(320.0)) - 24.0;
+            ui.fitted(self.id, inner, width, Layout::down(), 24.0, body);
+            if let Some(mut size) = ui.recall(self.id) {
+                size.h += top + 18.0 - 24.0;
+                size.w = size.w.max(ui.measure(title, ui.style.text, true) + 90.0);
+                ui.memory.set_size(self.id, size);
             }
-            if self.auto_size {
-                let width = self.bounds.unwrap_or(ui.screen()).w.min(self.min_width.max(320.0)) - 24.0;
-                ui.fitted(self.id, inner, width, Layout::down(), 24.0, body);
-                if let Some(mut size) = ui.recall(self.id) {
-                    size.h += top + 18.0 - 24.0;
-                    size.w = size.w.max(ui.measure(title, ui.style.text, true) + 90.0);
-                    ui.memory.set_size(self.id, size);
-                }
-            } else if self.scroll != [false; 2] {
-                self.area.vertical = self.scroll[1];
-                self.area.horizontal = self.scroll[0];
-                self.area.show(ui, inner, body);
-            } else {
-                ui.panel(inner, body);
-            }
-        });
+        } else if self.scroll != [false; 2] {
+            self.area.vertical = self.scroll[1];
+            self.area.horizontal = self.scroll[0];
+            self.area.show(ui, inner, body);
+        } else {
+            ui.panel(inner, body);
+        }
     }
 
     fn title(&mut self, ui: &mut Ui, r: Rect, title: &str, movable: bool) -> bool {

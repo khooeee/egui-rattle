@@ -51,6 +51,9 @@ impl Ui {
         } else {
             *high = adjusted(*high, limit, key).max(*low);
         }
+        if let Some(asked) = self.requested_value(r.id) {
+            *high = rules::bound(asked.max(0.0) as u32, limit).max(*low);
+        }
         r.changed = old != (*low, *high);
         let y = rect.y + rect.h * 0.5;
         let unit = width / limit.max(1) as f32;
@@ -64,6 +67,7 @@ impl Ui {
         self.knob(b, y, r);
         let text = if range { format!("{} – {}", low, high) } else { format!("{}{}", high, suffix) };
         self.describe(r, crate::access::SLIDER, if range { "Range" } else { "Slider" }, &text);
+        self.access_range(r.id, 0.0, limit as f64, *high as f64);
         let x = start + width + 16.0;
         let label = Rect::new(x, rect.y + 2.0, rect.x + rect.w - x, rect.h - 4.0);
         self.canvas.fill(label, 5.0, BASE);

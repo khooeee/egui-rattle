@@ -130,6 +130,7 @@ impl Ui {
     pub(crate) fn start_input(&mut self, mut event: Event) {
         self.capture_completion(&mut event);
         self.access_edit = None;
+        self.access_value = 0;
         let o = &mut self.overlays;
         o.layers.clear();
         o.keep = false;
@@ -183,6 +184,9 @@ impl Ui {
             // Assistive apps can select or replace text in a field.
             if live && matches!(event.modifiers, 4 | 6) {
                 self.access_edit = Some((id, event.modifiers, event.replace_at, event.replace_len));
+            }
+            if live && event.modifiers == 7 {
+                self.access_value = id;
             }
             event.modifiers = 0;
         }
@@ -269,6 +273,7 @@ impl Ui {
             self.input.hits.append(&mut layer.hits);
         }
         o.layers.clear();
+        self.finish_groups();
         self.move_focus();
     }
 

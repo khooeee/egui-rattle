@@ -73,6 +73,9 @@ impl<'a> Slider<'a> {
         }
         for i in 0..2 {
             self.keys(ui, knobs[i], &mut ends[i], length);
+            if let Some(asked) = ui.requested_value(knobs[i].id) {
+                ends[i] = self.limit(asked);
+            }
         }
         if ends[0] != *low {
             *low = ends[0].min(*high - apart);
@@ -87,6 +90,7 @@ impl<'a> Slider<'a> {
             let label =
                 if self.text.is_empty() { String::from(name) } else { format!("{}, {}", self.text, name) };
             ui.describe(knob, crate::access::SLIDER, &label, &self.number.format(value));
+            ui.access_range(knob.id, self.min, self.max, value);
         }
         grabbed
     }

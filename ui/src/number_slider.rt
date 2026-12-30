@@ -154,6 +154,9 @@ impl<'a> Slider<'a> {
             *value = self.pick(rail.under(ui.event()), rail.length as f64);
         }
         self.keys(ui, r, value, rail.length as f64);
+        if let Some(asked) = ui.requested_value(r.id) {
+            *value = self.limit(asked);
+        }
         r.changed = old != *value;
         let t = self.position(*value) as f32;
         rail.line(ui, 0.0, t, self.trailing_fill);
@@ -161,6 +164,7 @@ impl<'a> Slider<'a> {
         let label = if self.text.is_empty() { "Slider" } else { self.text };
         let digits = if self.integer { 0 } else { 3 };
         ui.describe(r, crate::access::SLIDER, label, &format_number(*value, digits));
+        ui.access_range(r.id, self.min, self.max, *value);
         r
     }
 

@@ -2,6 +2,7 @@
 use egui::input::*;
 use egui::{Event, Rect, Ui};
 
+mod access;
 mod arrange;
 mod browser;
 mod collections;
@@ -162,6 +163,7 @@ fn trace() {
 fn main() {
     trace();
     unicode::run();
+    access::run();
     arrange::run();
     collections::run();
     containers::run();

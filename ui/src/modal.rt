@@ -45,7 +45,9 @@ impl Ui {
                 ui.canvas.opacity = 0.0;
             }
             ui.backdrop(rect, 12.0);
-            ui.fitted(id, rect.inset(16.0), width - 32.0, Layout::down(), 32.0, body);
+            ui.access_group(crate::access::DIALOG, "", |ui| {
+                ui.fitted(id, rect.inset(16.0), width - 32.0, Layout::down(), 32.0, body)
+            });
         });
         self.enabled = enabled;
         self.canvas.opacity = opacity;
