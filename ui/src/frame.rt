@@ -1,0 +1,80 @@
+use crate::{BASE, LINE, Layout, Rect, Rgba, Stroke, Ui};
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Shadow {
+    pub offset: [f32; 2],
+    pub blur: f32,
+    pub spread: f32,
+    pub color: Rgba,
+}
+
+// A decorated box around content of any size.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub inner: f32,
+    pub outer: f32,
+    pub radius: f32,
+    pub fill: Rgba,
+    pub stroke: Stroke,
+    pub shadow: Option<Shadow>,
+    // Stretch to the available width instead of hugging the content.
+    pub wide: bool,
+}
+
+impl Frame {
+    pub fn new() -> Self {
+        let stroke = Stroke::new(0.0, Rgba::CLEAR);
+        Self { inner: 0.0, outer: 0.0, radius: 0.0, fill: Rgba::CLEAR, stroke, shadow: None, wide: false }
+    }
+
+    pub fn group() -> Self {
+        Self { inner: 10.0, radius: 7.0, stroke: Stroke::new(1.0, Rgba::rgb(LINE)), ..Self::new() }
+    }
+
+    pub fn canvas() -> Self {
+        Self { fill: Rgba::rgb(0x10151f), wide: true, ..Self::group() }
+    }
+
+    pub fn code() -> Self {
+        Self { inner: 5.0, radius: 5.0, fill: Rgba::rgb(BASE), ..Self::new() }
+    }
+
+    pub fn wide(self) -> Self {
+        Self { wide: true, ..self }
+    }
+
+    // Returns the border box, without the outer margin.
+    pub fn show(&self, ui: &mut Ui, body: impl FnOnce(&mut Ui)) -> Rect {
+        let margin = self.inner + self.outer;
+        let slot = ui.canvas.shapes.len();
+        let region = ui.remaining();
+        let used = ui.scope(region.inset(margin), Layout::down(), body);
+        let mut size = [used.w + 2.0 * margin, used.h + 2.0 * margin];
+        if self.wide {
+            size[0] = size[0].max(region.w);
+        }
+        let taken = ui.allocate(size[0], size[1]);
+        let border = taken.inset(self.outer);
+        // The size is only known now. Move the backdrop beneath the content.
+        let content = ui.canvas.shapes.split_off(slot);
+        self.paint(ui, border);
+        ui.canvas.shapes.extend(content);
+        border
+    }
+
+    pub fn paint(&self, ui: &mut Ui, border: Rect) {
+        if let Some(s) = self.shadow {
+            let mut r = border.inset(-s.spread);
+            r.x += s.offset[0];
+            r.y += s.offset[1];
+            ui.canvas.faded(s.color.alpha(), |c| c.shadow(r, self.radius + s.spread, s.blur, s.color.hex()));
+        }
+        if self.fill.0[3] > 0 {
+            ui.canvas.faded(self.fill.alpha(), |c| c.fill(border, self.radius, self.fill.hex()));
+        }
+        if self.stroke.width > 0.0 {
+            let (width, color) = (self.stroke.width, self.stroke.color);
+            ui.canvas.faded(color.alpha(), |c| c.stroke(border, self.radius, color.hex(), width));
+        }
+    }
+}

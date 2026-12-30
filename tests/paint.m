@@ -75,7 +75,7 @@ void eg_test_metal(void *state, Frame frame) {
         @autoreleasepool {
             int w=160*scale, h=64*scale;
             id<MTLTexture> out = render(160, 64, scale, ^{
-                EGEvent e = {Paint, 71, Left, 12.5, 7.25, -3.5, 1, 1023, 2, 3, 4, 5};
+                EGEvent e = {Paint, 71, Left, 12.5, 7.25, -3.5, 1, 1023, 2, 3, 4, 5, 3, -0.75};
                 frame(state, e, 160, 64, "Rattle", 6);
             });
             uint8_t pixels[128][320][4];
@@ -99,23 +99,53 @@ void eg_test_metal(void *state, Frame frame) {
 }
 
 void eg_test_gallery(const void *canvas, void (*paint)(const void *), uint32_t width, uint32_t height,
-                     const char *name, size_t len) {
+                     const char *name, size_t len, int scale) {
+    @autoreleasepool {
+        NSString *label = [[NSString alloc] initWithBytes:name length:len encoding:NSUTF8StringEncoding];
+        NSString *path = [NSString stringWithFormat:@".build/%@-%dx.png", label, scale];
+        id<MTLTexture> out = render(width, height, scale, ^{ paint(canvas); });
+        BOOL saved = EGWritePNG(out, path);
+        assert(saved);
+        // Round-trip the PNG to catch swaps between BGRA, RGBA and ARGB.
+        NSBitmapImageRep *image = [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:path]];
+        assert(image.pixelsWide == width*scale && image.pixelsHigh == height*scale);
+        NSUInteger pixel[4];
+        [image getPixel:pixel atX:0 y:0];
+        assert(pixel[0] == 0x10 && pixel[1] == 0x15 && pixel[2] == 0x1e && pixel[3] == 255);
+        // Check the panel fill, and require content in the page body
+        // distinct from the dock background (even with an empty log).
+        [image getPixel:pixel atX:12*scale y:100*scale];
+        assert(pixel[0] == 0x16 && pixel[1] == 0x1e && pixel[2] == 0x2a);
+        int painted = 0;
+        for (uint32_t y=82; y<height-16 && painted<25; y+=3) {
+            for (uint32_t x=245; x<width-18; x+=3) {
+                [image getPixel:pixel atX:x*scale y:y*scale];
+                if (pixel[0]>64 || pixel[1]>80 || pixel[2]>100) painted++;
+            }
+        }
+        assert(painted>=25);
+        printf("Checked %s\n", path.fileSystemRepresentation);
+    }
+}
+
+void eg_test_pixels(const void *canvas, void (*paint)(const void *), uint32_t w, uint32_t h,
+                    const uint32_t (*probes)[7], size_t count) {
     for (int scale=1; scale<=2; scale++) {
         @autoreleasepool {
-            NSString *label = [[NSString alloc] initWithBytes:name length:len encoding:NSUTF8StringEncoding];
-            NSString *path = [NSString stringWithFormat:@".build/%@-%dx.png", label, scale];
-            id<MTLTexture> out = render(width, height, scale, ^{ paint(canvas); });
-            BOOL saved = EGWritePNG(out, path);
-            assert(saved);
-            // Round-trip the PNG to catch swaps between BGRA, RGBA and ARGB.
-            NSBitmapImageRep *image = [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:path]];
-            assert(image.pixelsWide == width*scale && image.pixelsHigh == height*scale);
-            NSUInteger pixel[4];
-            [image getPixel:pixel atX:0 y:0];
-            assert(pixel[0] == 0x10 && pixel[1] == 0x15 && pixel[2] == 0x1e && pixel[3] == 255);
-            [image getPixel:pixel atX:31*scale y:48*scale];
-            assert(pixel[0] == 0x7a && pixel[1] == 0xe4 && pixel[2] == 0xcd && pixel[3] == 255);
-            printf("Checked %s\n", path.fileSystemRepresentation);
+            id<MTLTexture> out = render(w, h, scale, ^{ paint(canvas); });
+            for (size_t i=0; i<count; i++) {
+                const uint32_t *p = probes[i];
+                uint8_t got[4];
+                [out getBytes:got bytesPerRow:4*w*scale fromRegion:MTLRegionMake2D(p[0]*scale,p[1]*scale,1,1) mipmapLevel:0];
+                int rgba[4] = {got[2], got[1], got[0], got[3]};
+                for (int c=0; c<4; c++) {
+                    if (abs(rgba[c] - (int)p[2+c]) > (int)p[6]) {
+                        fprintf(stderr, "%dx pixel (%u,%u) is %d,%d,%d,%d instead of %u,%u,%u,%u\n", scale, p[0], p[1],
+                                rgba[0], rgba[1], rgba[2], rgba[3], p[2], p[3], p[4], p[5]);
+                        abort();
+                    }
+                }
+            }
         }
     }
 }

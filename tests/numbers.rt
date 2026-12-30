@@ -1,0 +1,180 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::number::*;
+use egui::{Drag, Event, Rgba, Slider, Suggestion, TextEdit, Ui, Undoer, from_hsv, to_hsv};
+
+fn mapping() {
+    // The cases from emath 0.38.1's own smart aim test.
+    for (min, max, best) in [
+        (-0.2, 0.0, 0.0),
+        (-10_004.23, 3.14, 0.0),
+        (-0.2, 100.0, 0.0),
+        (0.2, 0.0, 0.0),
+        (7.8, 17.8, 10.0),
+        (99.0, 300.0, 100.0),
+        (-99.0, -300.0, -100.0),
+        (0.4, 0.9, 0.5),
+        (14.1, 19.99, 15.0),
+        (12.3, 65.9, 50.0),
+        (493.0, 879.0, 500.0),
+        (0.37, 0.48, 0.40),
+        (7.5, 16.3, 10.0),
+        (7.5, 76.3, 10.0),
+        (7.5, 763.3, 100.0),
+        (7.5, 1_345.0, 100.0),
+        (7.5, 123_456.0, 1000.0),
+        (9.9999, 99.999, 10.0),
+        (10.000, 99.999, 10.0),
+        (10.001, 99.999, 50.0),
+        (10.001, 100.000, 100.0),
+        (99.999, 100.000, 100.0),
+        (10.001, 100.001, 100.0),
+    ] {
+        let got = simplest(min, max);
+        assert!((got - best).abs() < 1.0e-9, "{} to {} gave {}", min, max, got);
+    }
+    let inf = f64::INFINITY;
+    for (min, max) in
+        [(0.0, 10000.0), (-inf, inf), (-10.0, 1000.0), (1.0, 100.0), (100.0, 1.0), (-1000.0, -1.0)]
+    {
+        let mut last = position_of(value_at(0.0, min, max, true, 1.0e-6), min, max, true, 1.0e-6);
+        for i in 1..=20 {
+            let t = i as f64 / 20.0;
+            let at = position_of(value_at(t, min, max, true, 1.0e-6), min, max, true, 1.0e-6);
+            assert!(at >= last, "{} to {} at {}", min, max, t);
+            assert!((at - t).abs() < 0.001 || value_at(t, min, max, true, 1.0e-6) == 0.0);
+            last = at;
+        }
+    }
+    assert_eq!(value_at(0.5, 1.0, 100.0, true, 1.0e-6).round(), 10.0);
+    assert_eq!(parse_number(" 1 234,5 "), Some(1234.5));
+    assert_eq!(parse_number("−3°"), Some(-3.0));
+    assert_eq!(parse_number("∞"), Some(inf));
+    assert_eq!(parse_number("abc"), None);
+    assert_eq!(format_number(-0.001, 2).as_str(), "0.00");
+}
+
+struct Form {
+    ui: Ui,
+    a: f64,
+    b: f64,
+}
+
+impl Form {
+    fn send(&mut self, e: Event, text: &str) {
+        self.ui.begin(screen(), e, text);
+        let drag = Drag { suffix: " pt", ..Drag::range(0.0, 50.0) };
+        drag.show(&mut self.ui, &mut self.a);
+        Slider { step: 10.0, ..Slider::new(0.0, 100.0) }.show(&mut self.ui, &mut self.b);
+        self.ui.end();
+    }
+    fn at(&mut self, kind: u32, x: f32, y: f32) {
+        self.send(Event::at(kind, x, y), "");
+    }
+    fn key(&mut self, key: u32) {
+        let mut e = Event::at(KEY, 0.0, 0.0);
+        e.key = key;
+        self.send(e, "");
+    }
+}
+
+fn fields() {
+    let mut f = Form { ui: Ui::new(width), a: 5.0, b: 0.0 };
+    f.at(PAINT, 0.0, 0.0);
+    // Dragging moves by whole points. Releasing does not start typing.
+    f.at(DOWN, 20.0, 14.0);
+    f.at(MOVE, 32.0, 14.0);
+    f.at(UP, 32.0, 14.0);
+    assert_eq!(f.a, 17.0);
+    f.at(DOWN, 20.0, 14.0);
+    f.at(UP, 20.0, 14.0);
+    f.at(PAINT, 20.0, 14.0);
+    f.send(Event::at(TEXT, 0.0, 0.0), "12.5");
+    assert_eq!(f.a, 12.5);
+    f.key(ENTER);
+    // Out of range input is limited. Escape keeps the last valid number.
+    f.at(PAINT, 0.0, 0.0);
+    f.at(DOWN, 20.0, 14.0);
+    f.at(UP, 20.0, 14.0);
+    f.at(PAINT, 0.0, 0.0);
+    f.send(Event::at(TEXT, 0.0, 0.0), "900");
+    f.key(TAB);
+    assert_eq!(f.a, 50.0);
+    f.at(PAINT, 0.0, 0.0);
+    f.at(DOWN, 70.0, 47.0);
+    f.at(UP, 70.0, 47.0);
+    assert_eq!(f.b, 50.0);
+    f.key(RIGHT);
+    assert_eq!(f.b, 60.0);
+}
+
+fn colors() {
+    for hex in [0x000000, 0xffffff, 0xff0000, 0x12ab7f, 0x7f7f80, 0x0000ff, 0xfe01fd] {
+        let c = Rgba::rgb(hex);
+        assert_eq!(from_hsv(to_hsv(c), 255), c);
+    }
+}
+
+fn history() {
+    let mut u: Undoer<u32> = Undoer::new();
+    u.feed(0, &1);
+    assert!(!u.has_undo(&1));
+    u.feed(100, &2);
+    u.feed(300, &3);
+    assert!(u.in_flux() && u.has_undo(&3));
+    u.feed(1400, &3);
+    assert!(!u.in_flux());
+    assert_eq!(u.undo(&3), Some(1));
+    assert_eq!(u.redo(&1), Some(3));
+    assert_eq!(u.undo(&3), Some(1));
+    // A new change discards the old future.
+    u.feed(2000, &9);
+    assert!(!u.has_redo(&9));
+}
+
+fn completion() {
+    let mut ui = Ui::new(width);
+    let mut text = String::new();
+    let mut send = |e: Event, input: &str, text: &mut String| {
+        ui.begin(screen(), e, input);
+        let options = TextEdit::multiline(80.0);
+        let boundary = |c: char| c.is_whitespace();
+        ui.text_edit_completed(text, "", options, boundary, |word| {
+            ["alpha", "alpine", "beta"]
+                .iter()
+                .filter(|s| s.starts_with(word))
+                .map(|s| Suggestion { insert: String::from(*s), label: String::from(*s) })
+                .collect()
+        });
+        ui.end();
+        ui.accessibility.iter().filter(|n| n.label.starts_with('a')).count()
+    };
+    let key = |k| {
+        let mut e = Event::at(KEY, 0.0, 0.0);
+        e.key = k;
+        e
+    };
+    for kind in [PAINT, DOWN, UP] {
+        send(Event::at(kind, 20.0, 20.0), "", &mut text);
+    }
+    assert_eq!(send(Event::at(TEXT, 0.0, 0.0), "x al", &mut text), 2);
+    send(key(DOWN_KEY), "", &mut text);
+    send(key(ENTER), "", &mut text);
+    assert_eq!(text.as_str(), "x alpine");
+    send(Event::at(TEXT, 0.0, 0.0), " al", &mut text);
+    assert_eq!(send(key(ESCAPE), "", &mut text), 0);
+    assert_eq!(send(Event::at(PAINT, 0.0, 0.0), "", &mut text), 0);
+    // Typing further opens the list again. Focus never left the editor.
+    assert_eq!(send(Event::at(TEXT, 0.0, 0.0), "pi", &mut text), 1);
+    send(key(TAB), "", &mut text);
+    assert_eq!(text.as_str(), "x alpine alpine");
+}
+
+pub fn run() {
+    mapping();
+    fields();
+    colors();
+    history();
+    completion();
+    println!("Number mapping, fields, colors, state history and completion passed");
+}

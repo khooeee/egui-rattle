@@ -1,0 +1,75 @@
+use super::parts::choices;
+use egui::input::{COMMAND, KEY};
+use egui::{MUTED, Rect, TextEdit, Ui};
+
+pub struct TextEditDemo {
+    pub text: String,
+    horizontal: u32,
+    vertical: u32,
+}
+
+impl TextEditDemo {
+    pub fn new() -> Self {
+        Self { text: String::from("Edit this text"), horizontal: 0, vertical: 0 }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            ui.label("Horizontal align");
+            choices(ui, &mut self.horizontal, &["Left", "Center", "Right"]);
+        });
+        ui.row(|ui| {
+            ui.label("Vertical align");
+            choices(ui, &mut self.vertical, &["Top", "Middle", "Bottom"]);
+        });
+        let align = [self.horizontal as f32 * 0.5, self.vertical as f32 * 0.5];
+        let options = TextEdit { align, inset: [22.0, 26.0], ..TextEdit::multiline(110.0) };
+        let r = ui.text_edit(&mut self.text, "Type something!", options);
+        let y = r.rect.y + 6.0 + (r.rect.h - 36.0) * align[1];
+        ui.canvas.text(Rect::new(r.rect.x + 9.0, y, 22.0, 24.0), "🔎", 13.0, false, MUTED);
+        ui.panel(Rect::new(r.rect.x + r.rect.w - 30.0, y, 24.0, 24.0), |ui| {
+            let clear = ui.interact(Rect::new(r.rect.x + r.rect.w - 30.0, y, 24.0, 24.0));
+            ui.describe(clear, egui::access::BUTTON, "Clear", "");
+            let color = if clear.hovered || clear.focused { egui::ACCENT } else { MUTED };
+            ui.canvas.text(clear.rect.inset(3.0), " ×", 15.0, true, color);
+            if clear.clicked() {
+                self.text.clear();
+                ui.focus(r.id);
+            }
+        });
+        let (anchor, cursor) = ui.selection(r.id).unwrap_or((0, 0));
+        let (a, b) = (anchor.min(cursor), anchor.max(cursor).min(self.text.len()));
+        let chosen = String::from(self.text.get(a..b).unwrap_or(""));
+        ui.row(|ui| {
+            ui.label("Selected text:");
+            if !chosen.is_empty() {
+                let first = chosen.lines().next().unwrap_or("");
+                ui.code(first);
+            }
+        });
+        ui.enabled_if(!chosen.is_empty(), |ui| {
+            ui.label("Press ⌘Y to change the case of the selected text.");
+        });
+        let e = ui.event();
+        let chord = e.kind == KEY && e.modifiers & COMMAND != 0;
+        if r.focused
+            && chord
+            && (e.key == 256 + 'y' as u32 || e.key == 256 + 'Y' as u32)
+            && !chosen.is_empty()
+        {
+            let upper = chosen.to_uppercase();
+            let next = if chosen == upper { chosen.to_lowercase() } else { upper };
+            ui.replace_selection(r.id, &mut self.text, &next);
+            ui.select_text(r.id, a, a + next.len());
+        }
+        ui.row(|ui| {
+            ui.label("Move the cursor to the");
+            if ui.button("start").clicked() {
+                ui.select_text(r.id, 0, 0);
+            }
+            if ui.button("end").clicked() {
+                ui.select_text(r.id, self.text.len(), self.text.len());
+            }
+        });
+    }
+}

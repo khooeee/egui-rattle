@@ -1,5 +1,6 @@
-use crate::input::Input;
-use crate::{Canvas, Event, Rect, Response};
+use crate::arrange::Flow;
+use crate::input::{Hit, Input, KEY, TAB};
+use crate::{Canvas, Event, Layout, Rect, Response};
 
 pub const FG: u32 = 0xe6ecf6;
 pub const MUTED: u32 = 0x9caac1;
@@ -7,32 +8,38 @@ pub const ACCENT: u32 = 0x7ae4cd;
 pub const LINE: u32 = 0x354052;
 pub const BASE: u32 = 0x212a39;
 
-#[derive(Clone, Copy)]
-struct Layout {
-    region: Rect,
-    x: f32,
-    y: f32,
-    horizontal: bool,
-}
-
-impl Layout {
-    fn new(region: Rect, horizontal: bool) -> Self {
-        Self { region, x: region.x, y: region.y, horizontal }
-    }
-}
+const EMPTY: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
 
 pub struct Ui {
     pub canvas: Canvas,
+    pub cursor: crate::Cursor,
     pub accessibility: Vec<crate::access::Node>,
     pub viewports: Vec<crate::ViewportCommand>,
     screen: Rect,
     pub time_ms: u32,
     pub url: String,
     pub repaint: bool,
+    // A grid is still measuring its cells. Defer presentation until the next frame.
+    pub measuring: bool,
+    // Milliseconds until the next frame, unless input arrives first.
+    pub repaint_after: Option<u32>,
     pub(crate) input: Input,
     pub(crate) overlays: crate::overlay::Overlays,
-    layout: Layout,
-    next: u32,
+    pub(crate) layout: Flow,
+    pub(crate) memory: crate::memory::Memory,
+    pub(crate) galleys: Vec<crate::galley::Galley>,
+    pub(crate) next: u32,
+    pub(crate) group: u32,
+    pub(crate) seen: Option<Vec<(u32, Rect)>>,
+    pub host: crate::Host,
+    pub commands: Vec<crate::HostCommand>,
+    pub screenshot: Option<crate::Texture>,
+    pub(crate) files_over: Vec<String>,
+    pub(crate) access_edit: Option<(u32, u32, u32, u32)>,
+    pub(crate) picking: Option<crate::color_edit::Picking>,
+    pub(crate) completing: Option<crate::completion::Completing>,
+    pub(crate) typing: Option<crate::drag::Typing>,
+    pub(crate) pull: Option<crate::drag::Pull>,
     pub enabled: bool,
     pub styled_measure: Option<fn(&str, f32, u32) -> f32>,
     measure: fn(&str, f32, bool) -> f32,
@@ -41,31 +48,56 @@ pub struct Ui {
     pub(crate) editors: Vec<crate::document::Editor>,
     pub ime: crate::TextInput,
     pub ime_text: String,
+    pub(crate) wheel: crate::scroll_state::Wheel,
+    pub(crate) scroll_request: Option<crate::area::ScrollRequest>,
+    // Inside a scroll area, Tab also reaches controls outside the view.
+    pub(crate) reach: bool,
     pub(crate) scroll_grab: f32,
     pub(crate) lower_handle: bool,
     pub(crate) drag: Option<u32>,
     pub(crate) drag_origin: f32,
+    pub(crate) drag_origin_y: f32,
 }
 
 impl Ui {
     pub fn new(measure: fn(&str, f32, bool) -> f32) -> Self {
-        let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
+        let empty = EMPTY;
         Self {
             canvas: Canvas::new(empty),
+            cursor: crate::Cursor::Arrow,
             accessibility: Vec::new(),
             viewports: Vec::new(),
             screen: empty,
             time_ms: 0,
             url: String::new(),
             repaint: false,
+            measuring: false,
+            repaint_after: None,
             input: Input::new(),
             overlays: crate::overlay::Overlays::new(),
-            layout: Layout::new(empty, false),
+            layout: Flow::new(empty, Layout::down()),
+            memory: crate::memory::Memory::new(),
+            galleys: Vec::new(),
+            wheel: crate::scroll_state::Wheel::new(),
+            scroll_request: None,
+            reach: false,
             scroll_grab: 0.0,
             lower_handle: false,
             drag_origin: 0.0,
+            drag_origin_y: 0.0,
             drag: None,
             next: 1,
+            group: 1,
+            seen: None,
+            host: crate::Host { scale: 1.0, glyphs: None, char_name: None, decode: None },
+            commands: Vec::new(),
+            screenshot: None,
+            files_over: Vec::new(),
+            access_edit: None,
+            picking: None,
+            completing: None,
+            typing: None,
+            pull: None,
             enabled: true,
             styled_measure: None,
             measure,
@@ -79,13 +111,25 @@ impl Ui {
 
     pub fn begin(&mut self, screen: Rect, event: Event, text: &str) {
         self.screen = screen;
+        self.cursor = crate::Cursor::Arrow;
         self.viewports.clear();
         self.accessibility.clear();
         self.time_ms = event.time_ms;
         self.url.clear();
         self.repaint = false;
+        self.measuring = false;
+        self.repaint_after = None;
         self.start_input(event);
-        self.layout = Layout::new(screen, false);
+        self.wheel.begin(self.input.event, self.input.hover_layer);
+        self.scroll_request = None;
+        self.reach = false;
+        self.layout = Flow::new(screen, Layout::down());
+        self.memory.begin();
+        // Forget paragraphs that the previous frame did not draw.
+        self.galleys.retain(|g| g.fresh);
+        for g in self.galleys.iter_mut() {
+            g.fresh = false;
+        }
         self.canvas.shapes.clear();
         self.canvas.clip = screen;
         self.canvas.opacity = 1.0;
@@ -96,13 +140,21 @@ impl Ui {
         self.copied.clear();
         self.text_input.clear();
         self.text_input.push_str(text);
+        self.commands.clear();
+        self.receive_files();
     }
 
     pub fn screen(&self) -> Rect {
         self.screen
     }
+    pub(crate) fn set_screen(&mut self, screen: Rect) {
+        self.screen = screen;
+    }
     pub fn request_repaint(&mut self) {
         self.repaint = true;
+    }
+    pub fn request_repaint_after(&mut self, ms: u32) {
+        self.repaint_after = Some(self.repaint_after.map_or(ms, |before| before.min(ms)));
     }
 
     pub fn event(&self) -> Event {
@@ -113,46 +165,57 @@ impl Ui {
     }
 
     pub fn available_height(&self) -> f32 {
-        (self.layout.region.y + self.layout.region.h - self.layout.y).max(0.0)
+        self.layout.height()
     }
 
     pub fn available_width(&self) -> f32 {
-        (self.layout.region.x + self.layout.region.w - self.layout.x).max(0.0)
-    }
-
-    // Use an explicit starting ID for conditional or reordered groups.
-    pub fn set_next_id(&mut self, id: u32) {
-        self.next = id.max(1);
-    }
-
-    pub(crate) fn next_id(&mut self) -> u32 {
-        let id = self.next;
-        self.next = self.next.wrapping_add(1).max(1);
-        id
-    }
-
-    pub(crate) fn with_id(&mut self, seed: u32, index: u32, content: impl FnOnce(&mut Ui)) {
-        let parent = self.next;
-        self.next = (seed.wrapping_mul(0x9e3779b1) ^ index.wrapping_mul(0x85ebca77)).max(1);
-        content(self);
-        self.next = parent;
+        self.layout.width()
     }
 
     pub fn interact(&mut self, rect: Rect) -> Response {
         let id = self.next_id();
-        self.input.interact(id, rect, self.canvas.clip, self.enabled)
+        self.note_id(id, rect);
+        let mut r = self.input.interact(id, rect, self.canvas.clip, self.enabled, true);
+        let visible = rect.intersect(self.canvas.clip);
+        if self.reach
+            && self.enabled
+            && rect.w > 0.0
+            && rect.h > 0.0
+            && (visible.h <= 0.0 || visible.w <= 0.0)
+        {
+            self.input.hits.push(Hit { id, rect: EMPTY, layer: self.input.layer, focusable: true });
+            if self.input.focus == id && self.event().kind == KEY && self.event().key == TAB {
+                self.scroll_to(rect, None);
+            }
+        }
+        r.highlighted = self.memory.is_highlighted(id);
+        r
+    }
+
+    // Track hovering and clicks without adding a stop to the focus order.
+    pub fn sense(&mut self, rect: Rect) -> Response {
+        let id = self.next_id();
+        let mut r = self.input.interact(id, rect, self.canvas.clip, self.enabled, false);
+        r.highlighted = self.memory.is_highlighted(id);
+        r
+    }
+
+    // The pointer moved with the button down, or just let go.
+    pub fn dragging(&self, r: Response) -> bool {
+        (r.held && matches!(self.event().kind, crate::input::DOWN | crate::input::MOVE))
+            || (r.id != 0 && self.input.released == r.id)
+    }
+
+    pub fn drag_delta(&self, r: Response) -> [f32; 2] {
+        if self.dragging(r) { [self.input.dx, self.input.dy] } else { [0.0, 0.0] }
+    }
+
+    pub fn pointer(&self) -> [f32; 2] {
+        [self.input.x, self.input.y]
     }
 
     pub fn allocate(&mut self, width: f32, height: f32) -> Rect {
-        let w = width.min(self.available_width());
-        let l = &mut self.layout;
-        let rect = Rect::new(l.x, l.y, w, height);
-        if l.horizontal {
-            l.x += w + 8.0;
-        } else {
-            l.y += height + 8.0;
-        }
-        rect
+        self.layout.place(width, height)
     }
 
     pub(crate) fn indent(&mut self, body: impl FnOnce(&mut Ui)) {
@@ -163,26 +226,33 @@ impl Ui {
     }
 
     pub fn panel(&mut self, region: Rect, content: impl FnOnce(&mut Ui)) {
-        self.scope(region, false, content);
+        self.scope(region, Layout::down(), content);
     }
 
     pub fn horizontal(&mut self, height: f32, content: impl FnOnce(&mut Ui)) {
         let region = self.allocate(self.available_width(), height);
-        self.scope(region, true, content);
+        self.scope(region, Layout::new(crate::Direction::LeftToRight), content);
     }
 
-    fn scope(&mut self, region: Rect, row: bool, content: impl FnOnce(&mut Ui)) {
+    // Returns the space covered by everything placed inside the region.
+    pub fn scope(&mut self, region: Rect, rules: Layout, content: impl FnOnce(&mut Ui)) -> Rect {
         let layout = self.layout;
         let clip = self.canvas.clip;
         let enabled = self.enabled;
         let opacity = self.canvas.opacity;
-        self.layout = Layout::new(region, row);
-        self.canvas.clip = clip.intersect(region);
+        self.layout = Flow::new(region, rules);
+        self.layout.soft = layout.soft;
+        self.layout.overflow = layout.overflow;
+        if !layout.overflow {
+            self.canvas.clip = clip.intersect(region);
+        }
         content(self);
+        let used = self.layout.used.unwrap_or(Rect::new(region.x, region.y, 0.0, 0.0));
         self.layout = layout;
         self.canvas.clip = clip;
         self.enabled = enabled;
         self.canvas.opacity = opacity;
+        used
     }
 
     pub fn label(&mut self, text: &str) {
@@ -199,7 +269,7 @@ impl Ui {
         self.describe(response, crate::access::BUTTON, text, "");
         let bg = if response.held {
             0x215c57
-        } else if response.hovered {
+        } else if response.lit() {
             0x355064
         } else {
             BASE
@@ -213,7 +283,7 @@ impl Ui {
     pub(crate) fn outline(&mut self, r: Response) {
         let color = if r.focused {
             ACCENT
-        } else if r.hovered {
+        } else if r.lit() {
             0x68879f
         } else {
             LINE

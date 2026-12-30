@@ -1,0 +1,42 @@
+use crate::{Rect, Ui};
+
+const RED: u32 = 0xff5a5a;
+
+impl Ui {
+    // A debugging aid. Outline the widgets in the body that share an ID, and
+    // return how many IDs were used more than once. Such widgets also share
+    // focus, clicks and any remembered size.
+    pub fn check_ids(&mut self, body: impl FnOnce(&mut Ui)) -> usize {
+        let before = self.seen.replace(Vec::new());
+        body(self);
+        let seen = std::mem::replace(&mut self.seen, before).unwrap_or(Vec::new());
+        let mut clashes = 0;
+        for (i, (id, first)) in seen.iter().enumerate() {
+            let others: Vec<Rect> = seen[i + 1..].iter().filter(|s| s.0 == *id).map(|s| s.1).collect();
+            if others.is_empty() || seen[..i].iter().any(|s| s.0 == *id) {
+                continue;
+            }
+            clashes += 1;
+            self.mark_clash(*first, &format!("First use of ID {:x}", id));
+            for r in others {
+                self.mark_clash(r, &format!("Another use of ID {:x}", id));
+            }
+        }
+        clashes
+    }
+
+    fn mark_clash(&mut self, r: Rect, text: &str) {
+        self.canvas.stroke(r.inset(-2.0), 3.0, RED, 1.0);
+        let at =
+            Rect::new(r.x + r.w + 8.0, r.y + r.h * 0.5 - 9.0, self.measure(text, 12.0, false) + 4.0, 18.0);
+        self.canvas.text(at, text, 12.0, false, RED);
+    }
+
+    pub(crate) fn note_id(&mut self, id: u32, rect: Rect) {
+        if let Some(seen) = &mut self.seen {
+            if rect.w > 0.0 && rect.h > 0.0 {
+                seen.push((id, rect));
+            }
+        }
+    }
+}

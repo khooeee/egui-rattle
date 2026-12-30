@@ -1,0 +1,174 @@
+use super::parts::source_link;
+use egui::{CloseOn, Drag, Frame, Popup, RectAlign, Rgba, Ui};
+
+pub struct Popups {
+    align: RectAlign,
+    gap: f32,
+    close: CloseOn,
+    always: bool,
+    checked: bool,
+    color: Rgba,
+    pub chosen: String,
+}
+
+const CORNERS: [(&str, [f32; 2]); 9] = [
+    ("Left top", [0.0, 0.0]),
+    ("Left center", [0.0, 0.5]),
+    ("Left bottom", [0.0, 1.0]),
+    ("Center top", [0.5, 0.0]),
+    ("Center", [0.5, 0.5]),
+    ("Center bottom", [0.5, 1.0]),
+    ("Right top", [1.0, 0.0]),
+    ("Right center", [1.0, 0.5]),
+    ("Right bottom", [1.0, 1.0]),
+];
+
+const CLOSING: [(&str, CloseOn, &str); 3] = [
+    ("On any click", CloseOn::Click, "Closes after a click inside or outside"),
+    ("On a click outside", CloseOn::ClickOutside, "Stays open while you use its contents"),
+    ("Ignore clicks", CloseOn::Nothing, "Closes only when you click the button again"),
+];
+
+fn corner_name(at: [f32; 2]) -> &'static str {
+    CORNERS.iter().find(|c| c.1 == at).map_or("Custom", |c| c.0)
+}
+
+impl Popups {
+    pub fn new() -> Self {
+        Self {
+            align: RectAlign::BOTTOM_START,
+            gap: 4.0,
+            close: CloseOn::Click,
+            always: false,
+            checked: true,
+            color: Rgba::rgb(0xff0000),
+            chosen: String::new(),
+        }
+    }
+
+    fn options(&self) -> Popup {
+        Popup { align: self.align, gap: self.gap, close: self.close, ..Popup::menu() }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let options = self.options();
+        let mut anchor = egui::Response::blank(ui.cursor_rect());
+        Frame::group().wide().show(ui, |ui| {
+            ui.centered(|ui| anchor = ui.button("Click, right-click and hover me!"));
+        });
+        options.show(ui, anchor, |ui| self.menu(ui, 0));
+        options.context(ui, anchor, |ui| self.menu(ui, 0));
+        if self.always {
+            options.always(ui, anchor, |ui| {
+                ui.paragraph("Popup contents");
+            });
+        }
+        ui.tooltip_placed(anchor, Popup { width: 220.0, ..options }, |ui| {
+            ui.paragraph("Tooltips are popups, too!");
+        });
+        if !self.chosen.is_empty() {
+            ui.weak(&format!("Last choice: {}", self.chosen));
+        }
+        ui.set_local_id(800);
+        Frame::canvas().show(ui, |ui| self.settings(ui));
+        source_link(
+            ui,
+            "How egui places popups",
+            "https://docs.rs/egui/0.38.1/egui/containers/struct.Popup.html",
+        );
+    }
+
+    fn settings(&mut self, ui: &mut Ui) {
+        for (name, parent) in [("Corner of the button", true), ("Corner of the popup", false)] {
+            ui.row(|ui| {
+                let slot = ui.allocate(150.0, 30.0);
+                ui.panel(slot, |ui| ui.label(name));
+                let at = if parent { &mut self.align.parent } else { &mut self.align.child };
+                ui.combo_box(name, corner_name(*at), 150.0, |ui| {
+                    for (title, corner) in CORNERS {
+                        if ui.menu_item(title).clicked() {
+                            *at = corner;
+                        }
+                    }
+                });
+            });
+        }
+        ui.row(|ui| {
+            let slot = ui.allocate(150.0, 30.0);
+            ui.panel(slot, |ui| ui.label("Preset"));
+            let now = RectAlign::PRESETS.iter().find(|p| p.0 == self.align).map_or("Select one", |p| p.1);
+            ui.combo_box("Preset", now, 150.0, |ui| {
+                for (align, title) in RectAlign::PRESETS {
+                    if ui.menu_item(title).clicked() {
+                        self.align = align;
+                    }
+                }
+            });
+        });
+        ui.row(|ui| {
+            let slot = ui.allocate(150.0, 30.0);
+            ui.panel(slot, |ui| ui.label("Gap"));
+            let r = ui.drag_f32(&mut self.gap, Drag { suffix: " pt", ..Drag::range(-50.0, 50.0) });
+            ui.accessible_label(r, "Gap");
+        });
+        ui.row(|ui| {
+            let slot = ui.allocate(150.0, 30.0);
+            ui.panel(slot, |ui| ui.label("Close"));
+            let now = CLOSING.iter().find(|c| c.1 == self.close).map_or("", |c| c.0);
+            ui.combo_box("Close", now, 150.0, |ui| {
+                for (title, close, about) in CLOSING {
+                    let r = ui.menu_item(title);
+                    ui.tooltip(r, about);
+                    if r.clicked() {
+                        self.close = close;
+                    }
+                }
+            });
+        });
+        ui.checkbox(&mut self.always, "Keep a popup open");
+        if ui.button("Reset").clicked() {
+            *self = Self::new();
+        }
+    }
+
+    fn item(&mut self, ui: &mut Ui, name: &str) {
+        if ui.menu_item(name).clicked() {
+            self.chosen = String::from(name);
+        }
+    }
+
+    fn menu(&mut self, ui: &mut Ui, depth: u32) {
+        let options = Popup { close: self.close, ..Popup::menu() };
+        self.item(ui, "Open…");
+        ui.submenu("Popups can have submenus", options, |ui| {
+            ui.submenu("Submenu", options, |ui| {
+                self.item(ui, "Open…");
+                self.item(ui, "Item");
+                if depth < 3 {
+                    ui.submenu("Recursive", options, |ui| self.menu(ui, depth + 1));
+                }
+            });
+            self.item(ui, "Another item");
+        });
+        ui.enabled_if(false, |ui| {
+            ui.submenu("Submenus can be disabled", options, |_| {});
+        });
+        self.item(ui, "Very long text for this item that should be wrapped");
+        let stay = Popup { close: CloseOn::ClickOutside, ..options };
+        ui.submenu("Stays open after a click", stay, |ui| {
+            ui.checkbox(&mut self.checked, "Checkbox");
+            ui.submenu("Background", stay, |ui| {
+                ui.color_picker(&mut self.color, false);
+            });
+            let at = ui.allocate(150.0, 20.0);
+            ui.canvas.fill(at, 4.0, self.color.hex());
+            if self.checked {
+                ui.submenu("Only visible when checked", stay, |ui| {
+                    if ui.menu_item("Remove myself").clicked() {
+                        self.checked = false;
+                    }
+                });
+            }
+        });
+    }
+}

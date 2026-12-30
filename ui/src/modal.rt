@@ -1,0 +1,54 @@
+use crate::overlay::{CloseOn, Open, POPUP};
+use crate::{Layout, Rect, Ui};
+
+impl Ui {
+    // Dim the window and block everything beneath a centered dialog. Call it
+    // while the dialog is open. Returns true when it should close, after
+    // Escape, a click outside or a call to close_popup in the body.
+    pub fn modal(&mut self, id: u32, width: f32, body: impl FnOnce(&mut Ui)) -> bool {
+        let screen = self.screen();
+        let i = match self.overlays.open.iter().position(|p| p.owner == id) {
+            Some(i) => i,
+            None => {
+                let restore = self.input.focus;
+                self.overlays.open.push(Open {
+                    owner: id,
+                    rect: screen,
+                    anchor: Rect::new(0.0, 0.0, 0.0, 0.0),
+                    close: CloseOn::ClickOutside,
+                    modal: true,
+                    seen: true,
+                    restore,
+                });
+                self.input.focus = 0;
+                self.request_repaint();
+                self.overlays.open.len() - 1
+            }
+        };
+        let known = self.recall(id);
+        let height = known.map_or(120.0, |r| r.h).min(screen.h);
+        let width = width.min(screen.w);
+        let rect = Rect::new(
+            (screen.x + (screen.w - width) * 0.5).round(),
+            (screen.y + (screen.h - height) * 0.5).round(),
+            width,
+            height,
+        );
+        self.overlays.open[i].rect = rect;
+        self.overlays.open[i].seen = true;
+        let enabled = std::mem::replace(&mut self.enabled, true);
+        let opacity = std::mem::replace(&mut self.canvas.opacity, 1.0);
+        self.layer(POPUP + i as u32, screen, |ui| {
+            ui.input.cover(screen);
+            ui.canvas.faded(0.45, |c| c.fill(screen, 0.0, 0));
+            if known.is_none() {
+                ui.canvas.opacity = 0.0;
+            }
+            ui.backdrop(rect, 12.0);
+            ui.fitted(id, rect.inset(16.0), width - 32.0, Layout::down(), 32.0, body);
+        });
+        self.enabled = enabled;
+        self.canvas.opacity = opacity;
+        self.overlays.dismissed == id
+    }
+}

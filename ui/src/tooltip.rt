@@ -1,0 +1,90 @@
+use crate::overlay::{POPUP, TIP, Tip};
+use crate::{Layout, Popup, Rect, Response, TextLayout, Ui};
+
+const DELAY: u32 = 400;
+
+impl Ui {
+    pub fn tooltip(&mut self, r: Response, text: &str) {
+        self.hint(r, r.hovered, Popup::new(), false, |ui| ui.tip_text(text));
+    }
+
+    pub fn tooltip_at_pointer(&mut self, r: Response, text: &str) {
+        let [x, y] = self.pointer();
+        let at = Response { rect: Rect::new(x + 12.0, y, 0.0, 16.0), ..r };
+        self.hint(at, r.hovered, Popup::new(), false, |ui| ui.tip_text(text));
+    }
+
+    // Links and other controls inside this tooltip can be reached.
+    pub fn tooltip_ui(&mut self, r: Response, body: impl FnOnce(&mut Ui)) {
+        self.hint(r, r.hovered, Popup::new(), true, body);
+    }
+
+    pub fn tooltip_placed(&mut self, r: Response, options: Popup, body: impl FnOnce(&mut Ui)) {
+        self.hint(r, r.hovered, options, false, body);
+    }
+
+    // Explain why a control is unavailable.
+    pub fn tooltip_disabled(&mut self, r: Response, body: impl FnOnce(&mut Ui)) {
+        self.hint(r, r.over && !r.hovered, Popup::new(), false, body);
+    }
+
+    fn tip_text(&mut self, text: &str) {
+        self.text_block(text, &TextLayout::new(13.0, crate::FG));
+    }
+
+    fn hint(
+        &mut self,
+        r: Response,
+        over: bool,
+        options: Popup,
+        interactive: bool,
+        body: impl FnOnce(&mut Ui),
+    ) {
+        let layer = self.input.layer;
+        let depth = if layer >= TIP { layer - TIP + 1 } else { 0 };
+        let [x, y] = self.pointer();
+        let o = &self.overlays;
+        // Keep it while the pointer is inside this tooltip or a nested one.
+        let was = o.last_tips.iter().any(|t| t.owner == r.id && t.depth == depth);
+        let inside = was
+            && interactive
+            && o.last_tips.iter().any(|t| t.depth >= depth && t.rect.inset(-6.0).contains(x, y));
+        let covered = !o.open.is_empty() && layer < POPUP + o.open.len() as u32 - 1;
+        if !(over || inside) || r.held || covered || self.event().kind == crate::input::WHEEL {
+            return;
+        }
+        if !was && self.time_ms.wrapping_sub(o.since) < DELAY {
+            self.request_repaint();
+            return;
+        }
+        // A second tooltip on the same widget goes below the first one.
+        let mut anchor = r.rect;
+        let mut nth = 0;
+        for t in &o.tips {
+            if t.owner == r.id && t.depth == depth {
+                anchor = t.rect;
+                nth += 1;
+            }
+        }
+        let id = r.id ^ 0x71b000 ^ (nth << 24);
+        let known = self.recall(id);
+        let size = known.map_or([options.width, 30.0], |k| [k.w, k.h]);
+        let rect = options.align.fit(anchor, size, options.gap, self.screen());
+        self.overlays.tips.push(Tip { owner: r.id, rect, depth });
+        let enabled = std::mem::replace(&mut self.enabled, true);
+        let opacity = std::mem::replace(&mut self.canvas.opacity, 1.0);
+        self.layer(TIP + depth, rect, |ui| {
+            if known.is_none() {
+                ui.canvas.opacity = 0.0;
+            }
+            if interactive {
+                ui.input.cover(rect);
+            }
+            ui.backdrop(rect, 7.0);
+            let rules = Layout { gap: 4.0, ..Layout::down() };
+            ui.fitted(id, rect.inset(8.0), options.width - 16.0, rules, 16.0, body);
+        });
+        self.enabled = enabled;
+        self.canvas.opacity = opacity;
+    }
+}

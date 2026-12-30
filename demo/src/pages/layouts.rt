@@ -1,0 +1,89 @@
+use super::parts::choices;
+use egui::{Direction, Frame, Layout, Slider, Ui};
+
+pub struct Layouts {
+    pub direction: u32,
+    pub wrap: bool,
+    align: u32,
+    justify: bool,
+    line: f32,
+    size: [f32; 2],
+}
+
+const DIRECTIONS: [(Direction, &str); 4] = [
+    (Direction::LeftToRight, "Left to right"),
+    (Direction::RightToLeft, "Right to left"),
+    (Direction::TopDown, "Top down"),
+    (Direction::BottomUp, "Bottom up"),
+];
+
+impl Layouts {
+    pub fn new() -> Self {
+        Self { direction: 2, wrap: false, align: 0, justify: false, line: 20.0, size: [240.0, 220.0] }
+    }
+
+    fn preset(&mut self, direction: u32, wrap: bool, align: u32, justify: bool) {
+        *self = Self { direction, wrap, align, justify, ..Self::new() };
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.scrolled(|ui| self.contents(ui));
+    }
+
+    fn contents(&mut self, ui: &mut Ui) {
+        ui.wrapped(|ui| {
+            if ui.button("Top down").clicked() {
+                self.preset(2, false, 0, false);
+            }
+            if ui.button("Top down, centered and justified").clicked() {
+                self.preset(2, false, 1, true);
+            }
+            if ui.button("Horizontal wrapped").clicked() {
+                self.preset(0, true, 1, false);
+            }
+        });
+        ui.wrapped(|ui| {
+            ui.label("Direction");
+            for (i, (_, name)) in DIRECTIONS.iter().enumerate() {
+                ui.radio_value(&mut self.direction, i as u32, name);
+            }
+        });
+        let direction = DIRECTIONS[self.direction as usize].0;
+        ui.row(|ui| {
+            let r = ui.checkbox(&mut self.wrap, "Wrap");
+            ui.tooltip(r, "Start a new row or column when the next widget does not fit");
+            if self.wrap {
+                let name = if direction.horizontal() { "Row height" } else { "Column width" };
+                ui.slider_f32(&mut self.line, Slider::new(0.0, 200.0).text(name));
+            }
+        });
+        ui.set_local_id(900);
+        ui.row(|ui| {
+            ui.label("Align");
+            choices(ui, &mut self.align, &["Start", "Center", "End"]);
+        });
+        let r = ui.checkbox(&mut self.justify, "Justify");
+        ui.tooltip(r, "Stretch widgets such as buttons across the layout");
+        let layout = Layout {
+            wrap: self.wrap,
+            align: self.align as f32 * 0.5,
+            justify: self.justify,
+            line: self.line,
+            ..Layout::new(direction)
+        };
+        Frame { inner: 0.0, ..Frame::canvas() }.show(ui, |ui| {
+            ui.resizable(&mut self.size, [60.0, 60.0], |ui| {
+                let area = ui.remaining().inset(8.0);
+                ui.scope(area, layout, sample);
+            });
+        });
+        ui.weak("Drag the corner to see the effect.");
+    }
+}
+
+fn sample(ui: &mut Ui) {
+    ui.paragraph("Wrapping text followed by example widgets:");
+    ui.checkbox(&mut false, "Checkbox");
+    ui.radio_value(&mut 0, 0, "Radio");
+    ui.button("Button");
+}

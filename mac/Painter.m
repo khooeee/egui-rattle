@@ -18,15 +18,30 @@ static NSString *const shader =
 "struct V { float4 pos [[position]]; float2 uv; };\n"
 "vertex V eg_vertex(uint i [[vertex_id]], constant Params &p [[buffer(0)]]) {\n"
 "  float2 uv = float2(i & 1, i >> 1);\n"
-"  float2 xy = (p.rect.xy + uv * p.rect.zw) / p.viewport;\n"
+"  float2 at = p.rect.xy + uv * p.rect.zw;\n"
+"  if (p.kind == 5) {\n"
+"    float2 d = at - p.segment.zw;\n"
+"    at = p.segment.zw + float2(d.x*p.segment.x - d.y*p.segment.y, d.x*p.segment.y + d.y*p.segment.x);\n"
+"  }\n"
+"  float2 xy = at / p.viewport;\n"
 "  return {float4(xy * float2(2,-2) + float2(-1,1),0,1), uv};\n"
 "}\n"
+"struct M { packed_float2 at; packed_uchar4 color; };\n"
+"struct MV { float4 pos [[position]]; float4 color; };\n"
+"vertex MV mesh_vertex(uint i [[vertex_id]], const device M *v [[buffer(0)]], constant Params &p [[buffer(1)]]) {\n"
+"  float4 c = float4(uchar4(v[i].color)) / 255;\n"
+"  c.a *= p.color.a;\n"
+"  float2 xy = float2(v[i].at) / p.viewport;\n"
+"  return {float4(xy * float2(2,-2) + float2(-1,1),0,1), float4(c.rgb * c.a, c.a)};\n"
+"}\n"
+"fragment float4 mesh_shade(MV v [[stage_in]]) { return v.color; }\n"
 "fragment float4 shade(V v [[stage_in]], constant Params &p [[buffer(0)]],\n"
 "                      texture2d<float> tex [[texture(0)]]) {\n"
 "  constexpr sampler s(filter::linear, address::clamp_to_edge);\n"
 "  float4 c = p.color;\n"
+"  if (p.kind == 7) return tex.sample(s, v.uv) * c.a;\n"
 "  if (p.kind == 2) c *= tex.sample(s, v.uv);\n"
-"  else if (p.kind == 1) c.a *= tex.sample(s, v.uv).r;\n"
+"  else if (p.kind == 1 || p.kind == 5) c.a *= tex.sample(s, v.uv).r;\n"
 "  else if (p.kind == 3) {\n"
 "    float2 v0 = p.segment.xy, line = p.segment.zw - v0;\n"
 "    float2 delta = p.rect.xy + v.uv * p.rect.zw - v0;\n"
@@ -35,10 +50,12 @@ static NSString *const shader =
 "    c.a *= saturate(0.5 - d / max(fwidth(d), 0.001));\n"
 "  }\n"
 "  else {\n"
-"    float2 h = p.rect.zw * 0.5;\n"
+"    float blur = p.kind == 6 ? p.border : 0;\n"
+"    float2 h = p.rect.zw * 0.5 - blur;\n"
 "    float r = min(p.radius, min(h.x,h.y));\n"
 "    float2 q = abs((v.uv - 0.5) * p.rect.zw) - h + r;\n"
 "    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
+"    if (p.kind == 6) { c.a *= 1 - smoothstep(-blur, blur, d); return float4(c.rgb * c.a, c.a); }\n"
 "    float aa = max(fwidth(d), 0.001);\n"
 "    c.a *= saturate(0.5 - d/aa);\n"
 "    if (p.border > 0) c.a *= saturate(0.5 + (d+p.border)/aa);\n"
@@ -48,13 +65,13 @@ static NSString *const shader =
 
 @interface EGPainter ()
 - (void)draw:(EGDraw)d kind:(uint32_t)kind texture:(id<MTLTexture>)texture;
-- (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight;
+- (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn;
 @end
 
 // Mac views encode in sequence on the main thread.
 static __weak EGPainter *active;
 @implementation EGPainter {
-    id<MTLRenderPipelineState> _pipeline;
+    id<MTLRenderPipelineState> _pipeline, _mesh;
     id<MTLRenderCommandEncoder> _encoder;
     id<MTLTexture> _white;
     EGText *_text;
@@ -78,7 +95,10 @@ static __weak EGPainter *active;
     a.sourceRGBBlendFactor = a.sourceAlphaBlendFactor = MTLBlendFactorOne;
     a.destinationRGBBlendFactor = a.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
     _pipeline = [device newRenderPipelineStateWithDescriptor:pd error:&error];
-    if (!_pipeline) { NSLog(@"%@", error); return nil; }
+    pd.vertexFunction = [lib newFunctionWithName:@"mesh_vertex"];
+    pd.fragmentFunction = [lib newFunctionWithName:@"mesh_shade"];
+    _mesh = [device newRenderPipelineStateWithDescriptor:pd error:&error];
+    if (!_pipeline || !_mesh) { NSLog(@"%@", error); return nil; }
     _text = [[EGText alloc] initWithDevice:device];
     _images = [NSCache new];
     _images.totalCostLimit = 32 * 1024 * 1024;
@@ -103,14 +123,19 @@ static __weak EGPainter *active;
 - (void)draw:(EGDraw)d kind:(uint32_t)kind texture:(id<MTLTexture>)texture {
     [self draw:d kind:kind texture:texture segment:(vector_float4){0,0,0,0}];
 }
-- (void)draw:(EGDraw)d kind:(uint32_t)kind texture:(id<MTLTexture>)texture segment:(vector_float4)segment {
-    if (d.rect.w <= 0 || d.rect.h <= 0 || d.alpha <= 0) return;
+// Returns NO when the clip leaves nothing to draw.
+- (BOOL)clip:(EGDraw)d {
+    if (d.alpha <= 0) return NO;
     double sx = _scale, sy = _pixels.height / _size.height;
     double x = MAX(0, round(d.clip.x*sx)), y = MAX(0, round(d.clip.y*sy));
     double right = MIN(_pixels.width, round((d.clip.x+d.clip.w)*sx));
     double bottom = MIN(_pixels.height, round((d.clip.y+d.clip.h)*sy));
-    if (right <= x || bottom <= y) return;
+    if (right <= x || bottom <= y) return NO;
     [_encoder setScissorRect:(MTLScissorRect){x, y, right-x, bottom-y}];
+    return YES;
+}
+- (void)draw:(EGDraw)d kind:(uint32_t)kind texture:(id<MTLTexture>)texture segment:(vector_float4)segment {
+    if (d.rect.w <= 0 || d.rect.h <= 0 || ![self clip:d]) return;
     Params p = {
         {d.rect.x, d.rect.y, d.rect.w, d.rect.h},
         {(d.color >> 16 & 255)/255.f, (d.color >> 8 & 255)/255.f, (d.color & 255)/255.f, d.alpha},
@@ -121,14 +146,31 @@ static __weak EGPainter *active;
     [_encoder setFragmentTexture:texture ?: _white atIndex:0];
     [_encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 }
-- (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight {
-    id<MTLTexture> texture = [_text textureFor:s size:size weight:weight scale:_scale];
+- (void)mesh:(EGDraw)d vertices:(const EGVertex *)v count:(size_t)n indices:(const uint32_t *)i count:(size_t)m {
+    if (!n || !m || ![self clip:d]) return;
+    id<MTLBuffer> vertices = [_encoder.device newBufferWithBytes:v length:n*sizeof *v options:MTLResourceStorageModeShared];
+    id<MTLBuffer> indices = [_encoder.device newBufferWithBytes:i length:m*sizeof *i options:MTLResourceStorageModeShared];
+    if (!vertices || !indices) return;
+    Params p = {.color={1, 1, 1, d.alpha}, .viewport={_size.width, _size.height}};
+    [_encoder setRenderPipelineState:_mesh];
+    [_encoder setVertexBuffer:vertices offset:0 atIndex:0];
+    [_encoder setVertexBytes:&p length:sizeof p atIndex:1];
+    [_encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:m indexType:MTLIndexTypeUInt32
+                        indexBuffer:indices indexBufferOffset:0];
+    [_encoder setRenderPipelineState:_pipeline];
+}
+- (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn {
+    CGFloat zoom = d.zoom > 0 ? d.zoom : 1;
+    id<MTLTexture> texture = [_text textureFor:s size:size weight:weight scale:_scale*zoom color:d.color];
     if (!texture) return;
-    d.rect.x = round((d.rect.x - 2) * _scale) / _scale;
-    d.rect.y = round((d.rect.y + d.rect.h/2) * _scale - texture.height/2.) / _scale;
+    CGFloat x = (d.rect.x - 2*zoom) * _scale, y = (d.rect.y + d.rect.h/2) * _scale - texture.height/2.;
+    // Snap upright text to whole pixels. A rotated line has no pixel grid.
+    d.rect.x = (turn ? x : round(x)) / _scale;
+    d.rect.y = (turn ? y : round(y)) / _scale;
     d.rect.w = texture.width / _scale;
     d.rect.h = texture.height / _scale;
-    [self draw:d kind:1 texture:texture];
+    if (turn) [self draw:d kind:5 texture:texture segment:(vector_float4){cosf(turn[0]), sinf(turn[0]), turn[1], turn[2]}];
+    else [self draw:d kind:texture.pixelFormat == MTLPixelFormatR8Unorm ? 1 : 7 texture:texture];
 }
 - (void)image:(EGDraw)d pixels:(const uint8_t *)rgba width:(uint32_t)w height:(uint32_t)h {
     NSUInteger length = (NSUInteger)w * h * 4;
@@ -158,7 +200,15 @@ void eg_line(EGDraw d, const float *p) {
 void eg_rect(EGDraw d) { [active draw:d kind:0 texture:nil]; }
 void eg_text(EGDraw d, const uint8_t *bytes, size_t n, float size, uint32_t weight) {
     NSString *s = [[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding];
-    if (s.length) [active text:s draw:d size:size weight:weight];
+    if (s.length) [active text:s draw:d size:size weight:weight turn:NULL];
+}
+void eg_rotated(EGDraw d, const uint8_t *bytes, size_t n, float size, uint32_t weight, const float *turn) {
+    NSString *s = [[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding];
+    if (s.length) [active text:s draw:d size:size weight:weight turn:turn];
+}
+void eg_shadow(EGDraw d) { [active draw:d kind:6 texture:nil]; }
+void eg_mesh(EGDraw d, const EGVertex *v, size_t n, const uint32_t *indices, size_t count) {
+    [active mesh:d vertices:v count:n indices:indices count:count];
 }
 void eg_image(EGDraw d, const uint8_t *bytes, uint32_t w, uint32_t h) {
     [active image:d pixels:bytes width:w height:h];

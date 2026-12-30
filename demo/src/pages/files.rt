@@ -1,0 +1,79 @@
+use egui::{ACCENT, FileDialog, Frame, LINE, MUTED, Rect, Ui};
+
+// Mac file dialogs and drops. The original demo keeps these in its web app.
+pub struct Files {
+    pub paths: Vec<String>,
+    pub note: String,
+}
+
+const OPEN: u32 = 41;
+const SAVE: u32 = 42;
+
+fn dialog(title: &str, types: &[&str], multiple: bool, folders: bool) -> FileDialog {
+    let types = types.iter().map(|t| String::from(*t)).collect();
+    FileDialog { title: String::from(title), types, multiple, folders }
+}
+
+impl Files {
+    pub fn new() -> Self {
+        Self { paths: Vec::new(), note: String::from("Nothing chosen yet.") }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.wrapped(|ui| {
+            if ui.button("Open file…").clicked() {
+                ui.open_files(OPEN, dialog("Open file", &[], false, false));
+            }
+            if ui.button("Open images…").clicked() {
+                ui.open_files(OPEN, dialog("Open images", &["png", "jpg", "svg"], true, false));
+            }
+            if ui.button("Choose folder…").clicked() {
+                ui.open_files(OPEN, dialog("Choose folder", &[], false, true));
+            }
+            if ui.button("Save as…").clicked() {
+                ui.save_file(SAVE, "drawing.svg");
+            }
+        });
+        ui.weak("Save as only picks a location. This demo does not write any file.");
+        for (request, name) in [(OPEN, "Chosen"), (SAVE, "Save to")] {
+            if let Some(paths) = ui.chosen_files(request) {
+                self.receive(name, paths);
+            }
+        }
+        let area = ui.stretch(110.0);
+        let hovering = ui.hovered_files().len();
+        ui.canvas.faded(0.4, |c| c.fill(area, 8.0, egui::BASE));
+        ui.canvas.stroke(area, 8.0, if hovering > 0 { ACCENT } else { LINE }, 1.0);
+        let text = if hovering > 0 {
+            format!("Drop {} here", count(hovering))
+        } else {
+            String::from("Drop files here")
+        };
+        let w = ui.measure(&text, 14.0, false);
+        let at = Rect::new(area.x + (area.w - w) * 0.5, area.y + 40.0, w + 3.0, 30.0);
+        ui.canvas.text(at, &text, 14.0, false, MUTED);
+        if let Some(paths) = ui.dropped_files(area) {
+            self.receive("Dropped", paths);
+        }
+        ui.strong(&self.note);
+        ui.scrolled(|ui| {
+            Frame::group().wide().show(ui, |ui| {
+                for path in &self.paths {
+                    ui.paragraph(path);
+                }
+            });
+        });
+    }
+
+    fn receive(&mut self, name: &str, paths: Vec<String>) {
+        self.note = match paths.len() {
+            0 => String::from("Cancelled."),
+            n => format!("{} {}", name, count(n)),
+        };
+        self.paths = paths;
+    }
+}
+
+fn count(n: usize) -> String {
+    if n == 1 { String::from("1 item") } else { format!("{} items", n) }
+}

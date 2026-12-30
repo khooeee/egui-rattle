@@ -1,0 +1,201 @@
+use crate::{Ui, text};
+
+#[derive(Clone, Copy)]
+pub(crate) struct Row {
+    pub start: usize,
+    pub end: usize,
+}
+
+// All offsets are into the original UTF-8 string. A soft break shares one
+// offset between two rows. A hard break leaves the newline between them.
+pub(crate) struct Rows {
+    pub stops: Vec<usize>,
+    words: Vec<usize>,
+    pub lines: Vec<Row>,
+    pub width: f32,
+    pub max_width: f32,
+    pub size: f32,
+    pub style: u32,
+    pub password: bool,
+    // Extra points between graphemes, and breaks inside words.
+    pub spacing: f32,
+    pub anywhere: bool,
+    // Horizontal alignment within a span.
+    pub align: f32,
+    pub span: f32,
+}
+
+impl Rows {
+    pub fn new(s: &str) -> Self {
+        Self {
+            stops: text::graphemes(s),
+            words: text::words(s),
+            lines: Vec::new(),
+            width: -1.0,
+            max_width: 0.0,
+            size: 14.0,
+            style: 0,
+            password: false,
+            spacing: 0.0,
+            anywhere: false,
+            align: 0.0,
+            span: 0.0,
+        }
+    }
+
+    pub fn floor(&self, byte: usize) -> usize {
+        self.stops[self.stops.partition_point(|x| *x <= byte) - 1]
+    }
+
+    pub fn ceil(&self, byte: usize) -> usize {
+        self.stops[self.index(byte)]
+    }
+
+    pub fn index(&self, byte: usize) -> usize {
+        self.stops.partition_point(|x| *x < byte).min(self.stops.len() - 1)
+    }
+
+    pub fn row(&self, byte: usize, previous: bool) -> usize {
+        let i = self.lines.partition_point(|r| r.start <= byte) - 1;
+        if previous && i != 0 && self.lines[i - 1].end == byte { i - 1 } else { i }
+    }
+
+    pub fn word(&self, byte: usize) -> (usize, usize) {
+        if self.words.len() == 1 {
+            return (0, 0);
+        }
+        let i = self.words.partition_point(|b| *b <= byte).min(self.words.len() - 1);
+        (self.floor(self.words[i - 1]), self.ceil(self.words[i]))
+    }
+
+    // Option-arrows skip separators, then cross one Unicode word.
+    pub fn step(&self, s: &str, at: usize, forward: bool, word: bool) -> usize {
+        if !word {
+            let i = self.index(at);
+            let next = if forward { (i + 1).min(self.stops.len() - 1) } else { i.saturating_sub(1) };
+            return self.stops[next];
+        }
+        let mut pos = at;
+        while if forward { pos < s.len() } else { pos > 0 } {
+            let (a, b) = self.word(if forward { pos } else { pos - 1 });
+            pos = if forward { b } else { a };
+            let piece = &s[a..b];
+            if piece.contains('\n')
+                || piece.chars().any(|c| !c.is_whitespace() && !c.is_ascii_punctuation() || c == '_')
+            {
+                break;
+            }
+        }
+        pos
+    }
+
+    pub fn width_of(&self, ui: &Ui, s: &str, a: usize, b: usize) -> f32 {
+        if self.password {
+            return ui.style_width("•", self.size, self.style) * (self.index(b) - self.index(a)) as f32;
+        }
+        let gaps = if self.spacing != 0.0 { (self.index(b) - self.index(a)) as f32 } else { 0.0 };
+        ui.style_width(&s[a..b], self.size, self.style) + gaps * self.spacing
+    }
+
+    pub fn shift(&self, ui: &Ui, s: &str, row: Row) -> f32 {
+        if self.align == 0.0 {
+            return 0.0;
+        }
+        ((self.span - self.width_of(ui, s, row.start, row.end)) * self.align).max(0.0)
+    }
+
+    pub fn at_x(&self, ui: &Ui, s: &str, row: Row, x: f32) -> usize {
+        let mut lo = self.index(row.start);
+        let mut hi = self.index(row.end);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let l = self.width_of(ui, s, row.start, self.stops[mid]);
+            let r = self.width_of(ui, s, row.start, self.stops[mid + 1]);
+            if x >= (l + r) * 0.5 {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        self.stops[lo]
+    }
+
+    pub fn layout(&mut self, ui: &Ui, s: &str, width: f32, style: u32, password: bool) {
+        if self.width == width && self.style == style && self.password == password {
+            return;
+        }
+        self.width = width;
+        self.style = style;
+        self.password = password;
+        self.lines.clear();
+        self.max_width = 0.0;
+        let mut start = 0;
+        for (i, c) in s.char_indices() {
+            if c == '\n' || (c == '\r' && s.as_bytes().get(i + 1) != Some(&b'\n')) {
+                self.paragraph(ui, s, start, self.floor(i));
+                start = i + 1;
+            }
+        }
+        self.paragraph(ui, s, start, s.len());
+    }
+
+    fn paragraph(&mut self, ui: &Ui, s: &str, mut start: usize, end: usize) {
+        if self.width == 0.0 {
+            self.max_width = self.max_width.max(self.width_of(ui, s, start, end));
+        }
+        while self.width > 0.0 && start < end {
+            let first = self.index(start);
+            let last = self.index(end);
+            // Bound shaping work by the visible line, even on very long input.
+            let mut lo = first + 1;
+            let mut hi = (first + 16).min(last);
+            while hi < last && self.width_of(ui, s, start, self.stops[hi]) <= self.width {
+                lo = hi;
+                hi = (hi + hi - first).min(last);
+            }
+            while lo < hi {
+                let mid = (lo + hi + 1) / 2;
+                if self.width_of(ui, s, start, self.stops[mid]) <= self.width {
+                    lo = mid;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            if lo == last {
+                break;
+            }
+            let fits = self.stops[lo];
+            let i = self.words.partition_point(|p| *p <= fits);
+            let boundary = self.floor(self.words[i - 1]);
+            let next = if &s[fits..self.stops[lo + 1]] == " " {
+                self.stops[lo + 1]
+            } else if !self.anywhere && boundary > start && !s[start..boundary].trim().is_empty() {
+                boundary
+            } else {
+                fits
+            };
+            if next == end {
+                break;
+            }
+            self.lines.push(Row { start, end: next });
+            start = next;
+        }
+        self.lines.push(Row { start, end });
+    }
+}
+
+impl Ui {
+    pub fn style_width(&self, text: &str, size: f32, style: u32) -> f32 {
+        match self.styled_measure {
+            Some(f) => f(text, size, style),
+            None => self.measure(text, size, style & 1 != 0),
+        }
+    }
+
+    pub fn wrap_text<'a>(&self, text: &'a str, width: f32, size: f32, style: u32) -> Vec<&'a str> {
+        let mut rows = Rows::new(text);
+        rows.size = size;
+        rows.layout(self, text, width.max(1.0), style, false);
+        rows.lines.iter().map(|r| &text[r.start..r.end]).collect()
+    }
+}

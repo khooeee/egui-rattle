@@ -1,5 +1,4 @@
-use crate::input::{DOWN, END, HOME, LEFT, MOVE, RIGHT};
-use crate::{ACCENT, LINE, Rect, Response, Ui};
+use crate::{Rect, Response, Side, Ui};
 
 impl Ui {
     // Each cell is its own clipped vertical panel. The row-major index
@@ -36,35 +35,10 @@ impl Ui {
     ) -> Response {
         let row = self.allocate(self.available_width(), height);
         let span = (row.w - 10.0).max(0.0) as u32;
-        let (left, _) = rules::split(span, *width, minimum);
-        let mut bar = Rect::new(row.x + left as f32, row.y, 10.0f32.min(row.w), row.h);
-        let mut r = self.interact(bar);
-        let event = self.event();
-        if r.held && event.kind == DOWN {
-            self.drag_origin = event.x - bar.x;
-        }
-        let request = if (r.held && event.kind == MOVE) || self.input.released == r.id {
-            (event.x - row.x - self.drag_origin).max(0.0) as u32
-        } else {
-            match self.key(r) {
-                LEFT => left.saturating_sub(8),
-                RIGHT => left.saturating_add(8),
-                HOME => 0,
-                END => span,
-                _ => left,
-            }
-        };
-        let (a, b) = rules::split(span, request, minimum);
-        if a != left {
-            *width = a;
-            r.changed = true;
-            bar.x = row.x + a as f32;
-            r.rect = bar;
-        }
-        let color = if r.held || r.hovered || r.focused { ACCENT } else { LINE };
-        self.canvas.fill(Rect::new(bar.x + 4.0, bar.y, 2.0, bar.h), 1.0, color);
-        let panels =
-            [Rect::new(row.x, row.y, a as f32, row.h), Rect::new(bar.x + bar.w, row.y, b as f32, row.h)];
+        let (min_left, max_right) = rules::split(span, 0, minimum);
+        let min_right = if min_left < minimum { max_right } else { minimum };
+        let (left, right, r) = self.divide(row, Side::Left, width, min_left, min_right, true);
+        let panels = [left, right];
         for i in 0..2 {
             self.with_id(r.id, i as u32, |ui| ui.panel(panels[i], |ui| content(ui, i)));
         }

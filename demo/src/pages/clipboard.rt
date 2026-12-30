@@ -1,0 +1,46 @@
+use crate::art;
+use egui::input::{COPY, CUT};
+use egui::{PASTE, TextEdit, Texture, Ui};
+
+pub struct Clipboard {
+    pub text: String,
+    logo: Texture,
+}
+
+impl Clipboard {
+    pub fn new() -> Self {
+        Self { text: String::from("Example text you can copy-and-paste"), logo: art::logo() }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.paragraph("Text fields use the system clipboard. Try copying, cutting and pasting below.");
+        let mut field = 0;
+        ui.row(|ui| {
+            let slot = ui.allocate(300.0, 32.0);
+            ui.panel(slot, |ui| {
+                field = ui.text_edit(&mut self.text, "Text to copy", TextEdit::singleline()).id;
+            });
+            if ui.button("Copy all").clicked() {
+                ui.copied = self.text.clone();
+            }
+        });
+        ui.row(|ui| {
+            for (name, edit) in [("Copy", COPY), ("Cut", CUT), ("Paste", PASTE)] {
+                if ui.button(name).clicked() {
+                    // The edit arrives in a later frame, in the focused field.
+                    ui.focus(field);
+                    ui.request_edit(edit);
+                }
+            }
+        });
+        ui.separator();
+        ui.paragraph("You can also copy images:");
+        ui.row(|ui| {
+            let r = ui.allocate(64.0, 64.0);
+            ui.canvas.texture(r, &self.logo);
+            if ui.button("Copy image").clicked() {
+                ui.copy_image(&self.logo);
+            }
+        });
+    }
+}

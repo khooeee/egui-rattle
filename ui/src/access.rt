@@ -8,10 +8,16 @@ pub const LINK: u32 = 5;
 pub const RADIO: u32 = 6;
 pub const TEXT_AREA: u32 = 7;
 pub const STATIC_TEXT: u32 = 8;
+pub const POPUP_BUTTON: u32 = 9;
+pub const TAB: u32 = 10;
+pub const IMAGE: u32 = 11;
+pub const ROW: u32 = 12;
 
 pub struct Node {
     pub id: u32,
     pub role: u32,
+    // The owning row for a table cell, or zero outside a row.
+    pub row: u32,
     pub rect: Rect,
     pub enabled: bool,
     pub focused: bool,
@@ -29,6 +35,7 @@ impl Ui {
         self.accessibility.push(Node {
             id: r.id,
             role,
+            row: 0,
             rect,
             enabled: self.enabled,
             focused: r.focused,
@@ -45,15 +52,7 @@ impl Ui {
     }
 
     pub(crate) fn describe_text(&mut self, rect: Rect, text: &str) {
-        let r = Response {
-            id: 0,
-            rect,
-            hovered: false,
-            held: false,
-            focused: false,
-            changed: false,
-            clicked: false,
-        };
+        let r = Response::blank(rect);
         self.describe(r, STATIC_TEXT, text, text);
     }
 }

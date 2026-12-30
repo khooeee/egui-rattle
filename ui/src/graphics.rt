@@ -40,11 +40,30 @@ pub struct Span<'a> {
     pub bold: bool,
     pub italic: bool,
     pub face: u32,
+    // Paint a code background behind inline text.
+    pub code: bool,
+    pub background: Option<u32>,
+    pub underline: Option<u32>,
+    pub strike: Option<u32>,
+    // Align small text with the top of its line.
+    pub raised: bool,
 }
 
 impl<'a> Span<'a> {
     pub fn new(text: &'a str, size: f32, color: u32) -> Self {
-        Self { text, size, color, bold: false, italic: false, face: 0 }
+        Self {
+            text,
+            size,
+            color,
+            bold: false,
+            italic: false,
+            face: 0,
+            code: false,
+            background: None,
+            underline: None,
+            strike: None,
+            raised: false,
+        }
     }
     pub fn style(&self) -> u32 {
         (self.face << 2) | (self.italic as u32) << 1 | self.bold as u32
@@ -58,10 +77,7 @@ impl Ui {
         let mut w = 0.0;
         let mut h = 30.0f32;
         for span in spans {
-            let width = match self.styled_measure {
-                Some(f) => f(span.text, span.size, span.style()),
-                None => self.measure(span.text, span.size, span.bold),
-            };
+            let width = self.style_width(span.text, span.size, span.style());
             label.push_str(span.text);
             widths.push(width);
             w += width;
@@ -85,7 +101,13 @@ impl Ui {
 
 impl Canvas {
     pub fn texture(&mut self, rect: Rect, texture: &Texture) {
-        let d = self.draw(rect, 0xffffff, 0.0, 0.0);
+        self.tinted(rect, texture, 0xffffff);
+    }
+
+    // Multiply every pixel by a color. White leaves the image unchanged.
+    pub fn tinted(&mut self, rect: Rect, texture: &Texture, color: u32) {
+        let mut d = self.draw(rect, 0xffffff, 0.0, 0.0);
+        d.color = color;
         self.shapes.push(Shape::Texture(d, texture.clone()));
     }
 

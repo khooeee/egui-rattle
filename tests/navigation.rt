@@ -1,0 +1,188 @@
+use crate::width;
+use egui::input::*;
+use egui::{Event, Rect, Shape, TextEdit, Ui};
+
+struct Pad {
+    ui: Ui,
+    text: String,
+    width: f32,
+    options: TextEdit<'static>,
+}
+
+impl Pad {
+    fn new(text: &str, columns: u32, options: TextEdit<'static>) -> Self {
+        let mut pad = Self {
+            ui: Ui::new(width),
+            text: String::from(text),
+            width: columns as f32 * 7.0 + 20.0,
+            options,
+        };
+        pad.send(Event::at(PAINT, 0.0, 0.0), "");
+        pad.key(TAB, 0);
+        pad
+    }
+    fn send(&mut self, e: Event, text: &str) {
+        self.ui.begin(Rect::new(0.0, 0.0, self.width, 200.0), e, text);
+        self.ui.text_edit(&mut self.text, "Field", self.options);
+        self.ui.end();
+    }
+    fn key(&mut self, key: u32, flags: u32) {
+        let mut e = Event::at(KEY, 0.0, 0.0);
+        e.key = key;
+        e.modifiers = flags;
+        self.send(e, "");
+    }
+    fn click(&mut self, x: f32, y: f32, clicks: u32, flags: u32) {
+        let mut e = Event::at(DOWN, x, y);
+        e.clicks = clicks;
+        e.modifiers = flags;
+        self.send(e, "");
+        e.kind = UP;
+        self.send(e, "");
+    }
+    fn cursor(&self) -> usize {
+        self.ui.selection(1).unwrap().1
+    }
+    fn copied(&mut self) -> String {
+        self.key(COPY, 0);
+        self.ui.copied.clone()
+    }
+}
+
+fn clusters() {
+    let mut p =
+        Pad::new("a\u{301}🇳🇿👩🏽\u{200d}💻👨\u{200d}👩\u{200d}👧\u{200d}👦", 48, TextEdit::singleline());
+    p.key(BACKSPACE, 0);
+    assert_eq!(p.text, "a\u{301}🇳🇿👩🏽\u{200d}💻");
+    p.key(LEFT, 0);
+    p.key(DELETE, 0);
+    assert_eq!(p.text, "a\u{301}🇳🇿");
+    p.key(LEFT, SHIFT);
+    assert_eq!(p.copied(), "🇳🇿");
+    p.key(CUT, 0);
+    p.key(BACKSPACE, 0);
+    assert!(p.text.is_empty());
+    p.key(UNDO, 0);
+    p.key(UNDO, 0);
+    assert_eq!(p.copied(), "🇳🇿");
+    assert!(p.ui.select_text(1, 2, 5));
+    assert_eq!(p.ui.selection(1), Some((0, 3)));
+    assert!(p.ui.replace_selection(1, &mut p.text, "🇦"));
+    assert_eq!(p.cursor(), "🇦🇳".len());
+    p.key(UNDO, 0);
+    assert_eq!(p.copied(), "a\u{301}");
+    p.key(END, 0);
+    let mut e = Event::at(TEXT, 0.0, 0.0);
+    e.replace_at = 2;
+    e.replace_len = 1;
+    p.send(e, "b");
+    assert_eq!(p.text, "b🇳🇿");
+}
+
+fn words() {
+    let mut p = Pad::new("One can't  naïve\nthree four", 40, TextEdit::multiline(92.0));
+    p.key(UP_KEY, COMMAND);
+    p.key(RIGHT, OPTION);
+    assert_eq!(p.cursor(), 3);
+    p.key(RIGHT, SHIFT | OPTION);
+    assert_eq!(p.copied(), " can't");
+    p.key(BACKSPACE, OPTION);
+    assert_eq!(p.text, "One  naïve\nthree four");
+    p.key(UNDO, 0);
+    p.key(RIGHT, 0);
+    p.key(DELETE, OPTION);
+    assert_eq!(p.text, "One can't\nthree four");
+    p.key(BACKSPACE, COMMAND);
+    assert_eq!(p.text, "\nthree four");
+    p.key(UNDO, 0);
+    p.key(UNDO, 0);
+    p.click(55.0, 12.0, 2, 0);
+    assert_eq!(p.copied(), "can't");
+    p.click(70.0, 12.0, 2, 0);
+    assert_eq!(p.copied(), "can't");
+    p.click(50.0, 12.0, 3, 0);
+    assert_eq!(p.copied(), "One can't  naïve\n");
+    p.click(9.0, 32.0, 1, 0);
+    p.click(44.0, 32.0, 1, SHIFT);
+    assert_eq!(p.copied(), "three");
+    let mut e = Event::at(DOWN, 60.0, 32.0);
+    e.clicks = 2;
+    p.send(e, "");
+    p.send(Event::at(MOVE, 23.0, 32.0), "");
+    p.send(Event::at(UP, 23.0, 32.0), "");
+    assert_eq!(p.copied(), "three four");
+}
+
+fn wrapping() {
+    let mut p = Pad::new("abc de\nx\n12345", 5, TextEdit::multiline(112.0));
+    assert_eq!(p.ui.wrap_text("abc de\r\n\n12345\n", 35.0, 14.0, 0), vec!["abc ", "de", "", "12345", ""]);
+    assert_eq!(p.ui.wrap_text("a👩🏽\u{200d}💻b", 1.0, 14.0, 0), vec!["a", "👩🏽\u{200d}💻", "b"]);
+    assert_eq!(p.ui.wrap_text("", 7.0, 14.0, 0), vec![""]);
+    p.key(UP_KEY, 0);
+    p.key(UP_KEY, 0);
+    p.key(UP_KEY, 0);
+    assert_eq!(p.cursor(), 4);
+    assert_eq!(p.ui.ime.caret.y, 6.0);
+    p.key(HOME, 0);
+    p.key(END, 0);
+    assert_eq!(p.cursor(), 4);
+    assert_eq!(p.ui.ime.caret.y, 6.0);
+    p.key(RIGHT, 0);
+    assert_eq!(p.ui.ime.caret.y, 26.0);
+    p.key(HOME, 0);
+    assert_eq!(p.cursor(), 4);
+    assert_eq!(p.ui.ime.caret.y, 26.0);
+    p.key(DOWN_KEY, COMMAND | SHIFT);
+    p.width = 380.0;
+    assert_eq!(p.copied(), "de\nx\n12345");
+    p.key(PAGE_UP, 0);
+    assert_eq!(p.ui.ime.caret.y, 6.0);
+    p.key(END, 0);
+    assert_eq!(p.cursor(), 6);
+    p.width = 55.0;
+    p.click(15.0, 32.0, 1, 0);
+    assert_eq!(p.cursor(), 5);
+    let mut mark = Event::at(MARK, 0.0, 0.0);
+    mark.mark_at = 3;
+    p.send(mark, "xyz");
+    assert_eq!(p.ui.ime.marked_start, 5);
+    assert_eq!(p.ui.ime.caret.y, 26.0);
+    p.send(Event::at(TEXT, 0.0, 0.0), "xyz");
+    assert_eq!(p.text, "abc dxyze\nx\n12345");
+    p.key(UNDO, 0);
+    assert_eq!(p.text, "abc de\nx\n12345");
+}
+
+fn privacy() {
+    let mut opt = TextEdit::singleline();
+    opt.password = true;
+    let mut p = Pad::new("never exposed👋", 32, opt);
+    p.key(SELECT_ALL, 0);
+    assert!(p.copied().is_empty());
+    assert!(!p.ui.ime_text.contains("never"));
+    assert_eq!(p.ui.ime_text.chars().count(), 15);
+    assert!(p.ui.accessibility[0].value.is_empty());
+    for shape in &p.ui.canvas.shapes {
+        if let Shape::Text(_, text, _, _) = shape {
+            assert_eq!(text, "••••••••••••••");
+        }
+    }
+    p.key(CUT, 0);
+    assert!(p.text.is_empty() && p.ui.copied.is_empty());
+    let mut locked = TextEdit::multiline(60.0);
+    locked.read_only = true;
+    let mut p = Pad::new("unchanged", 24, locked);
+    p.key(SELECT_ALL, 0);
+    p.key(DELETE, 0);
+    p.send(Event::at(TEXT, 0.0, 0.0), "no edit");
+    assert_eq!(p.copied(), "unchanged");
+    assert_eq!(p.ui.ime.owner, 0);
+}
+
+pub fn run() {
+    clusters();
+    words();
+    wrapping();
+    privacy();
+    println!("Grapheme edits, word movement, click selection, soft wrapping and masks passed");
+}

@@ -54,7 +54,7 @@ impl Notebook {
                 ui.popup(help, 302.0, 122.0, |ui| {
                     ui.label("⌘Z to undo, ⇧⌘Z to redo");
                     ui.label("Drag the divider to resize the list.");
-                    ui.label("Reset or quit clears all notes.");
+                    ui.label("Quitting clears all notes.");
                 });
                 ui.label("In memory only");
             });

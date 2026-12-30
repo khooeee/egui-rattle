@@ -1,0 +1,221 @@
+use super::boxes::Boxes;
+use super::choices_demo::Checks;
+use super::colors::Colors;
+use super::text_samples as text;
+use super::tree::Tree;
+use egui::{Drag, Rgba, Slider, Stroke, Ui};
+
+const SECTIONS: [&str; 15] = [
+    "Label",
+    "Misc widgets",
+    "Text layout",
+    "System font fallback",
+    "Text rotation",
+    "Colors",
+    "Custom collapsing header",
+    "Tree",
+    "Repaint",
+    "Checkboxes",
+    "Columns",
+    "Box rendering",
+    "Resize",
+    "Misc",
+    "Many circles of different sizes",
+];
+
+pub struct Misc {
+    pub open: [bool; 15],
+    angle: f32,
+    password: String,
+    reveal: bool,
+    rotation: text::Rotation,
+    colors: Colors,
+    header: [bool; 2],
+    selected: bool,
+    radio: u32,
+    pub tree: Tree,
+    continuous: bool,
+    delayed: bool,
+    delay: f64,
+    pub frames: u32,
+    checks: Checks,
+    pub columns: f64,
+    boxes: Boxes,
+    size: [f32; 2],
+}
+
+impl Misc {
+    pub fn new() -> Self {
+        let mut open = [false; 15];
+        open[0] = true;
+        Self {
+            open,
+            angle: std::f32::consts::TAU / 3.0,
+            password: String::from("hunter2"),
+            reveal: false,
+            rotation: text::Rotation::new(),
+            colors: Colors::new(),
+            header: [false; 2],
+            selected: true,
+            radio: 0,
+            tree: Tree::demo(),
+            continuous: false,
+            delayed: false,
+            delay: 1.0,
+            frames: 0,
+            checks: Checks::new(),
+            columns: 2.0,
+            boxes: Boxes::new(),
+            size: [320.0, 100.0],
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.scrolled(|ui| {
+            for i in 0..SECTIONS.len() {
+                let mut open = self.open[i];
+                ui.with_id(0x315c, i as u32, |ui| {
+                    ui.tree_node(SECTIONS[i], &mut open, |ui| self.section(ui, i));
+                });
+                self.open[i] = open;
+            }
+        });
+    }
+
+    fn section(&mut self, ui: &mut Ui, i: usize) {
+        match i {
+            0 => text::labels(ui),
+            1 => self.widgets(ui),
+            2 => text::mixed(ui),
+            3 => text::scripts(ui),
+            4 => self.rotation.show(ui),
+            5 => self.colors.show(ui),
+            6 => self.headers(ui),
+            7 => self.tree.show(ui),
+            8 => self.repaint(ui),
+            9 => self.checks.show(ui),
+            10 => self.columns(ui),
+            11 => self.boxes.show(ui),
+            12 => {
+                ui.resizable(&mut self.size, [80.0, 40.0], |ui| {
+                    ui.paragraph("This area can be resized!");
+                    ui.paragraph("Just pull the handle at the bottom right.");
+                });
+            }
+            13 => {
+                ui.row(|ui| {
+                    ui.label("You can pretty easily paint your own small icons:");
+                    let r = ui.allocate(18.0, 18.0);
+                    icon(ui, r.center());
+                });
+            }
+            _ => {
+                ui.wrapped(|ui| {
+                    for i in 0..100 {
+                        let radius = i as f32 * 0.5;
+                        let r = ui.allocate(radius * 2.0 + 5.0, radius * 2.0 + 5.0);
+                        ui.canvas.circle(r.center(), radius, egui::FG);
+                    }
+                });
+            }
+        }
+    }
+
+    fn widgets(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            ui.label("An angle:");
+            let r = ui.drag_angle(&mut self.angle);
+            ui.accessible_label(r, "Angle");
+            ui.tooltip(r, "The angle is stored in radians, but presented in degrees");
+            let r = ui.hover_label(&format!("≈ {:.3}τ", self.angle / std::f32::consts::TAU));
+            ui.tooltip(r, "Each τ represents one turn (τ = 2π)");
+        });
+        ui.row(|ui| {
+            ui.label("Password:");
+            let slot = ui.allocate(200.0, 32.0);
+            ui.panel(slot, |ui| {
+                let password = !self.reveal;
+                let options = egui::TextEdit { password, ..egui::TextEdit::singleline() };
+                ui.text_edit(&mut self.password, "Password", options);
+            });
+            ui.toggle(&mut self.reveal);
+            ui.label("Show");
+        });
+    }
+
+    fn headers(&mut self, ui: &mut Ui) {
+        ui.paragraph("Other widgets can sit beside a header:");
+        ui.row(|ui| {
+            let mut open = self.header[0];
+            let r = ui.link(if open { "▾" } else { "▸" });
+            ui.accessible_label(r, "Custom header");
+            if r.clicked() {
+                open = !open;
+            }
+            self.header[0] = open;
+            if ui.selectable_value(&mut (self.selected as u32), 1, "Click to select/unselect").clicked() {
+                self.selected = !self.selected;
+            }
+            ui.radio_value(&mut self.radio, 0, "");
+            ui.radio_value(&mut self.radio, 1, "");
+        });
+        if self.header[0] {
+            ui.paragraph("The body is always custom");
+        }
+        ui.set_local_id(0x5100);
+        ui.tree_node("Normal collapsing header for comparison", &mut self.header[1], |ui| {
+            ui.paragraph("Nothing exciting here");
+        });
+    }
+
+    fn repaint(&mut self, ui: &mut Ui) {
+        if ui.event().kind == egui::input::PAINT {
+            self.frames += 1;
+        }
+        ui.paragraph("The window only draws when something happens, unless you ask for another frame.");
+        ui.row(|ui| {
+            if ui.button("Reset count").clicked() {
+                self.frames = 0;
+            }
+            ui.label(&format!("Frames drawn: {}", self.frames));
+        });
+        ui.checkbox(&mut self.continuous, "Repaint continuously");
+        ui.row(|ui| {
+            ui.checkbox(&mut self.delayed, "Repaint after");
+            ui.enabled_if(self.delayed, |ui| {
+                let r = Drag { suffix: " s", ..Drag::range(0.0, 5.0).speed(0.02) }.show(ui, &mut self.delay);
+                ui.accessible_label(r, "Delay");
+            });
+        });
+        if self.continuous {
+            ui.request_repaint();
+        }
+        if self.delayed {
+            ui.request_repaint_after((self.delay * 1000.0) as u32);
+        }
+    }
+
+    fn columns(&mut self, ui: &mut Ui) {
+        Slider::new(1.0, 10.0).integer().text("Columns").show(ui, &mut self.columns);
+        let n = self.columns as usize;
+        let mut delete = false;
+        ui.columns(n, 90.0, |ui, i| {
+            ui.paragraph(&format!("Column {} out of {}", i + 1, n));
+            if i + 1 == n && n > 1 {
+                delete = ui.button("Delete this").clicked();
+            }
+        });
+        if delete {
+            self.columns -= 1.0;
+        }
+    }
+}
+
+fn icon(ui: &mut Ui, c: [f32; 2]) {
+    let stroke = Stroke::new(1.0, Rgba::rgb(0x808080));
+    let r = 7.0;
+    ui.canvas.ring(c, r, stroke);
+    ui.canvas.path(&[[c[0], c[1] - r], [c[0], c[1] + r]], false, Rgba::CLEAR, stroke);
+    let d = r * std::f32::consts::FRAC_1_SQRT_2;
+    ui.canvas.path(&[[c[0] - d, c[1] + d], c, [c[0] + d, c[1] + d]], false, Rgba::CLEAR, stroke);
+}

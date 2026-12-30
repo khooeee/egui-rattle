@@ -1,9 +1,10 @@
-use crate::input::{BLUR, DOWN, ESCAPE, Event, Hit, KEY, TAB, WHEEL};
-use crate::{BASE, FG, LINE, Rect, Response, Shape, Ui};
+use crate::input::*;
+use crate::{Rect, Shape, Ui};
 use std::mem;
 
-const POPUP: u32 = u32::MAX - 1;
-const TIP: u32 = u32::MAX;
+// Layers from here up belong to open popups and modals, by depth.
+pub(crate) const POPUP: u32 = 0xffff0000;
+pub(crate) const TIP: u32 = 0xffffff00;
 
 struct Layer {
     id: u32,
@@ -11,28 +12,107 @@ struct Layer {
     hits: Vec<Hit>,
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum CloseOn {
+    // A click anywhere, inside or outside.
+    Click,
+    ClickOutside,
+    // Only a second click on the anchor.
+    Nothing,
+}
+
+pub(crate) struct Open {
+    pub owner: u32,
+    pub rect: Rect,
+    pub anchor: Rect,
+    pub close: CloseOn,
+    pub modal: bool,
+    pub seen: bool,
+    pub restore: u32,
+}
+
+pub(crate) struct Tip {
+    pub owner: u32,
+    pub rect: Rect,
+    pub depth: u32,
+}
+
 pub(crate) struct Overlays {
     layers: Vec<Layer>,
     stack: Vec<u32>,
-    popup: u32,
-    popup_rect: Rect,
-    anchor: Rect,
-    seen: bool,
-    since: u32,
+    pub open: Vec<Open>,
+    // A submenu was opened by this click, so its parent menu stays.
+    pub keep: bool,
+    // The modal asked to close by Escape or a click on the backdrop.
+    pub dismissed: u32,
+    pub tips: Vec<Tip>,
+    pub last_tips: Vec<Tip>,
+    pub since: u32,
 }
 
 impl Overlays {
     pub fn new() -> Self {
-        let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
         Self {
             layers: Vec::new(),
             stack: Vec::new(),
-            popup: 0,
-            popup_rect: empty,
-            anchor: empty,
-            seen: false,
+            open: Vec::new(),
+            keep: false,
+            dismissed: 0,
+            tips: Vec::new(),
+            last_tips: Vec::new(),
             since: 0,
         }
+    }
+
+    pub fn front(&self) -> u32 {
+        self.stack.last().copied().unwrap_or(0)
+    }
+
+    pub fn layer_count(&self) -> usize {
+        self.layers.len()
+    }
+
+    pub fn map_popups(&mut self, chosen: &[bool], rect: &dyn Fn(Rect) -> Rect) {
+        for (p, chosen) in self.open.iter_mut().zip(chosen) {
+            if *chosen {
+                p.rect = rect(p.rect);
+                p.anchor = rect(p.anchor);
+            }
+        }
+    }
+
+    // Move the layers staged since this mark.
+    pub fn map_layers(&mut self, from: usize, shape: &dyn Fn(&mut Shape), rect: &dyn Fn(Rect) -> Rect) {
+        for layer in &mut self.layers[from..] {
+            for s in layer.shapes.iter_mut() {
+                shape(s);
+            }
+            for hit in layer.hits.iter_mut() {
+                hit.rect = rect(hit.rect);
+            }
+        }
+    }
+
+    // Everything below this layer ignores input.
+    fn floor(&self) -> u32 {
+        self.open.iter().rposition(|p| p.modal).map_or(0, |i| POPUP + i as u32)
+    }
+
+    // Returns whether the press dismissed something and should go no further.
+    fn press(&mut self, x: f32, y: f32) -> bool {
+        let mut closed = false;
+        while let Some(top) = self.open.last() {
+            if top.rect.contains(x, y) || top.anchor.contains(x, y) || top.close == CloseOn::Nothing {
+                return closed && !top.rect.contains(x, y);
+            }
+            if top.modal {
+                self.dismissed = if closed { 0 } else { top.owner };
+                return true;
+            }
+            self.open.pop();
+            closed = true;
+        }
+        closed
     }
 }
 
@@ -48,46 +128,66 @@ pub(crate) fn fit(mut rect: Rect, screen: Rect) -> Rect {
 
 impl Ui {
     pub(crate) fn start_input(&mut self, mut event: Event) {
+        self.capture_completion(&mut event);
+        self.access_edit = None;
         let o = &mut self.overlays;
-        o.seen = false;
         o.layers.clear();
-        let mut restore = 0;
-        if o.popup != 0 {
-            if event.kind == BLUR || (event.kind == KEY && event.key == ESCAPE) {
-                if event.kind != BLUR {
-                    restore = o.popup;
-                }
-                o.popup = 0;
-            } else if event.kind == DOWN
-                && !o.popup_rect.contains(event.x, event.y)
-                && !o.anchor.contains(event.x, event.y)
-            {
-                // Dismiss without pressing a control underneath the menu.
-                event.kind = BLUR;
-                o.popup = 0;
-            } else if event.kind == KEY && event.key == TAB {
-                self.input.hits.retain(|hit| hit.layer == POPUP);
-            }
+        o.keep = false;
+        o.dismissed = 0;
+        o.last_tips = mem::take(&mut o.tips);
+        for p in o.open.iter_mut() {
+            p.seen = false;
         }
+        let mut restore = 0;
+        if event.kind == BLUR {
+            while o.open.last().map_or(false, |p| !p.modal) {
+                o.open.pop();
+            }
+        } else if event.kind == KEY && event.key == ESCAPE {
+            match o.open.last() {
+                Some(p) if p.modal => o.dismissed = p.owner,
+                Some(p) => {
+                    restore = p.owner;
+                    o.open.pop();
+                }
+                None => {}
+            }
+        } else if event.kind == DOWN || event.kind == AUX_DOWN {
+            // Dismiss without pressing a control underneath the menu.
+            if o.press(event.x, event.y) && event.kind == DOWN {
+                event.kind = BLUR;
+            }
+        } else if event.kind == KEY && event.key == TAB && !o.open.is_empty() {
+            let top = POPUP + o.open.len() as u32 - 1;
+            self.input.hits.retain(|hit| hit.layer >= top);
+        }
+        let floor = o.floor();
+        self.input.hits.retain(|hit| hit.layer >= floor);
         // Accessibility actions go through the same keyboard path as a
         // focused control. Ignore stale requests after dismissal or scrolling.
-        if event.kind == crate::input::ACCESS {
+        if event.kind == ACCESS {
             let id = event.key;
-            let live = self.input.hits.iter().any(|h| h.id == id && (o.popup == 0 || h.layer == POPUP));
+            let first = if o.open.is_empty() { 0 } else { POPUP };
+            let live = self.input.hits.iter().any(|h| h.id == id && h.layer >= first);
             event.kind = KEY;
             event.key = 0;
             if live && id != 0 {
                 self.input.focus = id;
                 event.key = match event.modifiers {
-                    1 => crate::input::ENTER,
-                    2 => crate::input::RIGHT,
-                    3 => crate::input::LEFT,
+                    1 => ENTER,
+                    2 => RIGHT,
+                    3 => LEFT,
                     _ => 0,
                 };
+            }
+            // Assistive apps can select or replace text in a field.
+            if live && matches!(event.modifiers, 4 | 6) {
+                self.access_edit = Some((id, event.modifiers, event.replace_at, event.replace_len));
             }
             event.modifiers = 0;
         }
         let hover = self.input.hover;
+        let still = event.kind != MOVE || !o.last_tips.is_empty();
         self.input.begin(event);
         if event.kind == DOWN || (self.input.active == 0 && self.input.released == 0) {
             self.drag = None;
@@ -95,8 +195,11 @@ impl Ui {
         if restore != 0 {
             self.input.focus = restore;
         }
-        if hover != self.input.hover || event.kind == DOWN {
+        if hover != self.input.hover || !still || matches!(event.kind, DOWN | WHEEL) {
             o.since = self.time_ms;
+        }
+        if matches!(event.kind, DOWN | WHEEL | BLUR) {
+            o.last_tips.retain(|t| event.kind == DOWN && t.rect.contains(event.x, event.y));
         }
         let layer = self.input.hover_layer;
         if event.kind == DOWN && layer > 0 && layer < POPUP {
@@ -111,12 +214,15 @@ impl Ui {
         let clip = self.canvas.clip;
         let shapes = mem::take(&mut self.canvas.shapes);
         let hits = mem::take(&mut self.input.hits);
-        let old = self.input.layer;
-        self.input.layer = id;
+        let old = mem::replace(&mut self.input.layer, id);
+        let soft = mem::replace(&mut self.layout.soft, f32::INFINITY);
+        let reach = mem::replace(&mut self.reach, false);
         self.canvas.clip = self.screen();
         self.with_id(id, 0x13579, |ui| ui.panel(rect, body));
         self.canvas.clip = clip;
         self.input.layer = old;
+        self.layout.soft = soft;
+        self.reach = reach;
         self.overlays.layers.push(Layer {
             id,
             shapes: mem::replace(&mut self.canvas.shapes, shapes),
@@ -136,107 +242,40 @@ impl Ui {
         if self.input.active == 0 {
             self.drag = None;
         }
+        self.close_clicked();
         let o = &mut self.overlays;
-        if !o.seen {
-            o.popup = 0;
+        // Closing a popup also closes everything opened from it.
+        if let Some(i) = o.open.iter().position(|p| !p.seen) {
+            if o.open[i].modal {
+                self.input.focus = o.open[i].restore;
+            }
+            o.open.truncate(i);
         }
         let layers = &mut o.layers;
         o.stack.retain(|id| layers.iter().any(|l| l.id == *id));
+        let floor = if o.open.is_empty() { 0 } else { POPUP.max(o.floor()) };
+        self.accessibility.retain(|n| n.layer >= floor);
+        let o = &mut self.overlays;
         let stack = &o.stack;
-        if o.popup != 0 {
-            self.accessibility.retain(|n| n.layer == POPUP);
-        }
-        self.accessibility.sort_by_key(|n| {
-            if n.layer == 0 {
-                0
-            } else {
-                1 + stack.iter().position(|id| *id == n.layer).unwrap_or(stack.len())
-            }
-        });
-        layers.sort_by_key(|l| {
-            if l.id == TIP {
-                stack.len() + 1
-            } else {
-                stack.iter().position(|id| *id == l.id).unwrap_or(stack.len())
-            }
-        });
-        for layer in layers.iter_mut() {
+        let order = |id: u32| match id {
+            0 => 0,
+            id if id >= POPUP => id as usize,
+            id => 1 + stack.iter().position(|s| *s == id).unwrap_or(stack.len()),
+        };
+        self.accessibility.sort_by_key(|n| order(n.layer));
+        o.layers.sort_by_key(|l| order(l.id));
+        for layer in o.layers.iter_mut() {
             self.canvas.shapes.append(&mut layer.shapes);
             self.input.hits.append(&mut layer.hits);
         }
-        layers.clear();
+        o.layers.clear();
     }
 
     pub(crate) fn wheel_over(&self, area: Rect) -> bool {
         self.enabled
             && self.event().kind == WHEEL
             && self.input.hover_layer == self.input.layer
-            && (self.overlays.popup == 0 || self.input.layer == POPUP)
+            && (self.overlays.open.is_empty() || self.input.layer >= POPUP)
             && area.intersect(self.canvas.clip).contains(self.input.x, self.input.y)
-    }
-
-    pub fn close_popup(&mut self) {
-        if self.overlays.popup != 0 {
-            self.input.focus = self.overlays.popup;
-            self.overlays.popup = 0;
-        }
-    }
-
-    pub fn menu_button(
-        &mut self,
-        label: &str,
-        width: f32,
-        height: f32,
-        body: impl FnOnce(&mut Ui),
-    ) -> Response {
-        let r = self.button(label);
-        self.popup(r, width, height, body);
-        r
-    }
-
-    pub fn popup(&mut self, anchor: Response, width: f32, height: f32, body: impl FnOnce(&mut Ui)) {
-        if anchor.clicked() {
-            if self.overlays.popup == anchor.id {
-                self.close_popup();
-            } else {
-                self.overlays.popup = anchor.id;
-                self.input.focus = 0;
-            }
-        }
-        if self.overlays.popup != anchor.id {
-            return;
-        }
-        let a = anchor.rect;
-        let screen = self.screen();
-        let mut y = a.y + a.h + 4.0;
-        if y + height > screen.y + screen.h && a.y - height - 4.0 >= screen.y {
-            y = a.y - height - 4.0;
-        }
-        let rect = fit(Rect::new(a.x, y, width, height), screen);
-        self.overlays.anchor = a;
-        self.overlays.popup_rect = rect;
-        self.overlays.seen = true;
-        self.layer(POPUP, rect, |ui| {
-            ui.input.cover(rect);
-            ui.canvas.fill(rect, 8.0, BASE);
-            ui.canvas.stroke(rect, 8.0, LINE, 1.0);
-            ui.with_id(anchor.id, 0xadc1, |ui| ui.panel(rect.inset(8.0), body));
-        });
-    }
-
-    pub fn tooltip(&mut self, r: Response, text: &str) {
-        if !r.hovered || r.held || self.overlays.popup != 0 {
-            return;
-        }
-        if self.time_ms.wrapping_sub(self.overlays.since) < 400 {
-            self.request_repaint();
-            return;
-        }
-        let width = self.measure(text, 13.0, false) + 22.0;
-        let rect = fit(Rect::new(self.input.x + 12.0, self.input.y + 16.0, width, 32.0), self.screen());
-        self.layer(TIP, rect, |ui| {
-            ui.canvas.fill(rect, 7.0, 0x36465c);
-            ui.canvas.text(Rect::new(rect.x + 10.0, rect.y, rect.w - 18.0, rect.h), text, 13.0, false, FG);
-        });
     }
 }

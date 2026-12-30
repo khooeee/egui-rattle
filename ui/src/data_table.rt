@@ -1,0 +1,278 @@
+use crate::input::DOWN;
+use crate::{ACCENT, Cursor, LINE, Layout, Rect, Response, ScrollArea, Ui};
+
+#[derive(Clone, Copy)]
+pub struct Column {
+    pub width: f32,
+    pub min: f32,
+    pub max: f32,
+    pub resizable: bool,
+    // Take the space left by the other columns.
+    pub fill: bool,
+}
+
+impl Column {
+    pub fn new(width: f32) -> Self {
+        Self { width, min: 24.0, max: f32::MAX, resizable: true, fill: false }
+    }
+    pub fn fixed(width: f32) -> Self {
+        Self { resizable: false, ..Self::new(width) }
+    }
+    pub fn fill(min: f32) -> Self {
+        Self { min, fill: true, resizable: false, ..Self::new(min) }
+    }
+    pub fn min(self, min: f32) -> Self {
+        Self { min, ..self }
+    }
+}
+
+pub enum Heights<'a> {
+    Same(f32),
+    Each(&'a [f32]),
+}
+
+// How to draw a table. Scrolling and column widths live in DataTable.
+pub struct TableStyle<'a> {
+    pub rows: usize,
+    pub heights: Heights<'a>,
+    pub header: f32,
+    pub striped: bool,
+    pub selected: Option<&'a dyn Fn(usize) -> bool>,
+    // Rows with a line above them.
+    pub overline: Option<&'a dyn Fn(usize) -> bool>,
+    // React to clicks anywhere in a row.
+    pub clickable: bool,
+}
+
+impl<'a> TableStyle<'a> {
+    pub fn new(rows: usize) -> Self {
+        Self {
+            rows,
+            heights: Heights::Same(24.0),
+            header: 28.0,
+            striped: true,
+            selected: None,
+            overline: None,
+            clickable: false,
+        }
+    }
+
+    // The top and height of a row within the content.
+    fn span(&self, tops: &[f32], row: usize) -> (f32, f32) {
+        match self.heights {
+            Heights::Same(h) => (row as f32 * h, h),
+            Heights::Each(list) => (tops[row], list[row]),
+        }
+    }
+}
+
+// Keep this in app state.
+pub struct DataTable {
+    pub columns: Vec<Column>,
+    pub area: ScrollArea,
+    natural: Vec<f32>,
+    target: Option<(usize, Option<f32>)>,
+    start: f32,
+}
+
+const GAP: f32 = 8.0;
+
+impl DataTable {
+    pub fn new(columns: Vec<Column>) -> Self {
+        let natural = vec![0.0; columns.len()];
+        Self { columns, area: ScrollArea::new(), natural, target: None, start: 0.0 }
+    }
+
+    // Bring a row into view. Without an alignment, move as little as needed.
+    pub fn scroll_to(&mut self, row: usize, align: Option<f32>) {
+        self.target = Some((row, align));
+    }
+
+    // The callback draws one cell. The header uses None for its row. Returns
+    // the clicked row, if any.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        style: &TableStyle,
+        mut cell: impl FnMut(&mut Ui, Option<usize>, usize),
+    ) -> Option<(usize, Response)> {
+        let seed = ui.next_id();
+        let n = self.columns.len();
+        self.stretch(rect.w - 14.0);
+        let mut tops = Vec::new();
+        let mut total = 0.0;
+        match style.heights {
+            Heights::Same(h) => total = h * style.rows as f32,
+            Heights::Each(list) => {
+                for h in &list[..style.rows] {
+                    tops.push(total);
+                    total += *h;
+                }
+            }
+        }
+        let mut width = 0.0;
+        for c in &self.columns {
+            width += c.width + GAP;
+        }
+        let body = Rect::new(rect.x, rect.y + style.header, rect.w, (rect.h - style.header).max(0.0));
+        let mut natural = vec![0.0f32; n];
+        let mut clicked = None;
+        let target = self.target.take().filter(|t| t.0 < style.rows);
+        let columns = self.columns.clone();
+        self.area.wide = width;
+        ui.with_id(seed, 0, |ui| {
+            self.area.show(ui, body, |ui| {
+                let top = ui.remaining();
+                ui.allocate(width, total);
+                let view = ui.canvas.clip;
+                let (first, last) = visible(style, &tops, view.y - top.y, view.y + view.h - top.y);
+                for row in first..last {
+                    let (y, h) = style.span(&tops, row);
+                    let line = Rect::new(top.x, top.y + y, width, h);
+                    ui.with_id(seed, row as u32 + 1, |ui| {
+                        let r = decorate(ui, style, row, line, view);
+                        if r.clicked() {
+                            clicked = Some((row, r));
+                        }
+                        let start = ui.accessibility.len();
+                        let mut x = line.x + GAP * 0.5;
+                        for col in 0..n {
+                            let space = Rect::new(x, line.y, columns[col].width, h);
+                            ui.with_id(r.id, col as u32, |ui| {
+                                let rules = Layout { gap: 6.0, ..Layout::row() };
+                                let used = ui.scope(space, rules, |ui| cell(ui, Some(row), col));
+                                natural[col] = natural[col].max(used.x + used.w - x);
+                            });
+                            x += columns[col].width + GAP;
+                        }
+                        if style.clickable {
+                            for node in &mut ui.accessibility[start..] {
+                                if node.layer == ui.input.layer && node.row == 0 {
+                                    node.row = r.id;
+                                }
+                            }
+                        }
+                    });
+                }
+                if let Some((row, align)) = target {
+                    let (y, h) = style.span(&tops, row);
+                    ui.scroll_to(Rect::new(view.x, top.y + y, 0.0, h), align);
+                }
+            });
+            self.header(ui, rect, style, &mut natural, &mut cell);
+        });
+        self.natural = natural;
+        ui.allocate(rect.w, rect.h);
+        clicked
+    }
+
+    // Share the spare width between the columns that fill the table.
+    fn stretch(&mut self, width: f32) {
+        let fills = self.columns.iter().filter(|c| c.fill).count();
+        if fills == 0 {
+            return;
+        }
+        let mut space = width;
+        for c in &self.columns {
+            space -= GAP + if c.fill { 0.0 } else { c.width };
+        }
+        for c in self.columns.iter_mut().filter(|c| c.fill) {
+            c.width = (space / fills as f32).max(c.min).min(c.max);
+        }
+    }
+
+    fn header(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        style: &TableStyle,
+        natural: &mut [f32],
+        cell: &mut impl FnMut(&mut Ui, Option<usize>, usize),
+    ) {
+        let clip = ui.canvas.clip;
+        ui.canvas.clip = clip.intersect(Rect { w: self.area.view[0], ..rect });
+        let mut x = rect.x - self.area.offset[0] + GAP * 0.5;
+        for col in 0..self.columns.len() {
+            let c = self.columns[col];
+            let space = Rect::new(x, rect.y, c.width, style.header);
+            let seed = ui.next_id();
+            ui.with_id(seed, 0, |ui| {
+                let rules = Layout { gap: 6.0, ..Layout::row() };
+                let used = ui.scope(space, rules, |ui| cell(ui, None, col));
+                natural[col] = natural[col].max(used.x + used.w - x);
+            });
+            x += c.width + GAP;
+            if c.resizable {
+                self.divider(ui, col, Rect::new(x - GAP, rect.y, GAP, rect.h - 12.0), natural[col]);
+            } else {
+                ui.next_id();
+            }
+        }
+        ui.canvas.fill(Rect::new(rect.x, rect.y + style.header - 2.0, rect.w, 1.0), 0.0, LINE);
+        ui.canvas.clip = clip;
+    }
+
+    // Drag a column's right edge. A double click fits it to its content.
+    fn divider(&mut self, ui: &mut Ui, col: usize, rect: Rect, natural: f32) {
+        let r = ui.sense(rect);
+        let x = ui.pointer()[0];
+        let c = &mut self.columns[col];
+        if r.held && ui.event().kind == DOWN {
+            self.start = c.width - x;
+        }
+        if ui.dragging(r) && ui.input.dragged {
+            c.width = (self.start + x).max(c.min).min(c.max);
+            ui.request_repaint();
+        }
+        if r.double_clicked() {
+            c.width = natural.max(c.min).min(c.max);
+            ui.request_repaint();
+        }
+        let lit = r.hovered || r.held;
+        if lit {
+            ui.cursor = Cursor::ResizeHorizontal;
+        }
+        let line = Rect::new(rect.x + GAP * 0.5 - 0.5, rect.y + 2.0, 1.0, rect.h - 2.0);
+        ui.canvas.fill(line, 0.0, if lit { ACCENT } else { LINE });
+    }
+}
+
+fn visible(style: &TableStyle, tops: &[f32], from: f32, to: f32) -> (usize, usize) {
+    if to <= from {
+        return (0, 0);
+    }
+    match style.heights {
+        Heights::Same(h) => {
+            let first = (from.max(0.0) / h) as u32;
+            let end = (to.max(0.0) / h).ceil() as u32;
+            let (a, b) = rules::visible_rows(first, end, style.rows as u32);
+            (a as usize, b as usize)
+        }
+        Heights::Each(_) => {
+            let first = tops.partition_point(|y| *y <= from).saturating_sub(1);
+            (first, tops.partition_point(|y| *y < to))
+        }
+    }
+}
+
+fn decorate(ui: &mut Ui, style: &TableStyle, row: usize, line: Rect, view: Rect) -> Response {
+    let across = Rect { x: view.x, w: view.w, ..line };
+    let selected = style.selected.map_or(false, |f| f(row));
+    let r = if style.clickable { ui.interact(across) } else { ui.sense(Rect { w: 0.0, ..line }) };
+    if selected {
+        ui.canvas.fill(across, 3.0, 0x204942);
+    } else if r.hovered || r.focused {
+        ui.canvas.faded(0.5, |c| c.fill(across, 3.0, 0x355064));
+    } else if style.striped && row % 2 == 1 {
+        ui.canvas.fill(across, 3.0, 0x1b2431);
+    }
+    if style.overline.map_or(false, |f| f(row)) {
+        ui.canvas.fill(Rect { h: 1.0, ..across }, 0.0, ACCENT);
+    }
+    if style.clickable {
+        let value = if selected { "Selected" } else { "" };
+        ui.describe(r, crate::access::ROW, &format!("Row {}", row + 1), value);
+    }
+    r
+}

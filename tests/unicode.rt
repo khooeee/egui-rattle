@@ -1,0 +1,24 @@
+fn check(cases: &str, split: fn(&str) -> Vec<usize>, count: usize) {
+    let mut seen = 0;
+    for line in cases.lines() {
+        let mut fields = line.split_whitespace();
+        let hex = fields.next().unwrap();
+        let mut bytes = Vec::new();
+        for i in 0..hex.len() / 2 {
+            bytes.push(u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap());
+        }
+        let text = std::str::from_utf8(&bytes).unwrap();
+        let boundaries: Vec<usize> = fields.map(|v| v.parse::<usize>().unwrap()).collect();
+        assert_eq!(split(text), boundaries, "break case {} for {:?}", seen, text);
+        seen += 1;
+    }
+    assert_eq!(seen, count);
+}
+
+pub fn run() {
+    check(include_str!("graphemes.txt"), egui::text::graphemes, 766);
+    check(include_str!("words.txt"), egui::text::words, 1944);
+    assert_eq!(egui::text::graphemes(""), vec![0]);
+    assert_eq!(egui::text::words(""), vec![0]);
+    println!("Unicode 17 grapheme and word cases passed (2710)");
+}

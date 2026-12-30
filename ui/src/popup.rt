@@ -1,0 +1,290 @@
+use crate::overlay::{CloseOn, Open, POPUP, TIP};
+use crate::{BASE, FG, Frame, LINE, Layout, Rect, RectAlign, Response, Rgba, Stroke, Ui};
+
+// A floating region attached to a widget. Without a size it fits its content
+// up to the given width.
+#[derive(Clone, Copy)]
+pub struct Popup {
+    pub align: RectAlign,
+    pub gap: f32,
+    pub close: CloseOn,
+    pub size: Option<[f32; 2]>,
+    pub width: f32,
+    // Give every item the width of the widest one.
+    pub fill: bool,
+}
+
+impl Popup {
+    pub fn new() -> Self {
+        Self {
+            align: RectAlign::BOTTOM_START,
+            gap: 4.0,
+            close: CloseOn::ClickOutside,
+            size: None,
+            width: 280.0,
+            fill: false,
+        }
+    }
+
+    pub fn menu() -> Self {
+        Self { close: CloseOn::Click, fill: true, ..Self::new() }
+    }
+
+    // Toggle on a click or keyboard activation of the anchor.
+    pub fn show(&self, ui: &mut Ui, anchor: Response, body: impl FnOnce(&mut Ui)) -> bool {
+        if anchor.clicked() {
+            let open = ui.is_open(anchor.id);
+            ui.toggle_popup(anchor.id, anchor.rect, !open);
+        }
+        self.contents(ui, anchor.id, Some(anchor.rect), body)
+    }
+
+    // Open at the pointer on a secondary click.
+    pub fn context(&self, ui: &mut Ui, anchor: Response, body: impl FnOnce(&mut Ui)) -> bool {
+        let id = anchor.id ^ 0x3c0e7;
+        if anchor.secondary_clicked() {
+            let [x, y] = ui.pointer();
+            ui.toggle_popup(id, Rect::new(x, y, 0.0, 0.0), true);
+        }
+        self.contents(ui, id, None, body)
+    }
+
+    // Stay visible for as long as the app calls this.
+    pub fn always(&self, ui: &mut Ui, anchor: Response, body: impl FnOnce(&mut Ui)) {
+        let id = (anchor.id ^ 0x51a7e) & 0x7fffffff;
+        let (rect, known) = self.measure(ui, id, anchor.rect);
+        ui.floating(id, rect, |ui| self.draw(ui, id, rect, known, body));
+    }
+
+    fn contents(&self, ui: &mut Ui, id: u32, anchor: Option<Rect>, body: impl FnOnce(&mut Ui)) -> bool {
+        let Some(i) = ui.overlays.open.iter().position(|p| p.owner == id) else {
+            return false;
+        };
+        let anchor = anchor.unwrap_or(ui.overlays.open[i].anchor);
+        let (rect, known) = self.measure(ui, id, anchor);
+        let p = &mut ui.overlays.open[i];
+        p.anchor = anchor;
+        p.rect = rect;
+        p.close = self.close;
+        p.seen = true;
+        ui.layer(POPUP + i as u32, rect, |ui| self.draw(ui, id, rect, known, body));
+        true
+    }
+
+    fn measure(&self, ui: &Ui, id: u32, anchor: Rect) -> (Rect, bool) {
+        let known = self.size.or(ui.recall(id).map(|r| [r.w, r.h]));
+        let size = known.unwrap_or([self.width, 40.0]);
+        (self.align.fit(anchor, size, self.gap, ui.screen()), known.is_some())
+    }
+
+    fn draw(&self, ui: &mut Ui, id: u32, rect: Rect, known: bool, body: impl FnOnce(&mut Ui)) {
+        if !known {
+            ui.canvas.opacity = 0.0;
+        }
+        ui.input.cover(rect);
+        ui.backdrop(rect, 8.0);
+        let inner = rect.inset(8.0);
+        if self.size.is_some() {
+            ui.with_id(id, 0xadc1, |ui| ui.panel(inner, body));
+            return;
+        }
+        let rules = Layout { justify: self.fill, gap: if self.fill { 2.0 } else { 6.0 }, ..Layout::down() };
+        ui.fitted(id, inner, self.width - 16.0, rules, 16.0, body);
+    }
+}
+
+impl Ui {
+    pub(crate) fn backdrop(&mut self, rect: Rect, radius: f32) {
+        let mut shade = rect;
+        shade.y += 4.0;
+        self.canvas.faded(0.35, |c| c.shadow(shade, radius, 14.0, 0));
+        let stroke = Stroke::new(1.0, Rgba::rgb(LINE));
+        Frame { radius, fill: Rgba::rgb(BASE), stroke, ..Frame::new() }.paint(self, rect);
+    }
+
+    // Lay out content of unknown size and remember it for the next frame.
+    pub(crate) fn fitted(
+        &mut self,
+        id: u32,
+        inner: Rect,
+        width: f32,
+        rules: Layout,
+        margin: f32,
+        body: impl FnOnce(&mut Ui),
+    ) {
+        let region = Rect::new(inner.x, inner.y, width, 1.0e6);
+        let soft = std::mem::replace(&mut self.layout.soft, inner.x + inner.w);
+        let clip = self.canvas.clip;
+        self.canvas.clip = clip.intersect(inner);
+        let mut used = inner;
+        self.with_id(id, 0xadc1, |ui| used = ui.scope(region, rules, body));
+        self.canvas.clip = clip;
+        self.layout.soft = soft;
+        let w = used.x + used.w - inner.x + margin;
+        let h = used.y + used.h - inner.y + margin;
+        self.remember(id, Rect::new(0.0, 0.0, w.max(margin), h.max(margin)));
+    }
+
+    pub fn is_open(&self, id: u32) -> bool {
+        self.overlays.open.iter().any(|p| p.owner == id)
+    }
+
+    // Popups opened from this layer sit directly above it.
+    fn popup_depth(&self) -> usize {
+        let layer = self.input.layer;
+        if layer >= TIP {
+            self.overlays.open.len()
+        } else if layer >= POPUP {
+            (layer - POPUP) as usize + 1
+        } else {
+            0
+        }
+    }
+
+    pub fn toggle_popup(&mut self, id: u32, anchor: Rect, open: bool) {
+        let depth = self.popup_depth();
+        if !open {
+            if let Some(i) = self.overlays.open.iter().position(|p| p.owner == id) {
+                self.overlays.open.truncate(i);
+                self.input.focus = id;
+            }
+            return;
+        }
+        self.overlays.open.truncate(depth);
+        self.overlays.open.push(Open {
+            owner: id,
+            rect: anchor,
+            anchor,
+            close: CloseOn::ClickOutside,
+            modal: false,
+            seen: true,
+            restore: 0,
+        });
+        self.input.focus = 0;
+        self.request_repaint();
+    }
+
+    // Close the current menu together with the menus it was opened from.
+    // Inside a modal without an open menu, close the modal.
+    pub fn close_popup(&mut self) {
+        let depth = self.popup_depth();
+        let o = &mut self.overlays;
+        let modal = o.open.iter().rposition(|p| p.modal);
+        if let Some(m) = modal {
+            if depth == m + 1 {
+                o.dismissed = o.open[m].owner;
+                return;
+            }
+        }
+        let root = modal.map_or(0, |m| m + 1);
+        if root < o.open.len() {
+            self.input.focus = o.open[root].owner;
+            o.open.truncate(root);
+        }
+    }
+
+    pub(crate) fn close_clicked(&mut self) {
+        let layer = self.input.clicked_layer;
+        if self.input.clicked == 0 || self.overlays.keep || layer < POPUP || layer >= TIP {
+            return;
+        }
+        let o = &mut self.overlays;
+        let mut i = (layer - POPUP) as usize;
+        while i < o.open.len() && !o.open[i].modal && o.open[i].close == CloseOn::Click {
+            self.input.focus = o.open[i].owner;
+            o.open.truncate(i);
+            if i == 0 {
+                break;
+            }
+            i -= 1;
+        }
+    }
+
+    pub fn menu_button(
+        &mut self,
+        label: &str,
+        width: f32,
+        height: f32,
+        body: impl FnOnce(&mut Ui),
+    ) -> Response {
+        let r = self.button(label);
+        self.popup(r, width, height, body);
+        r
+    }
+
+    pub fn popup(&mut self, anchor: Response, width: f32, height: f32, body: impl FnOnce(&mut Ui)) {
+        Popup { size: Some([width, height]), ..Popup::new() }.show(self, anchor, body);
+    }
+
+    // A menu item without a frame. Long labels wrap.
+    pub fn menu_item(&mut self, label: &str) -> Response {
+        self.item(label, false)
+    }
+
+    pub fn submenu(&mut self, label: &str, options: Popup, body: impl FnOnce(&mut Ui)) -> Response {
+        let r = self.item(label, true);
+        self.submenu_from(r, options, body);
+        r
+    }
+
+    // Hovering opens a submenu. A click keeps it open.
+    pub fn submenu_from(&mut self, r: Response, options: Popup, body: impl FnOnce(&mut Ui)) {
+        if r.clicked() {
+            self.overlays.keep = true;
+        }
+        let right = self.input.event.kind == crate::input::KEY && self.key(r) == crate::input::RIGHT;
+        if (r.hovered && self.event().kind != crate::input::UP || r.clicked() || right) && !self.is_open(r.id)
+        {
+            let focus = self.input.focus;
+            self.toggle_popup(r.id, r.rect, true);
+            self.input.focus = if r.hovered { focus } else { 0 };
+        }
+        let side = Popup { align: RectAlign::RIGHT_START, gap: 8.0, ..options };
+        side.contents(self, r.id, Some(r.rect), body);
+    }
+
+    fn item(&mut self, label: &str, more: bool) -> Response {
+        let text = crate::TextLayout::body();
+        let room = self.available_width() - if more { 40.0 } else { 20.0 };
+        let lines = self.text_rows(label, room, &text);
+        let mut w = 0.0f32;
+        for line in &lines {
+            w = w.max(line.2);
+        }
+        let rect = self.allocate(w + if more { 44.0 } else { 23.0 }, lines.len() as f32 * 20.0 + 8.0);
+        let r = self.interact(rect);
+        self.describe(r, crate::access::BUTTON, label, "");
+        if r.lit() || r.focused || self.is_open(r.id) {
+            self.canvas.fill(rect, 5.0, 0x355064);
+        }
+        for (i, line) in lines.iter().enumerate() {
+            let row = Rect::new(rect.x + 10.0, rect.y + 4.0 + i as f32 * 20.0, line.2 + 3.0, 20.0);
+            self.canvas.text(row, &label[line.0..line.1], 14.0, false, FG);
+        }
+        if more {
+            let arrow = Rect::new(rect.x + rect.w - 18.0, rect.y, 14.0, rect.h);
+            self.canvas.text(arrow, "▸", 12.0, false, FG);
+        }
+        r
+    }
+
+    // A button showing the current choice above a list of alternatives.
+    pub fn combo_box(
+        &mut self,
+        label: &str,
+        selected: &str,
+        width: f32,
+        body: impl FnOnce(&mut Ui),
+    ) -> Response {
+        let rect = self.allocate(width, 30.0);
+        let r = self.interact(rect);
+        self.describe(r, crate::access::POPUP_BUTTON, label, selected);
+        self.canvas.fill(rect, 7.0, if r.lit() { 0x355064 } else { BASE });
+        self.outline(r);
+        let line = Rect::new(rect.x + 10.0, rect.y, rect.w - 30.0, rect.h);
+        self.elided(selected, line, &crate::TextLayout::body());
+        self.canvas.text(Rect::new(rect.x + rect.w - 19.0, rect.y, 16.0, rect.h), "▾", 13.0, false, FG);
+        Popup { width: width.max(220.0), ..Popup::menu() }.show(self, r, body);
+        r
+    }
+}

@@ -1,0 +1,91 @@
+use crate::{Rect, Ui};
+
+// Immediate-mode containers learn their content size as they draw it. Keep
+// the last measurement for the next frame, keyed by the container's ID.
+pub(crate) struct Memory {
+    sizes: Vec<(u32, Rect)>,
+    grids: Vec<(u32, Vec<f32>, Vec<f32>)>,
+    areas: Vec<(u32, crate::ScrollArea)>,
+    highlighted: Vec<u32>,
+    next_highlighted: Vec<u32>,
+}
+
+const LIMIT: usize = 256;
+
+impl Memory {
+    pub fn new() -> Self {
+        Self {
+            sizes: Vec::new(),
+            grids: Vec::new(),
+            areas: Vec::new(),
+            highlighted: Vec::new(),
+            next_highlighted: Vec::new(),
+        }
+    }
+
+    pub fn begin(&mut self) {
+        self.highlighted = std::mem::take(&mut self.next_highlighted);
+    }
+
+    pub fn take_area(&mut self, id: u32) -> Option<crate::ScrollArea> {
+        let i = self.areas.iter().position(|a| a.0 == id)?;
+        Some(self.areas.remove(i).1)
+    }
+
+    pub fn save_area(&mut self, id: u32, area: crate::ScrollArea) {
+        if self.areas.len() == LIMIT {
+            self.areas.remove(0);
+        }
+        self.areas.push((id, area));
+    }
+
+    pub fn set_size(&mut self, id: u32, size: Rect) {
+        if let Some(s) = self.sizes.iter_mut().find(|s| s.0 == id) {
+            s.1 = size;
+        }
+    }
+
+    pub fn is_highlighted(&self, id: u32) -> bool {
+        self.highlighted.contains(&id)
+    }
+
+    pub fn grid(&self, id: u32) -> Option<(Vec<f32>, Vec<f32>)> {
+        self.grids.iter().find(|g| g.0 == id).map(|g| (g.1.clone(), g.2.clone()))
+    }
+
+    pub fn save_grid(&mut self, id: u32, widths: Vec<f32>, heights: Vec<f32>) {
+        self.grids.retain(|g| g.0 != id);
+        if self.grids.len() == LIMIT {
+            self.grids.remove(0);
+        }
+        self.grids.push((id, widths, heights));
+    }
+}
+
+impl Ui {
+    pub(crate) fn recall(&self, id: u32) -> Option<Rect> {
+        self.memory.sizes.iter().find(|s| s.0 == id).map(|s| s.1)
+    }
+
+    // Draw again when a measurement changes, so the layout settles at once.
+    pub(crate) fn remember(&mut self, id: u32, rect: Rect) {
+        let before = self.recall(id);
+        if before.map_or(true, |r| (r.w - rect.w).abs() > 0.5 || (r.h - rect.h).abs() > 0.5) {
+            self.request_repaint();
+        }
+        let sizes = &mut self.memory.sizes;
+        sizes.retain(|s| s.0 != id);
+        if sizes.len() == LIMIT {
+            sizes.remove(0);
+        }
+        sizes.push((id, rect));
+    }
+
+    // Draw another widget as if hovered in the next frame.
+    pub fn highlight(&mut self, id: u32) {
+        self.memory.next_highlighted.push(id);
+        if !self.memory.is_highlighted(id) {
+            self.request_repaint();
+        }
+    }
+}

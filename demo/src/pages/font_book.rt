@@ -1,0 +1,151 @@
+use super::parts::choices;
+use egui::{ACCENT, Drag, FG, Grid, MUTED, Rect, Ui};
+
+pub struct FontBook {
+    size: f32,
+    style: u32,
+    pub filter: String,
+    // Characters of one style, with names once a filter needs them.
+    glyphs: Vec<(char, String)>,
+    loaded: Option<u32>,
+    named: bool,
+    pub shown: Vec<usize>,
+    shown_for: Option<String>,
+    pub copied: Option<char>,
+}
+
+const STYLES: [&str; 4] = ["System", "Bold", "Italic", "Monospace"];
+
+impl FontBook {
+    pub fn new() -> Self {
+        Self {
+            size: 22.0,
+            style: 0,
+            filter: String::new(),
+            glyphs: Vec::new(),
+            loaded: None,
+            named: false,
+            shown: Vec::new(),
+            shown_for: None,
+            copied: None,
+        }
+    }
+
+    fn name(ui: &Ui, c: char) -> String {
+        ui.host.char_name.map_or(String::new(), |f| f(c).to_lowercase())
+    }
+
+    fn refresh(&mut self, ui: &Ui) {
+        // Styles 0 to 2 are system faces. Bit 2 selects the monospaced one.
+        let style = if self.style == 3 { egui::MONO } else { self.style };
+        if self.loaded != Some(style) {
+            let chars = match ui.host.glyphs {
+                Some(list) => list(style),
+                None => ('!'..='~').collect(),
+            };
+            let chars = chars.iter().filter(|c| !c.is_whitespace() && !c.is_control());
+            self.glyphs = chars.map(|c| (*c, String::new())).collect();
+            self.loaded = Some(style);
+            self.named = false;
+            self.shown_for = None;
+        }
+        let filter = self.filter.trim().to_lowercase();
+        if !filter.is_empty() && !self.named {
+            for g in self.glyphs.iter_mut() {
+                g.1 = Self::name(ui, g.0);
+            }
+            self.named = true;
+        }
+        if self.shown_for.as_deref() != Some(filter.as_str()) {
+            let matches = |g: &(char, String)| {
+                filter.is_empty() || g.1.contains(&filter) || g.0.to_string().to_lowercase() == filter
+            };
+            self.shown = (0..self.glyphs.len()).filter(|i| matches(&self.glyphs[*i])).collect();
+            self.shown_for = Some(filter);
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            let r = ui.drag_f32(&mut self.size, Drag { suffix: " pt", ..Drag::range(8.0, 64.0).speed(0.2) });
+            ui.accessible_label(r, "Size");
+            choices(ui, &mut self.style, &STYLES);
+        });
+        ui.row(|ui| {
+            ui.label("Filter");
+            let slot = ui.allocate(180.0, 32.0);
+            ui.panel(slot, |ui| {
+                let r = ui.text_edit_singleline(&mut self.filter, "arrow, or a character");
+                ui.accessible_label(r, "Filter characters");
+            });
+            if ui.button("Clear").clicked() {
+                self.filter.clear();
+            }
+        });
+        self.refresh(ui);
+        let count =
+            format!("{} of {} characters. Click one to copy it.", self.shown.len(), self.glyphs.len());
+        ui.weak(&count);
+        ui.separator();
+        ui.scrolled(|ui| self.glyph_grid(ui));
+    }
+
+    fn glyph_grid(&mut self, ui: &mut Ui) {
+        let cell = (self.size * 1.5).round().max(16.0) + 2.0;
+        let columns = ((ui.available_width() / cell) as usize).max(1);
+        let rows = self.shown.len().div_ceil(columns);
+        let start = ui.remaining();
+        ui.allocate(columns as f32 * cell, rows as f32 * cell);
+        let view = ui.canvas.clip;
+        let style = if self.style == 3 { egui::MONO } else { self.style };
+        let first = ((view.y - start.y) / cell).max(0.0) as usize;
+        let last = (((view.y + view.h - start.y) / cell).max(0.0) as usize + 1).min(rows);
+        for row in first..last {
+            for col in 0..columns {
+                let i = row * columns + col;
+                if i >= self.shown.len() {
+                    break;
+                }
+                let c = self.glyphs[self.shown[i]].0;
+                let at = Rect::new(start.x + col as f32 * cell, start.y + row as f32 * cell, cell, cell);
+                ui.with_id(0xf0b7, i as u32, |ui| self.glyph(ui, at, c, style));
+            }
+        }
+    }
+
+    fn glyph(&mut self, ui: &mut Ui, at: Rect, c: char, style: u32) {
+        let r = ui.interact(at.inset(1.0));
+        let text = c.to_string();
+        if r.hovered {
+            ui.canvas.fill(at.inset(1.0), 4.0, 0x355064);
+        }
+        let width = ui.style_width(&text, self.size, style);
+        let color = if self.copied == Some(c) { ACCENT } else { FG };
+        let place = Rect::new(at.x + ((at.w - width) * 0.5).max(0.0), at.y, at.w + width, at.h);
+        ui.canvas.styled_text(place, &text, self.size, style, color);
+        ui.describe(r, egui::access::BUTTON, &text, "");
+        if !r.hovered && !r.clicked() {
+            return;
+        }
+        ui.tooltip_ui(r, |ui| {
+            ui.text_block(&text, &egui::TextLayout { style, ..egui::TextLayout::new(44.0, FG) });
+            let rows = [
+                ("Name", Self::name(ui, c)),
+                ("Hex", format!("{:X}", c as u32)),
+                ("Width", format!("{:.1} pt", width)),
+            ];
+            Grid { gap: [14.0, 4.0], ..Grid::new(2) }.show(ui, rows.len(), |ui, row, col| {
+                if col == 0 {
+                    ui.weak(rows[row].0);
+                } else {
+                    ui.paragraph(&rows[row].1);
+                }
+            });
+            ui.text_block("Click to copy", &egui::TextLayout::new(12.0, MUTED));
+        });
+        if r.clicked() {
+            ui.copied = text;
+            self.copied = Some(c);
+        }
+    }
+}

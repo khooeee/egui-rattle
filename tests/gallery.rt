@@ -1,112 +1,144 @@
-use crate::width;
-use demo::Gallery;
+use crate::{browser::Browser, width};
 use egui::input::*;
-use egui::{Event, Rect, Shape, Ui};
+use egui::{Date, Ui};
 
-fn frame(ui: &mut Ui, demo: &mut Gallery, e: Event, text: &str) {
-    let area = Rect::new(0.0, 0.0, 740.0, 800.0);
-    ui.begin(area, e, text);
-    demo.show(ui, area, 0);
-    ui.end();
-}
-
-fn click(ui: &mut Ui, demo: &mut Gallery, x: f32, y: f32) {
-    for kind in [MOVE, DOWN, UP, PAINT] {
-        frame(ui, demo, Event::at(kind, x, y), "");
+fn pages() {
+    let mut ui = Ui::new(width);
+    let mut app = demo::App::new();
+    for first in [true, false] {
+        ui.begin(egui::Rect::new(0.0, 0.0, 1024.0, 760.0), Event::at(PAINT, 0.0, 0.0), "");
+        app.show(&mut ui);
+        ui.end();
+        assert_eq!(ui.measuring, first);
+        assert!(!first || ui.repaint);
     }
-}
-
-fn shows(ui: &Ui, target: &str) -> bool {
-    for shape in &ui.canvas.shapes {
-        if let Shape::Text(d, s, _, _) = shape {
-            if s == target && d.clip.h > 0.0 {
-                return true;
-            }
+    let mut b = Browser::new(Ui::new(width));
+    for (w, h) in [(1024.0, 760.0), (480.0, 360.0)] {
+        b.screen.w = w;
+        b.screen.h = h;
+        for page in &demo::PAGES {
+            b.page(page.name);
+            assert!(b.ui.canvas.shapes.len() > 10);
+            b.scroll(500.0);
+            b.scroll(-500.0);
         }
     }
-    false
+}
+
+fn sidebar() {
+    let mut b = Browser::new(Ui::new(width));
+    b.click("Filter demos");
+    b.text("Code Editor");
+    b.paint();
+    let row = |b: &Browser| {
+        b.ui.accessibility
+            .iter()
+            .find(|n| n.role == egui::access::ROW && n.label == "Code Editor")
+            .unwrap()
+            .rect
+            .center()
+    };
+    let [x, y] = row(&b);
+    for kind in [MOVE, DOWN, UP] {
+        let mut e = Event::at(kind, x, y);
+        e.modifiers = COMMAND;
+        b.send(e, "");
+    }
+    b.paint();
+    let id = demo::find("Code Editor");
+    let other = demo::find("Widget Gallery");
+    assert_eq!(b.app.dock.group(id).unwrap().len(), 3);
+    assert!(b.app.dock.move_tab(id, other, egui::DockAt::Split(egui::Side::Left)));
+    b.paint();
+    b.click("Code");
+    b.key(SELECT_ALL);
+    b.text("first");
+    b.paint();
+    b.click("Reset");
+    b.paint();
+    b.click("Code");
+    b.key(UNDO);
+    assert!(b.app.pages.code_editor.code.contains("fn main"));
+    b.click("Close tab Code Editor");
+    b.paint();
+    assert_eq!(b.app.dock.visible(), vec![other]);
+}
+
+fn gallery() {
+    let mut b = Browser::new(Ui::new(width));
+    b.click("Write something here");
+    b.text("Mac");
+    assert_eq!(b.app.pages.gallery.text, "Mac");
+    b.click("Click me!");
+    assert!(b.app.pages.gallery.checked);
+    b.click("Checkbox");
+    assert!(!b.app.pages.gallery.checked);
+    b.click("Take your pick");
+    b.paint();
+    b.click("Third");
+    assert_eq!(b.app.pages.gallery.choice, 2);
+    b.paint();
+    b.click("Interactive");
+    b.paint();
+    b.click("Click me!");
+    assert!(!b.app.pages.gallery.checked);
+    b.click("Interactive");
+    b.paint();
+    b.scroll(1600.0);
+    b.click("Date");
+    b.paint();
+    b.click("Next month");
+    b.paint();
+    b.click("2027-01-17");
+    assert_eq!(b.app.pages.gallery.date.text(), "2027-01-17");
+    b.paint();
+    b.click("Visible");
+    b.paint();
+    assert!(!b.app.pages.gallery.visible);
+    b.click("Reset");
+    assert!(b.app.pages.gallery.visible && b.app.pages.gallery.text.is_empty());
+    b.screen.w = 480.0;
+    b.screen.h = 360.0;
+    b.paint();
+    let mut wheel = Event::at(WHEEL, 350.0, 220.0);
+    wheel.delta_x = 600.0;
+    b.send(wheel, "");
+    b.paint();
+    assert!(b.control("Reset").w >= 50.0);
+    let leap = Date { year: 2000, month: 2, day: 29 };
+    assert_eq!(Date::from_days(leap.days()), leap);
+    assert_eq!(leap.add_months(-1200).text(), "1900-02-28");
+}
+
+fn notebook() {
+    let mut b = Browser::new(Ui::new(width));
+    b.click("Notebook");
+    b.paint();
+    b.click("Write a note…");
+    b.text("First\nnote");
+    b.click("Ideas");
+    b.paint();
+    b.click("Write a note…");
+    b.text("Second");
+    b.click("Inbox");
+    b.paint();
+    b.click("Copy  ▾");
+    b.paint();
+    b.click("All notes");
+    assert_eq!(b.ui.copied, "Inbox\nFirst\nnote\n\nIdeas\nSecond");
+    b.paint();
+    b.click("Write a note…");
+    b.key(SELECT_ALL);
+    b.key(DELETE);
+    b.key(UNDO);
+    b.paint();
+    assert!(b.ui.accessibility.iter().any(|n| n.value == "First\nnote"));
 }
 
 pub fn run() {
-    let mut ui = Ui::new(width);
-    let mut g = Gallery::new();
-    frame(&mut ui, &mut g, Event::at(PAINT, -1.0, -1.0), "");
-    assert!(shows(&ui, "Increment"));
-    click(&mut ui, &mut g, 652.0, 44.0);
-    assert_eq!(g.count, 1);
-    click(&mut ui, &mut g, 250.0, 211.0);
-    frame(&mut ui, &mut g, Event::at(TEXT, 0.0, 0.0), "Mac");
-    assert_eq!(g.text.as_str(), "Mac");
-    click(&mut ui, &mut g, 250.0, 262.0);
-    assert!(g.checked);
-    click(&mut ui, &mut g, 250.0, 355.0);
-    assert!(!g.checked);
-    click(&mut ui, &mut g, 250.0, 500.0);
-    click(&mut ui, &mut g, 250.0, 574.0);
-    assert_eq!(g.choice, 1);
-    // Third occupies y=600..630. Its bottom edge must be painted and clickable.
-    click(&mut ui, &mut g, 250.0, 500.0);
-    click(&mut ui, &mut g, 250.0, 629.0);
-    assert_eq!(g.choice, 2);
-    click(&mut ui, &mut g, 120.0, 763.0);
-    assert!(!g.enabled);
-    click(&mut ui, &mut g, 250.0, 262.0);
-    assert!(!g.checked);
-    click(&mut ui, &mut g, 120.0, 763.0);
-    let mut scroll = Event::at(WHEEL, 380.0, 500.0);
-    scroll.delta = 1600.0;
-    frame(&mut ui, &mut g, scroll, "");
-    assert!(shows(&ui, "Gallery source  ↗"));
-    click(&mut ui, &mut g, 250.0, 609.0);
-    assert!(g.animate);
-    click(&mut ui, &mut g, 33.0, 763.0);
-    assert!(!g.visible);
-    click(&mut ui, &mut g, 664.0, 763.0);
-    assert!(g.visible && g.enabled && g.count == 0 && g.text.is_empty());
-    for w in [480.0, 740.0, 1440.0] {
-        let screen = Rect::new(0.0, 0.0, w, 1100.0);
-        ui.begin(screen, Event::at(PAINT, 0.0, 0.0), "");
-        g.show(&mut ui, screen, 0);
-        ui.end();
-        assert!(shows(&ui, "Gallery source  ↗"));
-        assert!(shows(&ui, "Welcome to the widget gallery!"));
-    }
-    frame(&mut ui, &mut g, Event::at(PAINT, -1.0, -1.0), "");
-    click(&mut ui, &mut g, 451.0, 43.0);
-    assert!(shows(&ui, "Write a note…"));
-    click(&mut ui, &mut g, 244.0, 220.0);
-    frame(&mut ui, &mut g, Event::at(TEXT, 0.0, 0.0), "First\nnote");
-    assert!(shows(&ui, "2 words"));
-    click(&mut ui, &mut g, 110.0, 254.0);
-    assert!(shows(&ui, "Write a note…"));
-    click(&mut ui, &mut g, 244.0, 220.0);
-    frame(&mut ui, &mut g, Event::at(TEXT, 0.0, 0.0), "Second");
-    click(&mut ui, &mut g, 110.0, 215.0);
-    assert!(shows(&ui, "First") && shows(&ui, "note"));
-    click(&mut ui, &mut g, 105.0, 177.0);
-    assert!(shows(&ui, "All notes"));
-    for kind in [DOWN, UP] {
-        frame(&mut ui, &mut g, Event::at(kind, 120.0, 256.0), "");
-    }
-    assert_eq!(ui.copied.as_str(), "Inbox\nFirst\nnote\n\nIdeas\nSecond");
-    click(&mut ui, &mut g, 655.0, 137.0);
-    assert!(!shows(&ui, "Inbox"));
-    click(&mut ui, &mut g, 451.0, 43.0);
-    assert!(shows(&ui, "First"));
-    // An empty field can still hold an undo step. Reset must discard it.
-    click(&mut ui, &mut g, 244.0, 220.0);
-    let mut k = Event::at(KEY, 0.0, 0.0);
-    for key in [SELECT_ALL, DELETE] {
-        k.key = key;
-        frame(&mut ui, &mut g, k, "");
-    }
-    assert!(shows(&ui, "Write a note…"));
-    click(&mut ui, &mut g, 664.0, 763.0);
-    assert!(!shows(&ui, "Inbox"));
-    click(&mut ui, &mut g, 451.0, 43.0);
-    click(&mut ui, &mut g, 244.0, 220.0);
-    k.key = UNDO;
-    frame(&mut ui, &mut g, k, "");
-    assert!(shows(&ui, "Write a note…"));
-    println!("Gallery and notebook passed");
+    pages();
+    sidebar();
+    gallery();
+    notebook();
+    println!("All gallery pages, widget state and Notebook passed");
 }

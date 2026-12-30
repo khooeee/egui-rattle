@@ -1,0 +1,55 @@
+use egui::{Rgba, Ui};
+
+// One color per way of storing it. All four start at about the same color.
+pub struct Colors {
+    colors: [Rgba; 4],
+}
+
+fn linear(c: u8) -> f32 {
+    let c = c as f64 / 255.0;
+    let out = if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    out as f32
+}
+
+fn gamma(c: f32) -> u8 {
+    let c = c as f64;
+    let out = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    (out * 255.0 + 0.5) as u8
+}
+
+fn describe(kind: usize, color: Rgba) -> String {
+    let c = color.0;
+    let a = c[3] as f32 / 255.0;
+    let [r, g, b] = [linear(c[0]), linear(c[1]), linear(c[2])];
+    match kind {
+        0 => format!("sRGBA: {} {} {} {}", c[0], c[1], c[2], c[3]),
+        // Multiplying happens in linear light.
+        1 => {
+            let p = [gamma(r * a), gamma(g * a), gamma(b * a)];
+            format!("sRGBA with premultiplied alpha: {} {} {} {}", p[0], p[1], p[2], c[3])
+        }
+        2 => format!("Linear RGBA: {:.2} {:.2} {:.2} {:.2}", r, g, b, a),
+        _ => format!("Linear RGBA with premultiplied alpha: {:.2} {:.2} {:.2} {:.2}", r * a, g * a, b * a, a),
+    }
+}
+
+impl Colors {
+    pub fn new() -> Self {
+        Self { colors: [Rgba([0, 255, 183, 127]); 4] }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.paragraph("A color can be stored as sRGBA or linear RGBA, with or without premultiplied alpha.");
+        for (i, color) in self.colors.iter_mut().enumerate() {
+            ui.row(|ui| {
+                let r = ui.color_edit(color, true);
+                let text = describe(i, *color);
+                ui.accessible_label(r, &text);
+                ui.label(&text);
+            });
+        }
+        if ui.button("Reset").clicked() {
+            *self = Self::new();
+        }
+    }
+}

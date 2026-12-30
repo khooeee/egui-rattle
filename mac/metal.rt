@@ -1,8 +1,13 @@
 #![dialect(Rust)]
-use egui::{Canvas, Draw, Shape};
+mod images;
+use egui::{Canvas, Draw, Shape, Vertex};
+pub use images::{char_name, copy_image, decode, glyphs, host};
 
 unsafe extern "C" {
     fn eg_rect(d: Draw);
+    fn eg_shadow(d: Draw);
+    fn eg_mesh(d: Draw, vertices: *const Vertex, n: usize, indices: *const u32, count: usize);
+    fn eg_rotated(d: Draw, bytes: *const u8, len: usize, size: f32, style: u32, turn: *const f32);
     fn eg_line(d: Draw, points: *const f32);
     fn eg_font(slot: u32, data: *const u8, size: usize) -> u32;
     fn eg_text(d: Draw, bytes: *const u8, len: usize, size: f32, weight: u32);
@@ -28,6 +33,21 @@ pub fn render(canvas: &Canvas) {
         unsafe {
             match shape {
                 Shape::Box(d) => eg_rect(*d),
+                Shape::Shadow(d) => eg_shadow(*d),
+                Shape::Mesh(d, m) => {
+                    if m.valid() {
+                        eg_mesh(
+                            *d,
+                            m.vertices.as_ptr(),
+                            m.vertices.len(),
+                            m.indices.as_ptr(),
+                            m.indices.len(),
+                        );
+                    }
+                }
+                Shape::Rotated(d, s, size, style, turn) => {
+                    eg_rotated(*d, s.as_bytes().as_ptr(), s.len(), *size, *style, turn.as_ptr())
+                }
                 Shape::Line(d, p) => eg_line(*d, p.as_ptr()),
                 Shape::Texture(d, t) => eg_image(*d, t.pixels().as_ptr(), t.width(), t.height()),
                 Shape::Styled(d, s, size, style) => {

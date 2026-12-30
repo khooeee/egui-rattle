@@ -1,0 +1,103 @@
+use super::history::History;
+use egui::input::*;
+use egui::{Event, Ui};
+
+pub struct Events {
+    pub history: History,
+    movement: bool,
+    paused: bool,
+}
+
+const KEYS: [&str; 21] = [
+    "",
+    "Backspace",
+    "Delete",
+    "Left",
+    "Right",
+    "Home",
+    "End",
+    "Tab",
+    "Enter",
+    "Escape",
+    "Select all",
+    "Copy",
+    "Cut",
+    "Up",
+    "Down",
+    "Space",
+    "Undo",
+    "Redo",
+    "Page up",
+    "Page down",
+    "Paste",
+];
+
+fn key_name(key: u32) -> String {
+    if key >= 256 {
+        let c = char::from_u32(key - 256).unwrap_or('?');
+        return format!("⌘{}", c.to_ascii_uppercase());
+    }
+    KEYS.get(key as usize).map_or(format!("{}", key), |k| String::from(*k))
+}
+
+fn summary(e: Event, text: &str) -> String {
+    match e.kind {
+        MOVE => String::from("Pointer moved"),
+        DOWN => match e.clicks {
+            0 | 1 => String::from("Button pressed"),
+            n => format!("Button pressed, click {}", n),
+        },
+        UP => String::from("Button released"),
+        AUX_DOWN => String::from(if e.key == 1 { "Right button pressed" } else { "Other button pressed" }),
+        AUX_UP => String::from(if e.key == 1 { "Right button released" } else { "Other button released" }),
+        WHEEL => String::from("Scrolled"),
+        ZOOM => String::from("Pinched"),
+        ROTATE => String::from("Rotated"),
+        KEY => format!("Key: {}", key_name(e.key)),
+        TEXT => format!("Text: {:?}", text),
+        MARK => format!("Composing: {:?}", text),
+        BLUR => String::from("Window lost focus"),
+        VIEWPORT_CLOSED => format!("Window {} closed", e.key),
+        ACCESS => String::from("Accessibility action"),
+        FILES_OVER => String::from("Files over the window"),
+        FILES_DROPPED => String::from("Files dropped"),
+        FILES_CHOSEN => String::from("Files chosen"),
+        SCREENSHOT => String::from("Screenshot taken"),
+        n => format!("Event {}", n),
+    }
+}
+
+fn detail(e: Event) -> String {
+    let mut held = String::new();
+    for (bit, name) in [(SHIFT, "Shift "), (OPTION, "Option "), (COMMAND, "Command "), (CONTROL, "Control ")]
+    {
+        if e.modifiers & bit != 0 {
+            held.push_str(name);
+        }
+    }
+    format!("At {:.1}, {:.1}   delta {:.2}, {:.2}   {}", e.x, e.y, e.delta_x, e.delta, held)
+}
+
+impl Events {
+    pub fn new() -> Self {
+        Self { history: History::new(), movement: false, paused: false }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let e = ui.event();
+        if e.kind != PAINT && !self.paused && (self.movement || e.kind != MOVE) {
+            let line = summary(e, &ui.text_input);
+            self.history.add(line, detail(e));
+        }
+        ui.paragraph("Recent input events, latest first. Hover an entry for details.");
+        ui.row(|ui| {
+            ui.checkbox(&mut self.movement, "Include pointer movement");
+            ui.checkbox(&mut self.paused, "Pause");
+            if ui.button("Clear").clicked() {
+                self.history = History::new();
+            }
+        });
+        let area = ui.remaining();
+        self.history.show(ui, area);
+    }
+}

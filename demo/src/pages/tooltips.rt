@@ -1,0 +1,71 @@
+use super::parts::source_link;
+use egui::{Axis, Rect, Track, Ui};
+
+pub struct Tooltips {
+    pub enabled: bool,
+}
+
+impl Tooltips {
+    pub fn new() -> Self {
+        Self { enabled: true }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let area = ui.remaining();
+        ui.strip(area, Axis::Horizontal, &[Track::share(3.0), Track::share(2.0)], 16.0, |ui, col| {
+            if col == 0 { self.kinds(ui) } else { long_list(ui) }
+        });
+    }
+
+    fn kinds(&mut self, ui: &mut Ui) {
+        let r = ui.hover_label("All labels on this page have tooltips.");
+        ui.tooltip(r, "Yes, even this one.");
+        let r = ui.hover_label("Some widgets have several tooltips!");
+        ui.tooltip(r, "The first tooltip.");
+        ui.tooltip(r, "The second tooltip.");
+        let r = ui.hover_label("Tooltips can contain interactive widgets.");
+        ui.tooltip_ui(r, |ui| {
+            ui.paragraph("This tooltip contains a link:");
+            source_link(ui, "www.egui.rs", "https://www.egui.rs/");
+            let inner = ui.hover_label("This label has its own tooltip.");
+            ui.tooltip(inner, "A tooltip inside a tooltip!");
+        });
+        let r = ui.hover_label("This tooltip follows the pointer.");
+        ui.tooltip_at_pointer(r, "Move me around!!");
+        ui.separator();
+        let r = ui.hover_label("A disabled widget can explain why it is unavailable:");
+        ui.tooltip(r, "Compare the tooltips of the button below.");
+        ui.checkbox(&mut self.enabled, "Enabled");
+        let mut button = egui::Response::blank(Rect::new(0.0, 0.0, 0.0, 0.0));
+        ui.enabled_if(self.enabled, |ui| button = ui.button("Sometimes clickable"));
+        ui.tooltip(button, "The button is enabled.");
+        if !self.enabled {
+            ui.tooltip_disabled(button, |ui| {
+                ui.paragraph("A different tooltip while the button is disabled.");
+            });
+        }
+    }
+}
+
+fn long_list(ui: &mut Ui) {
+    let r = ui.hover_label("Tooltips close when you scroll this list.");
+    ui.tooltip(r, "Rest on a line below, then scroll!");
+    ui.scrolled(|ui| {
+        let start = ui.remaining();
+        let row = 24.0;
+        ui.allocate(150.0, 1000.0 * row);
+        let view = ui.canvas.clip;
+        let first = ((view.y - start.y) / row).max(0.0) as usize;
+        let last = (((view.y + view.h - start.y) / row).max(0.0) as usize + 1).min(1000);
+        for i in first..last {
+            ui.with_id(0x700171, i as u32, |ui| {
+                ui.panel(Rect::new(start.x, start.y + i as f32 * row, start.w, row), |ui| {
+                    let r = ui.hover_label(&format!("This is line {}", i));
+                    ui.tooltip_ui(r, |ui| {
+                        ui.paragraph(&format!("You can move the pointer into this tooltip for line {}.", i));
+                    });
+                });
+            });
+        }
+    });
+}

@@ -1,0 +1,96 @@
+use egui::{Layout, Ui};
+
+pub struct Modals {
+    pub user: bool,
+    pub save: bool,
+    pub progress: Option<f32>,
+    role: usize,
+    pub name: String,
+}
+
+const ROLES: [&str; 2] = ["user", "admin"];
+
+impl Modals {
+    pub fn new() -> Self {
+        Self { user: false, save: false, progress: None, role: 0, name: String::from("John Doe") }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            if ui.button("Open User Modal").clicked() {
+                self.user = true;
+            }
+            if ui.button("Open Save Modal").clicked() {
+                self.save = true;
+            }
+        });
+        ui.paragraph("Click one of the buttons to open a dialog.");
+        ui.paragraph("A dialog dims the window and blocks everything beneath it.");
+        ui.paragraph(
+            "Dialogs can open on top of each other. Escape or a click outside closes the topmost one.",
+        );
+        if self.user {
+            self.user = !ui.modal(0x30da1, 290.0, |ui| self.edit_user(ui));
+        }
+        if self.save {
+            self.save = !ui.modal(0x30da2, 240.0, |ui| self.confirm(ui));
+        }
+        if let Some(progress) = self.progress {
+            ui.modal(0x30da3, 180.0, |ui| {
+                ui.heading("Saving…");
+                ui.progress_bar(progress);
+            });
+            if progress >= 1.0 {
+                *self =
+                    Self { user: false, save: false, progress: None, ..std::mem::replace(self, Self::new()) };
+            } else if ui.event().kind == egui::input::PAINT {
+                self.progress = Some(progress + 0.006);
+            }
+            ui.request_repaint();
+        }
+    }
+
+    fn edit_user(&mut self, ui: &mut Ui) {
+        ui.heading("Edit User");
+        ui.weak("Name");
+        ui.text_edit_singleline(&mut self.name, "Name");
+        ui.row(|ui| {
+            ui.combo_box("Role", ROLES[self.role], 110.0, |ui| {
+                for (i, role) in ROLES.iter().enumerate() {
+                    if ui.menu_item(role).clicked() {
+                        self.role = i;
+                    }
+                }
+            });
+            ui.label("Role");
+        });
+        ui.separator();
+        trailing(ui, |ui| {
+            if ui.button("Save").clicked() {
+                self.save = true;
+            }
+            if ui.button("Cancel").clicked() {
+                ui.close_popup();
+            }
+        });
+    }
+
+    fn confirm(&mut self, ui: &mut Ui) {
+        ui.heading("Save? Are you sure?");
+        ui.space(20.0);
+        trailing(ui, |ui| {
+            if ui.button("Yes Please").clicked() {
+                self.progress = Some(0.0);
+            }
+            if ui.button("No Thanks").clicked() {
+                ui.close_popup();
+            }
+        });
+    }
+}
+
+// Buttons at the right edge, the first one outermost.
+fn trailing(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
+    let slot = ui.stretch(30.0);
+    ui.scope(slot, Layout::new(egui::Direction::RightToLeft), body);
+}

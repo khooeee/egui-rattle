@@ -1,0 +1,191 @@
+use super::parts::choices;
+use crate::lorem::{LOREM, LOREM_LONG};
+use egui::{ACCENT, Bars, Drag, FG, Rect, ScrollArea, Slider, Ui};
+
+pub struct Scrolling {
+    pub tab: u32,
+    bars: u32,
+    length: f64,
+    appearance: ScrollArea,
+    pub target: f64,
+    align: u32,
+    offset: f32,
+    delta: f32,
+    pub list: ScrollArea,
+    lines: ScrollArea,
+    wide: ScrollArea,
+    pub tail: ScrollArea,
+    pub tail_rows: u32,
+    paused: bool,
+}
+
+const TABS: [&str; 6] = ["Bars", "Scroll to", "Many lines", "Large canvas", "Stick to end", "Both ways"];
+const ROW: f32 = 22.0;
+
+impl Scrolling {
+    pub fn new() -> Self {
+        let mut tail = ScrollArea::new();
+        tail.follow_end = true;
+        Self {
+            tab: 0,
+            bars: 0,
+            length: 2.0,
+            appearance: ScrollArea::new(),
+            target: 25.0,
+            align: 1,
+            offset: 0.0,
+            delta: 64.0,
+            list: ScrollArea::new(),
+            lines: ScrollArea::new(),
+            wide: ScrollArea::wide(1400.0),
+            tail,
+            tail_rows: 0,
+            paused: false,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.wrapped(|ui| {
+            choices(ui, &mut self.tab, &TABS);
+        });
+        ui.separator();
+        ui.set_local_id(900 + self.tab * 100);
+        match self.tab {
+            0 => self.appearance(ui),
+            1 => self.scroll_to(ui),
+            2 | 3 => self.many(ui),
+            4 => self.tail(ui),
+            _ => {
+                let area = ui.remaining();
+                self.wide.show(ui, area, |ui| {
+                    for _ in 0..100 {
+                        ui.label(LOREM);
+                    }
+                });
+            }
+        }
+    }
+
+    fn appearance(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            ui.label("Scroll bars");
+            choices(ui, &mut self.bars, &["When needed", "Always", "Hidden"]);
+        });
+        Slider::new(1.0, 100.0).integer().logarithmic().text("Content length").show(ui, &mut self.length);
+        self.appearance.bars = [Bars::WhenNeeded, Bars::Always, Bars::Hidden][self.bars as usize];
+        let area = ui.remaining();
+        self.appearance.show(ui, area, |ui| {
+            for _ in 0..self.length as usize {
+                ui.paragraph(LOREM_LONG);
+            }
+        });
+    }
+
+    fn scroll_to(&mut self, ui: &mut Ui) {
+        let mut track = false;
+        let rows = 500;
+        track |= Slider::new(1.0, rows as f64).integer().text("Item").show(ui, &mut self.target).changed();
+        ui.row(|ui| {
+            ui.label("Place it at the");
+            for (i, name) in ["Top", "Center", "Bottom", "Nearest edge"].iter().enumerate() {
+                track |= ui.radio_value(&mut self.align, i as u32, name).clicked();
+            }
+        });
+        let end = self.list.limit(1);
+        ui.row(|ui| {
+            let r = ui.drag_f32(&mut self.offset, Drag { suffix: " pt", ..Drag::range(0.0, 1e6) });
+            ui.accessible_label(r, "Offset");
+            if r.changed() {
+                self.list.offset[1] = self.offset.min(end);
+            }
+            if ui.button("Scroll to top").clicked() {
+                self.list.offset[1] = 0.0;
+            }
+            if ui.button("Scroll to bottom").clicked() {
+                self.list.offset[1] = end;
+            }
+        });
+        ui.row(|ui| {
+            ui.label("Scroll by");
+            let r = ui.drag_f32(&mut self.delta, Drag { suffix: " pt", ..Drag::new() });
+            ui.accessible_label(r, "Distance");
+            if ui.button("Down").clicked() {
+                self.list.offset[1] = (self.list.offset[1] + self.delta).clamp(0.0, end);
+            }
+            if ui.button("Up").clicked() {
+                self.list.offset[1] = (self.list.offset[1] - self.delta).clamp(0.0, end);
+            }
+        });
+        let mut area = ui.remaining();
+        area.h -= 26.0;
+        let align = [Some(0.0), Some(0.5), Some(1.0), None][self.align as usize];
+        let target = self.target as usize;
+        self.list.show(ui, area, |ui| {
+            let start = ui.remaining();
+            ui.allocate(200.0, rows as f32 * ROW);
+            let row = |i: usize| Rect::new(start.x, start.y + i as f32 * ROW, 200.0, ROW);
+            let view = ui.canvas.clip;
+            for i in 0..rows {
+                if row(i).intersect(view).h > 0.0 {
+                    let color = if i + 1 == target { ACCENT } else { FG };
+                    ui.canvas.text(row(i), &format!("This is item {}", i + 1), 14.0, false, color);
+                }
+            }
+            if track {
+                ui.scroll_to(row(target - 1), align);
+            }
+        });
+        let text = format!("Scroll offset: {:.0} of {:.0} pt", self.list.offset[1], self.list.limit(1));
+        let line = Rect::new(area.x, area.y + area.h + 6.0, area.w, 20.0);
+        ui.canvas.text(line, &text, 12.0, false, egui::MUTED);
+    }
+
+    fn many(&mut self, ui: &mut Ui) {
+        ui.weak("Ten thousand rows. Only the visible ones are drawn.");
+        let shift = self.tab == 3;
+        let area = ui.remaining();
+        let rows = 10_000usize;
+        self.lines.show(ui, area, |ui| {
+            let start = ui.remaining();
+            let width = ui.available_width();
+            ui.allocate(width, rows as f32 * ROW);
+            let view = ui.canvas.clip;
+            let first = ((view.y - start.y) / ROW).max(0.0) as usize;
+            let last = (((view.y + view.h - start.y) / ROW).max(0.0) as usize + 1).min(rows);
+            for i in first..last {
+                let x = if shift { (i % 100) as f32 } else { 0.0 };
+                let text = if shift {
+                    format!("This is row {} of {}, moved by {} points", i + 1, rows, x)
+                } else {
+                    format!("This is row {} of {}", i + 1, rows)
+                };
+                let at = Rect::new(start.x + x, start.y + i as f32 * ROW, width - x, ROW);
+                ui.canvas.text(at, &text, 14.0, false, FG);
+            }
+        });
+    }
+
+    fn tail(&mut self, ui: &mut Ui) {
+        ui.weak("New rows enter at the bottom. The view follows them until you scroll up.");
+        ui.checkbox(&mut self.paused, "Pause");
+        let area = ui.remaining();
+        let rows = self.tail_rows;
+        self.tail.show(ui, area, |ui| {
+            let start = ui.remaining();
+            ui.allocate(200.0, rows as f32 * ROW);
+            let view = ui.canvas.clip;
+            let first = ((view.y - start.y) / ROW).max(0.0) as u32;
+            let last = (((view.y + view.h - start.y) / ROW).max(0.0) as u32 + 1).min(rows);
+            for i in first..last {
+                let at = Rect::new(start.x, start.y + i as f32 * ROW, 200.0, ROW);
+                ui.canvas.text(at, &format!("This is row {}", i + 1), 14.0, false, FG);
+            }
+        });
+        if !self.paused {
+            if ui.event().kind == egui::input::PAINT {
+                self.tail_rows += 1;
+            }
+            ui.request_repaint();
+        }
+    }
+}

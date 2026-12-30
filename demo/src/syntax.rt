@@ -1,0 +1,122 @@
+// A small highlighter for several languages, like egui_extras without syntect.
+use egui::{FG, Frame, MONO, MUTED, Ui};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Token {
+    Comment,
+    Keyword,
+    Literal,
+    Text,
+    Punctuation,
+    Plain,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Colors {
+    pub comment: u32,
+    pub keyword: u32,
+    pub literal: u32,
+    pub text: u32,
+    pub punctuation: u32,
+}
+
+impl Colors {
+    pub fn new() -> Self {
+        Self { comment: MUTED, keyword: 0xff7a9c, literal: 0x94caff, text: 0xe5b567, punctuation: MUTED }
+    }
+
+    pub fn of(&self, token: Token) -> u32 {
+        match token {
+            Token::Comment => self.comment,
+            Token::Keyword => self.keyword,
+            Token::Literal => self.literal,
+            Token::Text => self.text,
+            Token::Punctuation => self.punctuation,
+            Token::Plain => FG,
+        }
+    }
+}
+
+const RUST: &str = "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while";
+const C: &str = "auto bool break case char class const constexpr continue default delete do double else enum extern false float for goto if include inline int long namespace new nullptr private public return short signed sizeof static struct switch template this true typedef typename union unsigned using virtual void volatile while";
+const PYTHON: &str = "and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return True try while with yield";
+
+fn keywords(language: &str) -> &'static str {
+    match language {
+        "c" | "cc" | "cpp" | "c++" | "h" | "hpp" => C,
+        "py" | "python" => PYTHON,
+        "toml" => "true false",
+        _ => RUST,
+    }
+}
+
+// Each pair is the end of a token and its kind.
+pub fn tokens(code: &str, language: &str) -> Vec<(usize, Token)> {
+    let words = keywords(language);
+    let hash = matches!(language, "py" | "python" | "toml");
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < code.len() {
+        let rest = &code[at..];
+        let first = rest.chars().next().unwrap();
+        let until = |stop: &dyn Fn(char) -> bool| rest.find(|c: char| stop(c)).unwrap_or(rest.len());
+        let (length, token) = if (hash && first == '#') || (!hash && rest.starts_with("//")) {
+            (until(&|c| c == '\n'), Token::Comment)
+        } else if first == '"' {
+            (quoted(rest), Token::Text)
+        } else if first.is_alphabetic() || first == '_' {
+            let n = until(&|c| !(c.is_alphanumeric() || c == '_'));
+            let known = words.split(' ').any(|w| w == &rest[..n]);
+            (n, if known { Token::Keyword } else { Token::Plain })
+        } else if first.is_ascii_digit() {
+            (until(&|c| !(c.is_alphanumeric() || c == '_' || c == '.')), Token::Literal)
+        } else if first.is_whitespace() {
+            (until(&|c| !c.is_whitespace()), Token::Plain)
+        } else {
+            (first.len_utf8(), Token::Punctuation)
+        };
+        at += length.max(1);
+        out.push((at, token));
+    }
+    out
+}
+
+fn quoted(rest: &str) -> usize {
+    let mut escaped = false;
+    for (i, c) in rest.char_indices().skip(1) {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            return i + 1;
+        }
+    }
+    rest.len()
+}
+
+pub fn highlight(code: &str, language: &str, colors: &Colors) -> Vec<(usize, u32)> {
+    tokens(code, language).iter().map(|(end, token)| (*end, colors.of(*token))).collect()
+}
+
+// Read-only code with one line per row.
+pub fn view(ui: &mut Ui, code: &str, colors: &Colors) {
+    for line in code.lines() {
+        let width = ui.style_width(line, 13.0, MONO) + 3.0;
+        let rect = ui.allocate(width, 11.0);
+        let mut at = rect;
+        at.h = 18.0;
+        let mut start = 0;
+        for (end, token) in tokens(line, "rs") {
+            let part = &line[start..end];
+            ui.canvas.styled_text(at, part, 13.0, MONO, colors.of(token));
+            at.x += ui.style_width(part, 13.0, MONO);
+            start = end;
+        }
+    }
+    ui.allocate(1.0, 1.0);
+}
+
+pub fn block(ui: &mut Ui, code: &str, colors: &Colors) {
+    Frame { inner: 10.0, ..Frame::code() }.show(ui, |ui| view(ui, code, colors));
+}

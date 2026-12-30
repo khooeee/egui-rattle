@@ -1,0 +1,221 @@
+use crate::input::*;
+use crate::number::*;
+use crate::{ACCENT, BASE, Drag, FG, LINE, Rect, Response, Ui};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Handle {
+    Circle,
+    // Width divided by height.
+    Rect(f32),
+}
+
+// Maps a number to a track, linearly or by powers of ten. The value beside
+// it can be dragged or typed. Ranges may be reversed or infinite.
+#[derive(Clone, Copy)]
+pub struct Slider<'a> {
+    pub min: f64,
+    pub max: f64,
+    pub integer: bool,
+    pub logarithmic: bool,
+    pub clamping: Clamping,
+    pub smart_aim: bool,
+    // Zero allows any value.
+    pub step: f64,
+    pub vertical: bool,
+    pub trailing_fill: bool,
+    pub handle: Handle,
+    pub show_value: bool,
+    pub suffix: &'a str,
+    pub text: &'a str,
+    pub length: f32,
+}
+
+impl<'a> Slider<'a> {
+    pub fn new(min: f64, max: f64) -> Self {
+        Self {
+            min,
+            max,
+            integer: false,
+            logarithmic: false,
+            clamping: Clamping::Always,
+            smart_aim: true,
+            step: 0.0,
+            vertical: false,
+            trailing_fill: true,
+            handle: Handle::Circle,
+            show_value: true,
+            suffix: "",
+            text: "",
+            length: 140.0,
+        }
+    }
+    pub fn text(self, text: &'a str) -> Self {
+        Self { text, ..self }
+    }
+    pub fn suffix(self, suffix: &'a str) -> Self {
+        Self { suffix, ..self }
+    }
+    pub fn integer(self) -> Self {
+        Self { integer: true, ..self }
+    }
+    pub fn logarithmic(self) -> Self {
+        Self { logarithmic: true, ..self }
+    }
+
+    fn smallest(&self) -> f64 {
+        if self.integer { 1.0 } else { DEFAULT_SMALLEST }
+    }
+    fn at(&self, t: f64) -> f64 {
+        value_at(t, self.min, self.max, self.logarithmic, self.smallest())
+    }
+    fn position(&self, value: f64) -> f64 {
+        position_of(value, self.min, self.max, self.logarithmic, self.smallest())
+    }
+    fn limit(&self, value: f64) -> f64 {
+        let (a, b) = (self.min.min(self.max), self.min.max(self.max));
+        let mut value = value;
+        if self.step > 0.0 {
+            value = self.min + ((value - self.min) / self.step).round() * self.step;
+        }
+        if self.integer {
+            value = value.round();
+        }
+        value.max(a).min(b)
+    }
+
+    // The value under a point on the track. Smart aim picks the roundest
+    // number within half a point.
+    pub fn pick(&self, t: f64, length: f64) -> f64 {
+        let near = if self.smart_aim && length > 0.0 {
+            let half = 0.5 / length;
+            simplest(self.at((t - half).max(0.0)), self.at((t + half).min(1.0)))
+        } else {
+            self.at(t)
+        };
+        self.limit(near)
+    }
+
+    pub fn show(&self, ui: &mut Ui, value: &mut f64) -> Response {
+        let old = *value;
+        if self.clamping == Clamping::Always {
+            *value = self.limit(*value);
+        }
+        let mut out = None;
+        ui.row(|ui| {
+            let mut r = self.track(ui, value);
+            if self.show_value {
+                let t = self.position(*value);
+                let near = (self.at((t + 0.004).min(1.0)) - self.at((t - 0.004).max(0.0))).abs();
+                let speed = if self.step > 0.0 { self.step } else { (near * 0.5).clamp(1.0e-6, 1.0e12) };
+                let drag = Drag {
+                    min: self.min,
+                    max: self.max,
+                    integer: self.integer,
+                    clamping: self.clamping,
+                    suffix: self.suffix,
+                    speed: if speed.is_finite() { speed } else { 1.0 },
+                    ..Drag::new()
+                };
+                let number = drag.show(ui, value);
+                r.changed |= number.changed();
+                r.over |= number.over;
+            }
+            if !self.text.is_empty() {
+                let w = ui.measure(self.text, 14.0, false) + 3.0;
+                let rect = ui.allocate(w, 20.0);
+                ui.canvas.text(rect, self.text, 14.0, false, FG);
+            }
+            out = Some(r);
+        });
+        let mut r = out.unwrap_or(Response::blank(ui.cursor_rect()));
+        r.changed |= old != *value;
+        r
+    }
+
+    fn track(&self, ui: &mut Ui, value: &mut f64) -> Response {
+        let size = if self.vertical { [22.0, self.length] } else { [self.length, 22.0] };
+        let rect = ui.allocate(size[0], size[1]);
+        let mut r = ui.interact(rect);
+        let half = if let Handle::Rect(aspect) = self.handle { 8.0 * aspect } else { 8.0 };
+        let start = if self.vertical { rect.y + rect.h - half } else { rect.x + half };
+        let length = (if self.vertical { rect.h } else { rect.w } - half * 2.0).max(1.0);
+        let old = *value;
+        if ui.dragging(r) {
+            let e = ui.event();
+            let along = if self.vertical { start - e.y } else { e.x - start };
+            *value = self.pick((along / length).clamp(0.0, 1.0) as f64, length as f64);
+        }
+        self.keys(ui, r, value, length as f64);
+        r.changed = old != *value;
+        let t = self.position(*value) as f32;
+        let mut line = Rect::new(rect.x + half, rect.y + 8.0, length, 6.0);
+        let mut done = Rect { w: length * t, ..line };
+        let mut at = [start + length * t, rect.y + 11.0];
+        if self.vertical {
+            line = Rect::new(rect.x + 8.0, rect.y + half, 6.0, length);
+            done = Rect { y: start - length * t, h: length * t, ..line };
+            at = [rect.x + 11.0, start - length * t];
+        }
+        ui.canvas.fill(line, 3.0, LINE);
+        if self.trailing_fill {
+            ui.canvas.fill(done, 3.0, ACCENT);
+        }
+        let (w, h) = if self.vertical { (8.0, half) } else { (half, 8.0) };
+        let knob = Rect::new(at[0] - w, at[1] - h, w * 2.0, h * 2.0);
+        let radius = if self.handle == Handle::Circle { 8.0 } else { 2.5 };
+        ui.canvas.fill(knob, radius, if r.held { ACCENT } else { FG });
+        ui.canvas.stroke(knob, radius, BASE, 1.0);
+        if r.lit() || r.focused {
+            ui.canvas.stroke(knob.inset(-2.0), radius + 2.0, ACCENT, 1.0);
+        }
+        let label = if self.text.is_empty() { "Slider" } else { self.text };
+        ui.describe(
+            r,
+            crate::access::SLIDER,
+            label,
+            &format_number(*value, if self.integer { 0 } else { 3 }),
+        );
+        r
+    }
+
+    fn keys(&self, ui: &Ui, r: Response, value: &mut f64, length: f64) {
+        let up = match ui.key(r) {
+            RIGHT | UP_KEY => 1.0,
+            LEFT | DOWN_KEY => -1.0,
+            HOME => {
+                *value = self.limit(self.min);
+                return;
+            }
+            END => {
+                *value = self.limit(self.max);
+                return;
+            }
+            _ => return,
+        };
+        if self.step > 0.0 || self.integer && !self.logarithmic {
+            let way = if self.min > self.max { -up } else { up };
+            *value = self.limit(*value + way * self.step.max(1.0));
+            return;
+        }
+        // Move by whole points until the rounded value changes.
+        let from = self.position(*value) * length;
+        for i in 1..=length as usize {
+            let next = self.pick(((from + up * i as f64) / length).clamp(0.0, 1.0), length);
+            if next != *value {
+                *value = next;
+                return;
+            }
+        }
+    }
+}
+
+impl Ui {
+    pub fn slider_f32(&mut self, value: &mut f32, options: Slider) -> Response {
+        let mut wide = *value as f64;
+        let r = options.show(self, &mut wide);
+        if r.changed() {
+            *value = wide as f32;
+        }
+        r
+    }
+}

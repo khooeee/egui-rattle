@@ -1,0 +1,88 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, HostCommand, Popup, Rect, Ui};
+
+fn editing() {
+    let mut ui = Ui::new(width);
+    let mut text = String::from("a🙂 word");
+    let mut send = |action, at, len, input: &str, text: &mut String| {
+        let mut e = Event::at(ACCESS, 0.0, 0.0);
+        e.key = 1;
+        e.modifiers = action;
+        e.replace_at = at;
+        e.replace_len = len;
+        if action == 0 {
+            e = Event::at(PAINT, 0.0, 0.0);
+        }
+        ui.begin(screen(), e, input);
+        ui.text_edit_singleline(text, "Name");
+        ui.end();
+        ui.selection(1)
+    };
+    send(0, 0, 0, "", &mut text);
+    // Ranges arrive in UTF-16 units and never split a character.
+    assert_eq!(send(4, 1, 2, "", &mut text), Some((1, 5)));
+    send(6, 0, 0, "b", &mut text);
+    assert_eq!(text.as_str(), "ab word");
+}
+
+fn files() {
+    let mut ui = Ui::new(width);
+    let area = Rect::new(0.0, 0.0, 100.0, 100.0);
+    let mut send = |kind, key, x, input: &str| {
+        let mut e = Event::at(kind, x, 20.0);
+        e.key = key;
+        ui.begin(screen(), e, input);
+        let out = (ui.hovered_files().len(), ui.dropped_files(area), ui.chosen_files(7));
+        if kind == PAINT {
+            ui.save_file(7, "notes.txt");
+        }
+        ui.end();
+        assert_eq!(ui.commands.len(), (kind == PAINT) as usize);
+        out
+    };
+    assert_eq!(send(FILES_OVER, 0, 20.0, "/a b\0/c").0, 2);
+    // The list stays while the drag rests, and clears on release.
+    assert_eq!(send(PAINT, 0, 20.0, "").0, 2);
+    assert_eq!(send(FILES_DROPPED, 0, 150.0, "/c").1, None);
+    let (over, dropped, _) = send(FILES_DROPPED, 0, 20.0, "/a b\0/c");
+    assert_eq!(over, 0);
+    assert_eq!(dropped.map(|d| d.len()), Some(2));
+    assert_eq!(send(FILES_CHOSEN, 8, 0.0, "/x").2, None);
+    assert_eq!(send(FILES_CHOSEN, 7, 0.0, "").2.map(|d| d.len()), Some(0));
+}
+
+fn context_menu() {
+    let mut ui = Ui::new(width);
+    let mut send = |kind, x, y| {
+        let mut e = Event::at(kind, x, y);
+        e.key = if kind == PAINT { 0 } else { 1 };
+        ui.begin(screen(), e, "");
+        let r = ui.button("Target");
+        assert!(!r.clicked());
+        Popup::menu().context(&mut ui, r, |ui| {
+            ui.menu_item("Inspect");
+        });
+        ui.end();
+        ui.accessibility.iter().find(|n| n.label == "Inspect").map(|n| n.rect)
+    };
+    send(PAINT, 0.0, 0.0);
+    send(AUX_DOWN, 40.0, 12.0);
+    send(AUX_UP, 40.0, 12.0);
+    send(PAINT, 40.0, 12.0);
+    let item = send(PAINT, 40.0, 12.0).unwrap();
+    assert_eq!((item.x, item.y), (48.0, 24.0));
+    assert!(send(AUX_DOWN, 300.0, 280.0).is_none());
+}
+
+pub fn run() {
+    editing();
+    files();
+    context_menu();
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    ui.request_edit(egui::PASTE);
+    assert!(matches!(ui.commands[0], HostCommand::Edit(egui::PASTE)));
+    ui.end();
+    println!("Accessible text ranges, file events and context menus passed");
+}

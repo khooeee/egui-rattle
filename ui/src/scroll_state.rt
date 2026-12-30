@@ -1,0 +1,102 @@
+use crate::input::*;
+use crate::{Rect, Ui};
+
+pub(crate) struct Target {
+    layer: u32,
+    id: u32,
+    pub area: Rect,
+    // Whether the area can still move up, down, left or right.
+    up: bool,
+    down: bool,
+    left: bool,
+    right: bool,
+}
+
+pub(crate) struct Wheel {
+    pub targets: Vec<Target>,
+    owner: u32,
+}
+
+impl Wheel {
+    pub fn new() -> Self {
+        Self { targets: Vec::new(), owner: 0 }
+    }
+
+    // Regions are recorded outside-in. The deepest one that can move in
+    // this direction receives the event. Its parent takes over at the edge.
+    pub fn begin(&mut self, e: Event, layer: u32) {
+        self.owner = 0;
+        if e.kind == WHEEL {
+            let sideways = e.delta_x.abs() > e.delta.abs();
+            for t in self.targets.iter().rev() {
+                let moves = if sideways {
+                    (e.delta_x < 0.0 && t.left) || (e.delta_x > 0.0 && t.right)
+                } else {
+                    (e.delta < 0.0 && t.up) || (e.delta >= 0.0 && t.down)
+                };
+                if t.layer == layer && t.area.contains(e.x, e.y) && moves {
+                    self.owner = t.id;
+                    break;
+                }
+            }
+        }
+        self.targets.clear();
+    }
+}
+
+impl Ui {
+    pub(crate) fn scroll_wheel(&self, id: u32, area: Rect) -> bool {
+        (self.wheel.owner == 0 || self.wheel.owner == id) && self.wheel_over(area)
+    }
+
+    pub(crate) fn scroll_target(&mut self, id: u32, area: Rect, up: bool, down: bool) {
+        self.scroll_targets(id, area, [up, down], [false, false]);
+    }
+
+    pub(crate) fn scroll_targets(
+        &mut self,
+        id: u32,
+        area: Rect,
+        [up, down]: [bool; 2],
+        [left, right]: [bool; 2],
+    ) {
+        if self.enabled && (up || down || left || right) {
+            let area = area.intersect(self.canvas.clip);
+            self.wheel.targets.push(Target { layer: self.input.layer, id, area, up, down, left, right });
+        }
+    }
+}
+
+// Keep this in app state. An explicit target wins over following the tail.
+// Following pauses on scroll up and resumes when the user returns to the end.
+pub struct Scroll {
+    pub offset: f32,
+    pub follow_end: bool,
+    target: Option<(f32, f32, f32)>,
+    at_end: bool,
+}
+
+impl Scroll {
+    pub fn new() -> Self {
+        Self { offset: 0.0, follow_end: false, target: None, at_end: true }
+    }
+
+    pub fn to(&mut self, top: f32, height: f32, align: f32) {
+        self.target = Some((top, height.max(0.0), align.clamp(0.0, 1.0)));
+    }
+
+    pub fn at_end(&self) -> bool {
+        self.at_end
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, area: Rect, content: u32, body: impl FnOnce(&mut Ui)) {
+        let limit = rules::scroll_limit(content, area.h as u32) as f32;
+        if let Some((top, h, align)) = self.target.take() {
+            self.offset = top - (area.h - h) * align;
+        } else if self.follow_end && self.at_end {
+            self.offset = limit;
+        }
+        ui.scroll_area(area, content, &mut self.offset, body);
+        self.at_end = self.offset >= limit;
+    }
+}

@@ -1,0 +1,101 @@
+// Every screen of the original demo app in its order, with the diagnostic
+// screens last. The page number is its position in this list.
+use crate::pages::{self, Pages};
+use egui::Ui;
+
+pub struct Page {
+    pub show: fn(&mut Pages, &mut Ui),
+    pub name: &'static str,
+    pub file: &'static str,
+    pub about: &'static str,
+}
+
+pub const SOURCE: &str = "https://github.com/emilk/egui/blob/0.38.1/crates/egui_demo_lib/src/demo/";
+pub const ABOUT: u32 = 0;
+pub const TESTS: usize = 31;
+
+const fn page(
+    name: &'static str,
+    file: &'static str,
+    about: &'static str,
+    show: fn(&mut Pages, &mut Ui),
+) -> Page {
+    Page { name, file, about, show }
+}
+
+pub const PAGES: [Page; 43] = [
+    page("About", "about.rs", "What this is", |_, ui| pages::about::show(ui)),
+    page("Band", "band.rs", "An animated waveform drawn as a rotated band", |p, ui| p.band.show(ui)),
+    page("Bézier Curve", "paint_bezier.rs", "Drag the control points", |p, ui| p.bezier.show(ui)),
+    page("Code Editor", "code_editor.rs", "Syntax highlighting in a text field", |p, ui| {
+        p.code_editor.show(ui)
+    }),
+    page("Code Example", "code_example.rs", "Code next to the widgets it creates", |p, ui| {
+        p.code_example.show(ui)
+    }),
+    page("Completion", "completion.rs", "Suggestions while typing", |p, ui| p.completion.show(ui)),
+    page("Dancing Strings", "dancing_strings.rs", "Lines with changing colors", |p, ui| p.strings.show(ui)),
+    page("Drag and Drop", "drag_and_drop.rs", "Move items between lists", |p, ui| p.board.show(ui)),
+    page("Extra Viewport", "extra_viewport.rs", "A second native window", |p, ui| p.viewport.show(ui)),
+    page("Font Book", "font_book.rs", "Every character in a font", |p, ui| p.font_book.show(ui)),
+    page("Frame", "frame_demo.rs", "Margins, corners, borders and shadows", |p, ui| p.frame.show(ui)),
+    page("Highlighting", "highlighting.rs", "One widget highlights another", |_, ui| {
+        pages::highlighting::show(ui)
+    }),
+    page(
+        "Interactive Container",
+        "interactive_container.rs",
+        "A clickable box around other widgets",
+        |p, ui| p.container.show(ui),
+    ),
+    page("Misc Demos", "misc_demo_window.rs", "Text, colors, trees and small widgets", |p, ui| {
+        p.misc.show(ui)
+    }),
+    page("Modals", "modals.rs", "Dialogs that block the rest of the window", |p, ui| p.modals.show(ui)),
+    page("Multi Touch", "multi_touch.rs", "Pinch, rotate and scroll on the trackpad", |p, ui| {
+        p.touch.show(ui)
+    }),
+    page("Painting", "painting.rs", "Draw with the pointer", |p, ui| p.painting.show(ui, false)),
+    page("Panels", "panels.rs", "Resizable panels around a center", |p, ui| p.panels.show(ui)),
+    page("Popups", "popups.rs", "Menus and where they open", |p, ui| p.popups.show(ui)),
+    page("Scene", "scene.rs", "Pan and zoom live widgets", |p, ui| p.scene.show(ui)),
+    page("Screenshot", "screenshot.rs", "Capture this window", |p, ui| p.screenshot.show(ui)),
+    page("Scrolling", "scrolling.rs", "Long lists and scroll targets", |p, ui| p.scrolling.show(ui)),
+    page("Sliders", "sliders.rs", "Ranges, steps and logarithmic scales", |p, ui| p.sliders.show(ui)),
+    page("Strip", "strip_demo.rs", "Divide space by size and share", |_, ui| pages::strip::show(ui)),
+    page("Table", "table_demo.rs", "Resize, select and sort many rows", |p, ui| p.table.show(ui)),
+    page("Text Edit", "text_edit.rs", "Work with the selected text", |p, ui| p.text_edit.show(ui)),
+    page("Text Layout", "text_layout.rs", "Wrapping, spacing and alignment", |p, ui| p.text_layout.show(ui)),
+    page("Tooltips", "tooltips.rs", "Rest the pointer on a label", |p, ui| p.tooltips.show(ui)),
+    page("Undo Redo", "undo_redo.rs", "History for any app state", |p, ui| p.undo.show(ui)),
+    page("Widget Gallery", "widget_gallery.rs", "The standard widgets", |p, ui| p.gallery.show(ui)),
+    page("Window Options", "window_options.rs", "Floating windows and their settings", |p, ui| {
+        p.window_options.show(ui)
+    }),
+    page("Clipboard Test", "tests/clipboard_test.rs", "Copy, cut and paste text and images", |p, ui| {
+        p.clipboard.show(ui)
+    }),
+    page("Cursor Test", "tests/cursor_test.rs", "Pointer shapes", |_, ui| pages::cursors::show(ui)),
+    page("Grid Test", "tests/grid_test.rs", "Cells that size themselves", |p, ui| p.grids.show(ui)),
+    page("ID Test", "tests/id_test.rs", "Spot widgets that share an ID", |p, ui| p.ids.show(ui)),
+    page("Input Event History", "tests/input_event_history.rs", "Events as they arrive", |p, ui| {
+        p.events.show(ui)
+    }),
+    page("Input Test", "tests/input_test.rs", "What each widget reports", |p, ui| p.inputs.show(ui)),
+    page("Layout Test", "tests/layout_test.rs", "Directions and alignment", |p, ui| p.layouts.show(ui)),
+    page("Manual Layout Test", "tests/manual_layout_test.rs", "Place a widget by hand", |p, ui| {
+        p.manual.show(ui)
+    }),
+    page("SVG Test", "tests/svg_test.rs", "A vector image at two sizes", |p, ui| p.svg.show(ui)),
+    page("Tessellation Test", "tests/tessellation_test.rs", "The triangles behind a shape", |p, ui| {
+        p.tessellation.show(ui)
+    }),
+    page("Window Resize Test", "tests/window_resize_test.rs", "Windows with different contents", |p, ui| {
+        p.windows.show(ui)
+    }),
+    page("Files", "", "Mac file dialogs and files dropped from the Finder", |p, ui| p.files.show(ui)),
+];
+
+pub fn find(name: &str) -> u32 {
+    PAGES.iter().position(|p| p.name == name).unwrap_or(0) as u32
+}

@@ -1,0 +1,68 @@
+use egui::Ui;
+
+// Every node keeps its own ID, so deleting one leaves its neighbors open.
+pub struct Tree {
+    pub root: Node,
+    next: u32,
+}
+
+pub struct Node {
+    id: u32,
+    open: bool,
+    pub children: Vec<Node>,
+}
+
+impl Tree {
+    pub fn demo() -> Self {
+        let mut next = 0;
+        let mut leaf = |children| {
+            next += 1;
+            Node { id: next, open: false, children }
+        };
+        let first = (0..4).map(|_| leaf(Vec::new())).collect();
+        let first = leaf(first);
+        let mut second = Vec::new();
+        for _ in 0..3 {
+            let pair = vec![leaf(Vec::new()), leaf(Vec::new())];
+            second.push(leaf(pair));
+        }
+        let second = leaf(second);
+        let mut root = leaf(vec![first, second]);
+        root.open = true;
+        Self { root, next }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        self.root.show(ui, "root", false, &mut self.next);
+    }
+}
+
+impl Node {
+    // Returns true when the user deletes this node.
+    fn show(&mut self, ui: &mut Ui, name: &str, removable: bool, next: &mut u32) -> bool {
+        let mut open = self.open;
+        let mut delete = false;
+        ui.with_id(0x72ee, self.id, |ui| {
+            ui.tree_node(name, &mut open, |ui| {
+                if removable {
+                    delete = ui.button("Delete").clicked();
+                }
+                let mut gone = None;
+                for (i, child) in self.children.iter_mut().enumerate() {
+                    if child.show(ui, &format!("child #{}", i), true, next) {
+                        gone = Some(i);
+                    }
+                }
+                if let Some(i) = gone {
+                    self.children.remove(i);
+                }
+                if ui.button("+").clicked() {
+                    *next += 1;
+                    self.children.push(Node { id: *next, open: false, children: Vec::new() });
+                }
+            });
+        });
+        self.open = open;
+        delete
+    }
+}

@@ -1,0 +1,248 @@
+// Adapted from egui_demo_lib 0.38.1 widget_gallery.rs, MIT. See LICENSE-egui.
+use super::parts::{choices, source_link};
+use crate::art;
+use egui::{ACCENT, BASE, Drag, FG, Grid, LINE, Rect, Rgba, Slider, Texture, Ui};
+
+pub struct Gallery {
+    pub visible: bool,
+    pub enabled: bool,
+    pub opacity: f32,
+    pub checked: bool,
+    pub choice: u32,
+    pub value: f64,
+    pub low: u32,
+    pub high: u32,
+    pub text: String,
+    pub color: Rgba,
+    pub date: egui::Date,
+    expanded: bool,
+    logo: Texture,
+    editor: u32,
+}
+
+const CHOICES: [&str; 3] = ["First", "Second", "Third"];
+
+// The name of each widget and what to look for in the egui documentation.
+const ROWS: [(&str, &str); 20] = [
+    ("Label", "label"),
+    ("Hyperlink", "Hyperlink"),
+    ("TextEdit", "TextEdit"),
+    ("Button", "button"),
+    ("Link", "link"),
+    ("Checkbox", "checkbox"),
+    ("RadioButton", "radio"),
+    ("SelectableLabel", "SelectableLabel"),
+    ("ComboBox", "ComboBox"),
+    ("Slider", "Slider"),
+    ("RangeSlider", "RangeSlider"),
+    ("DragValue", "DragValue"),
+    ("ProgressBar", "ProgressBar"),
+    ("Color picker", "color_edit"),
+    ("Image", "Image"),
+    ("Button with image", "Button::image_and_text"),
+    ("Date picker", "DatePickerButton"),
+    ("Separator", "separator"),
+    ("CollapsingHeader", "collapsing"),
+    ("Custom widget", "Widget"),
+];
+
+impl Gallery {
+    pub fn new() -> Self {
+        Self {
+            visible: true,
+            enabled: true,
+            opacity: 1.0,
+            checked: false,
+            choice: 0,
+            value: 42.0,
+            low: 90,
+            high: 250,
+            text: String::new(),
+            color: Rgba([122, 190, 240, 160]),
+            date: egui::Date { year: 2026, month: 12, day: 29 },
+            expanded: false,
+            logo: art::logo(),
+            editor: 0,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let start = ui.remaining();
+        let list = Rect { h: (start.h - 46.0).max(0.0), ..start };
+        if self.visible {
+            ui.panel(list, |ui| ui.scrolled(|ui| self.contents(ui)));
+        }
+        ui.set_local_id(2000);
+        ui.panel(Rect::new(start.x, start.y + start.h - 38.0, start.w, 38.0), |ui| {
+            ui.separator();
+            ui.row(|ui| {
+                let r = ui.checkbox(&mut self.visible, "Visible");
+                ui.tooltip(r, "Uncheck to hide all the widgets.");
+                if self.visible {
+                    let r = ui.checkbox(&mut self.enabled, "Interactive");
+                    ui.tooltip(r, "Uncheck to see how the widgets look when disabled.");
+                    let r = ui.drag_f32(&mut self.opacity, Drag::range(0.0, 1.0).speed(0.01));
+                    ui.accessible_label(r, "Opacity");
+                    ui.tooltip(r, "Reduce this value to make the widgets semi-transparent.");
+                    ui.label("Opacity");
+                }
+                if ui.button("Reset").clicked() {
+                    ui.forget_editor(self.editor);
+                    *self = Self::new();
+                }
+            });
+        });
+    }
+
+    // The scene page shows the same rows without this page's controls.
+    pub fn contents(&mut self, ui: &mut Ui) {
+        ui.canvas.opacity *= self.opacity;
+        let enabled = self.enabled;
+        ui.enabled_if(enabled, |ui| {
+            let grid = Grid { gap: [20.0, 10.0], ..Grid::new(2).striped() };
+            grid.show(ui, ROWS.len(), |ui, row, col| {
+                if col == 1 {
+                    self.example(ui, row);
+                    return;
+                }
+                let (name, search) = ROWS[row];
+                let r = ui.link(name);
+                ui.tooltip_ui(r, |ui| {
+                    ui.prose(&format!("Search the egui docs for `{}`", search));
+                });
+                if r.clicked() {
+                    ui.url = format!("https://docs.rs/egui/0.38.1/egui/?search={}", search);
+                }
+            });
+        });
+    }
+
+    fn example(&mut self, ui: &mut Ui, i: usize) {
+        match i {
+            0 => ui.label("Welcome to the widget gallery!"),
+            1 => source_link(ui, "egui on GitHub", "https://github.com/emilk/egui"),
+            2 => {
+                let slot = ui.allocate(280.0, 32.0);
+                ui.panel(slot, |ui| {
+                    self.editor = ui.text_edit_singleline(&mut self.text, "Write something here").id;
+                });
+            }
+            3 => {
+                if ui.button("Click me!").clicked() {
+                    self.checked = !self.checked;
+                }
+            }
+            4 => {
+                if ui.link("Click me!").clicked() {
+                    self.checked = !self.checked;
+                }
+            }
+            5 => {
+                ui.checkbox(&mut self.checked, "Checkbox");
+            }
+            6 => {
+                ui.row(|ui| {
+                    for (i, name) in CHOICES.iter().enumerate() {
+                        ui.radio_value(&mut self.choice, i as u32, name);
+                    }
+                });
+            }
+            7 => {
+                ui.row(|ui| {
+                    choices(ui, &mut self.choice, &CHOICES);
+                });
+            }
+            8 => {
+                ui.row(|ui| {
+                    let now = CHOICES[self.choice as usize];
+                    ui.combo_box("Take your pick", now, 120.0, |ui| {
+                        for (i, name) in CHOICES.iter().enumerate() {
+                            if ui.menu_item(name).clicked() {
+                                self.choice = i as u32;
+                            }
+                        }
+                    });
+                    ui.label("Take your pick");
+                });
+            }
+            9 => {
+                let slider = Slider { length: 200.0, trailing_fill: true, ..Slider::new(0.0, 360.0) };
+                let r = slider.suffix("°").show(ui, &mut self.value);
+                ui.accessible_label(r, "Slider");
+            }
+            10 => {
+                let slot = ui.allocate(312.0, 30.0);
+                ui.panel(slot, |ui| {
+                    ui.range_slider(&mut self.low, &mut self.high, 360);
+                });
+            }
+            11 => {
+                let r = Drag::range(0.0, 360.0).show(ui, &mut self.value);
+                ui.accessible_label(r, "Value");
+            }
+            12 => self.progress(ui),
+            13 => {
+                let r = ui.color_edit(&mut self.color, true);
+                ui.accessible_label(r, "Color");
+            }
+            14 => {
+                let r = ui.allocate(32.0, 32.0);
+                art::mark(ui, r, &self.logo);
+            }
+            15 => self.image_button(ui),
+            16 => {
+                ui.date_picker("Date", &mut self.date);
+            }
+            17 => {
+                ui.allocate(1.0, 4.0);
+                ui.separator();
+                ui.allocate(1.0, 4.0);
+            }
+            18 => {
+                let clock = ui.time_ms;
+                ui.tree_node("Click to see what is hidden!", &mut self.expanded, |ui| {
+                    ui.request_repaint();
+                    ui.row(|ui| {
+                        ui.label("It’s a spinner");
+                        let r = ui.allocate(32.0, 30.0);
+                        art::spinner(ui, r, clock);
+                    });
+                });
+            }
+            _ => {
+                let r = ui.toggle(&mut self.checked);
+                ui.tooltip(
+                    r,
+                    "It’s easy to create your own widgets.\nThis switch is about 15 lines of code.",
+                );
+            }
+        }
+    }
+
+    fn progress(&mut self, ui: &mut Ui) {
+        let slot = ui.allocate(280.0, 24.0);
+        ui.panel(slot, |ui| {
+            let r = ui.progress_bar(self.value as f32 / 360.0);
+            ui.tooltip(r, "The progress bar can be animated!");
+            if r.hovered {
+                ui.request_repaint();
+                let x = slot.x + (ui.time_ms % 1500) as f32 / 1500.0 * (slot.w * self.value as f32 / 360.0);
+                ui.canvas.fill(Rect::new(x, slot.y + 20.0, 4.0, 3.0), 1.5, ACCENT);
+            }
+        });
+    }
+
+    fn image_button(&mut self, ui: &mut Ui) {
+        let rect = ui.allocate(124.0, 32.0);
+        let r = ui.interact(rect);
+        ui.describe(r, egui::access::BUTTON, "Click me!", "");
+        let lit = r.hovered || r.focused;
+        ui.canvas.fill(rect, 7.0, BASE);
+        ui.canvas.stroke(rect, 7.0, if lit { ACCENT } else { LINE }, 1.0);
+        art::mark(ui, Rect::new(rect.x + 4.0, rect.y + 3.0, 26.0, 26.0), &self.logo);
+        ui.canvas.text(Rect::new(rect.x + 38.0, rect.y, 84.0, 32.0), "Click me!", 14.0, true, FG);
+        if r.clicked() {
+            self.checked = !self.checked;
+        }
+    }
+}

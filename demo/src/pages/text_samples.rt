@@ -1,0 +1,127 @@
+use egui::{FG, Frame, Grid, Layout, Slider, Span, Ui};
+
+const GREEN: u32 = 0x6eff6e;
+const BLUE: u32 = 0x808cff;
+
+pub fn labels(ui: &mut Ui) {
+    ui.arrange(Layout::wrapped().gap(4.0).line(26.0), |ui| {
+        ui.inline(&Span::new("Text can have ", 14.0, GREEN));
+        ui.inline(&Span::new("color ", 14.0, BLUE));
+        let r = ui.hover_label("and tooltips.");
+        ui.tooltip(r, "This tooltip has several lines.\nYou can add one to any widget.\nThis is the third line.");
+        ui.inline(&Span::new("You can mix other widgets into text, like ", 14.0, FG));
+        ui.button("this button");
+        ui.inline(&Span::new(". ", 14.0, FG));
+        ui.inline(&Span::new(
+            "The default font supports Latin and Cyrillic characters (ИÅđ…), common math symbols (∫√∞²⅓…) and many emojis (💓🌟📐…). ",
+            14.0,
+            FG,
+        ));
+        ui.inline(&Span::new("See the Font Book for more! ", 14.0, FG));
+        ui.inline(&Span { face: 1, ..Span::new("There is also a monospace font.", 13.0, FG) });
+    });
+    let long = "Labels containing long text can be shortened to fit on a single line with truncated(). Rest the pointer on the label to read the full text.";
+    let (rect, cut) = ui.truncated(long);
+    let r = ui.sense(rect);
+    if cut {
+        ui.tooltip(r, long);
+    }
+}
+
+pub fn mixed(ui: &mut Ui) {
+    let plain = |text| Span::new(text, 13.0, FG);
+    ui.arrange(Layout::wrapped().gap(0.0).aligned(0.7).line(28.0), |ui| {
+        ui.space(10.0);
+        ui.inline(&Span::new("This", 20.0, FG));
+        ui.inline(&plain(" is a demonstration of "));
+        ui.inline(&Span { bold: true, ..plain("the text layout engine. ") });
+        ui.inline(&plain("It supports "));
+        ui.inline(&Span { color: GREEN, ..plain("different ") });
+        ui.inline(&Span { color: BLUE, ..plain("colors, ") });
+        ui.inline(&Span { background: Some(0x802020), color: 0xffffff, ..plain("backgrounds, ") });
+        ui.inline(&Span::new("mixing ", 20.0, FG));
+        ui.inline(&Span { face: 1, ..Span::new("fonts, ", 12.0, FG) });
+        ui.inline(&Span { raised: true, ..Span::new("raised text, ", 8.0, FG) });
+        ui.inline(&plain("with "));
+        ui.inline(&Span { underline: Some(0x94caff), ..plain("underlining") });
+        ui.inline(&plain(" and "));
+        ui.inline(&Span { strike: Some(0xff5050), ..plain("strikethrough") });
+        ui.inline(&plain(". Of course, "));
+        ui.inline(&Span { strike: Some(FG), ..plain("you can") });
+        ui.inline(&Span {
+            background: Some(0x800000),
+            underline: Some(0xffffff),
+            ..Span::new(" mix these!", 9.0, 0xadd8e6)
+        });
+    });
+}
+
+const SCRIPTS: [(&str, &str); 9] = [
+    ("Arabic", "مرحبا"),
+    ("Chinese (simplified)", "这些字体还能显示吗？"),
+    ("Chinese (traditional)", "這些字體還能顯示嗎？"),
+    ("Devanagari", "नमस्ते"),
+    ("Emoji", "🦀 🚀 ✨ 🎞️"),
+    ("Hebrew", "שלום"),
+    ("Japanese", "ひらがな、カタカナ、漢字"),
+    ("Korean", "안녕하세요"),
+    ("Thai", "สวัสดี"),
+];
+
+pub fn scripts(ui: &mut Ui) {
+    ui.paragraph("macOS supplies fonts for characters that the default font lacks:");
+    Grid::new(2).show(ui, SCRIPTS.len(), |ui, row, col| {
+        ui.paragraph(if col == 0 { SCRIPTS[row].0 } else { SCRIPTS[row].1 });
+    });
+}
+
+pub struct Rotation {
+    angle: f64,
+    anchor: usize,
+}
+
+const ANCHORS: [&str; 9] = [
+    "Left top",
+    "Left center",
+    "Left bottom",
+    "Center top",
+    "Center",
+    "Center bottom",
+    "Right top",
+    "Right center",
+    "Right bottom",
+];
+
+impl Rotation {
+    pub fn new() -> Self {
+        Self { angle: 0.0, anchor: 0 }
+    }
+
+    // The text turns around the red dot.
+    pub fn show(&mut self, ui: &mut Ui) {
+        Slider::new(0.0, 360.0).suffix("°").text("Angle").show(ui, &mut self.angle);
+        ui.row(|ui| {
+            ui.label("Anchor");
+            ui.combo_box("Anchor", ANCHORS[self.anchor], 140.0, |ui| {
+                for (i, name) in ANCHORS.iter().enumerate() {
+                    if ui.menu_item(name).clicked() {
+                        self.anchor = i;
+                    }
+                }
+            });
+        });
+        Frame::canvas().show(ui, |ui| {
+            let area = ui.allocate(200.0, 200.0);
+            let text = "sample_text";
+            let size = [ui.measure(text, 13.0, false), 16.0];
+            let at = [(self.anchor / 3) as f32 * 0.5, (self.anchor % 3) as f32 * 0.5];
+            let start = area.center();
+            let pivot = [start[0] + size[0] * at[0], start[1] + size[1] * at[1]];
+            let angle = self.angle.to_radians() as f32;
+            let mut left = [[start[0], start[1] + size[1] * 0.5]];
+            egui::curve::rotate(&mut left, pivot, angle);
+            ui.canvas.rotated_text(left[0], text, 13.0, angle, FG);
+            ui.canvas.circle(pivot, 2.0, 0xff0000);
+        });
+    }
+}

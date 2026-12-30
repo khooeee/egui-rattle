@@ -1,0 +1,103 @@
+use crate::input::*;
+use crate::{Rect, Texture, Ui};
+
+// Services from the native host. Each is optional, so the same app can run
+// without a window in tests.
+#[derive(Clone, Copy)]
+pub struct Host {
+    // Physical pixels per point.
+    pub scale: f32,
+    // Characters with a glyph in a style's own font.
+    pub glyphs: Option<fn(u32) -> Vec<char>>,
+    pub char_name: Option<fn(char) -> String>,
+    // Decode an image file, including SVG, at a pixel size. Zero keeps the
+    // natural size.
+    pub decode: Option<fn(&[u8], u32, u32) -> Option<Texture>>,
+}
+
+pub struct FileDialog {
+    pub title: String,
+    // Allowed extensions without the dot. Empty allows every file.
+    pub types: Vec<String>,
+    pub multiple: bool,
+    pub folders: bool,
+}
+
+pub enum HostCommand {
+    Open(u32, FileDialog),
+    Save(u32, String),
+    Screenshot(u32),
+    CopyImage(Texture),
+    // Run COPY, CUT or PASTE in the focused field, as if typed.
+    Edit(u32),
+}
+
+pub const PASTE: u32 = 20;
+
+fn paths(text: &str) -> Vec<String> {
+    text.split('\0').filter(|s| !s.is_empty()).map(String::from).collect()
+}
+
+impl Ui {
+    pub(crate) fn receive_files(&mut self) {
+        match self.event().kind {
+            FILES_OVER => self.files_over = paths(&self.text_input),
+            FILES_DROPPED => self.files_over.clear(),
+            SCREENSHOT => {}
+            _ => {
+                self.screenshot = None;
+                return;
+            }
+        }
+        self.request_repaint();
+    }
+
+    // Show a native dialog. Its result arrives in a later frame through
+    // chosen_files with the same request ID.
+    pub fn open_files(&mut self, request: u32, dialog: FileDialog) {
+        self.commands.push(HostCommand::Open(request, dialog));
+    }
+
+    pub fn save_file(&mut self, request: u32, name: &str) {
+        self.commands.push(HostCommand::Save(request, String::from(name)));
+    }
+
+    // An empty list means that the user cancelled.
+    pub fn chosen_files(&self, request: u32) -> Option<Vec<String>> {
+        let e = self.event();
+        if e.kind == FILES_CHOSEN && e.key == request { Some(paths(&self.text_input)) } else { None }
+    }
+
+    // Files held over the window by a drag from another app.
+    pub fn hovered_files(&self) -> &[String] {
+        &self.files_over
+    }
+
+    pub fn dropped_files(&self, area: Rect) -> Option<Vec<String>> {
+        let e = self.event();
+        if e.kind == FILES_DROPPED && area.intersect(self.canvas.clip).contains(e.x, e.y) {
+            return Some(paths(&self.text_input));
+        }
+        None
+    }
+
+    // Capture this window's next frame. It arrives in ui.screenshot together
+    // with a SCREENSHOT event that has the request ID in its key.
+    pub fn request_screenshot(&mut self, request: u32) {
+        self.commands.push(HostCommand::Screenshot(request));
+        self.request_repaint();
+    }
+
+    pub fn copy_image(&mut self, image: &Texture) {
+        self.commands.push(HostCommand::CopyImage(image.clone()));
+    }
+
+    pub fn request_edit(&mut self, key: u32) {
+        self.commands.push(HostCommand::Edit(key));
+    }
+
+    pub fn focus(&mut self, id: u32) {
+        self.input.focus = id;
+        self.request_repaint();
+    }
+}

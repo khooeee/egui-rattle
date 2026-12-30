@@ -1,0 +1,80 @@
+use super::parts::stroke_edit;
+use egui::{Drag, Frame, Grid, Layout, Rgba, Shadow, Stroke, Ui};
+
+#[derive(Clone, Copy)]
+pub struct FrameDemo {
+    pub frame: Frame,
+    shadow: Shadow,
+}
+
+const NAMES: [&str; 10] = [
+    "Inner margin",
+    "Outer margin",
+    "Corner radius",
+    "Fill",
+    "Stroke",
+    "Shadow x",
+    "Shadow y",
+    "Blur",
+    "Spread",
+    "Shadow color",
+];
+
+impl FrameDemo {
+    pub fn new() -> Self {
+        let shadow = Shadow { offset: [8.0, 12.0], blur: 16.0, spread: 0.0, color: Rgba([0, 0, 0, 180]) };
+        let frame = Frame {
+            inner: 12.0,
+            outer: 24.0,
+            radius: 14.0,
+            fill: Rgba([97, 0, 255, 128]),
+            stroke: Stroke::new(1.0, Rgba::rgb(0x808080)),
+            ..Frame::new()
+        };
+        Self { frame, shadow }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.scrolled(|ui| {
+            ui.arrange(Layout::wrapped().gap(24.0), |ui| {
+                ui.arrange(Layout::down(), |ui| self.controls(ui));
+                ui.arrange(Layout::down(), |ui| {
+                    // The outline marks the space that the frame takes up.
+                    Frame { inner: 0.0, ..Frame::group() }.show(ui, |ui| {
+                        Frame { shadow: Some(self.shadow), ..self.frame }.show(ui, |ui| {
+                            ui.strong("Content");
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    fn controls(&mut self, ui: &mut Ui) {
+        Grid::new(2).striped().show(ui, NAMES.len(), |ui, row, col| {
+            if col == 0 {
+                ui.label(NAMES[row]);
+                return;
+            }
+            let (f, s) = (&mut self.frame, &mut self.shadow);
+            let points = Drag { suffix: " pt", ..Drag::range(0.0, 64.0).speed(0.25) };
+            let offset = Drag { suffix: " pt", ..Drag::range(-64.0, 64.0).speed(0.25) };
+            let r = match row {
+                0 => ui.drag_f32(&mut f.inner, points),
+                1 => ui.drag_f32(&mut f.outer, points),
+                2 => ui.drag_f32(&mut f.radius, points),
+                3 => ui.color_edit(&mut f.fill, true),
+                4 => return stroke_edit(ui, &mut f.stroke, "Stroke"),
+                5 => ui.drag_f32(&mut s.offset[0], offset),
+                6 => ui.drag_f32(&mut s.offset[1], offset),
+                7 => ui.drag_f32(&mut s.blur, points),
+                8 => ui.drag_f32(&mut s.spread, points),
+                _ => ui.color_edit(&mut s.color, true),
+            };
+            ui.accessible_label(r, NAMES[row]);
+        });
+        if ui.button("Reset").clicked() {
+            *self = Self::new();
+        }
+    }
+}

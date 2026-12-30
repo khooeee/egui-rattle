@@ -1,0 +1,44 @@
+use super::gallery::Gallery;
+use egui::{Frame, Rect, Scene, Ui};
+
+pub struct SceneDemo {
+    pub scene: Scene,
+    gallery: Gallery,
+}
+
+impl SceneDemo {
+    pub fn new() -> Self {
+        Self { scene: Scene::new(), gallery: Gallery::new() }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.paragraph(
+            "Scroll to pan. Pinch or ⌘-scroll to zoom. Double-click the background to reset the view.",
+        );
+        ui.checkbox(&mut self.scene.wheel_zooms, "Zoom instead of panning when scrolling");
+        let area = ui.remaining();
+        let frame = Rect { h: (area.h - 26.0).max(0.0), ..area };
+        let seen = self.scene.visible(frame);
+        Frame::canvas().paint(ui, frame);
+        let mut reset = false;
+        let r = self.scene.show(ui, frame.inset(1.0), |ui| {
+            reset = ui.button("Reset view").clicked();
+            ui.label("Everything in here is live.");
+            self.gallery.contents(ui);
+        });
+        if reset || r.double_clicked() {
+            self.scene.reset();
+            ui.request_repaint();
+        }
+        let line = Rect::new(area.x, area.y + area.h - 20.0, area.w, 20.0);
+        let text = format!(
+            "Visible: {:.0}, {:.0} to {:.0}, {:.0}   Zoom {:.0}%",
+            seen.x,
+            seen.y,
+            seen.x + seen.w,
+            seen.y + seen.h,
+            self.scene.zoom * 100.0
+        );
+        ui.canvas.text(line, &text, 12.0, false, egui::MUTED);
+    }
+}

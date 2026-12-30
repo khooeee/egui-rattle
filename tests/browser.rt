@@ -1,0 +1,90 @@
+use demo::{App, find};
+use egui::access::{LINK, ROW, STATIC_TEXT, TAB as TAB_ROLE};
+use egui::input::*;
+use egui::{Event, Rect, Ui};
+
+// Send events through the same tree as the Mac app. Locate controls by their
+// accessible labels, so these checks work with both test and Core Text metrics.
+pub struct Browser {
+    pub ui: Ui,
+    pub app: App,
+    pub screen: Rect,
+}
+
+impl Browser {
+    pub fn new(ui: Ui) -> Self {
+        let mut b = Self { ui, app: App::new(), screen: Rect::new(0.0, 0.0, 1024.0, 760.0) };
+        b.paint();
+        b
+    }
+
+    pub fn send(&mut self, event: Event, text: &str) {
+        self.ui.begin(self.screen, event, text);
+        self.app.show(&mut self.ui);
+        self.ui.end();
+    }
+
+    pub fn paint(&mut self) {
+        for _ in 0..4 {
+            let mut e = Event::at(PAINT, -1.0, -1.0);
+            e.time_ms = 1360;
+            self.send(e, "");
+            if !self.ui.repaint {
+                break;
+            }
+        }
+    }
+
+    pub fn page(&mut self, name: &str) {
+        let id = find(name);
+        assert_eq!(demo::PAGES[id as usize].name, name);
+        self.app.open(id, false);
+        self.paint();
+        assert!(self.app.dock.visible().contains(&id));
+    }
+
+    pub fn key(&mut self, key: u32) {
+        let mut e = Event::at(KEY, 0.0, 0.0);
+        e.key = key;
+        self.send(e, "");
+    }
+
+    pub fn text(&mut self, text: &str) {
+        self.send(Event::at(TEXT, 0.0, 0.0), text);
+    }
+
+    pub fn control(&self, label: &str) -> Rect {
+        for node in &self.ui.accessibility {
+            if node.label == label && !matches!(node.role, ROW | STATIC_TEXT | TAB_ROLE | LINK) {
+                return node.rect;
+            }
+        }
+        for n in self.ui.accessibility.iter().rev() {
+            if n.label == label && n.role == LINK {
+                return n.rect;
+            }
+        }
+        for n in &self.ui.accessibility {
+            println!("visible {} {}", n.role, n.label);
+        }
+        panic!("Missing control {}", label)
+    }
+
+    pub fn click(&mut self, label: &str) {
+        let [x, y] = self.control(label).center();
+        self.click_at(x, y);
+    }
+
+    pub fn click_at(&mut self, x: f32, y: f32) {
+        for kind in [MOVE, DOWN, UP] {
+            self.send(Event::at(kind, x, y), "");
+        }
+    }
+
+    pub fn scroll(&mut self, delta: f32) {
+        let mut e = Event::at(WHEEL, 450.0, self.screen.h * 0.5);
+        e.delta = delta;
+        self.send(e, "");
+        self.paint();
+    }
+}

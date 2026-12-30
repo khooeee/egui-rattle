@@ -1,0 +1,139 @@
+use crate::document::Editor;
+use crate::ime::utf16_len;
+use crate::motion::LINE_HEIGHT;
+use crate::rows::Rows;
+use crate::{ACCENT, FG, MUTED, Rect, Response, Shape, TextEdit, TextInput, Ui};
+
+impl Ui {
+    pub(crate) fn paint_editor(
+        &mut self,
+        ed: &mut Editor,
+        text: &str,
+        hint: &str,
+        area: Rect,
+        r: Response,
+        opt: TextEdit,
+    ) {
+        // Only the preview contains the marked segment until the IME commits.
+        let (a, b) = rules::selection(ed.cursor, ed.anchor);
+        let mut preview = String::new();
+        let mut layout;
+        let (s, rows, cursor, anchor) = if ed.marked.is_empty() {
+            (text, &ed.rows, ed.cursor, ed.anchor)
+        } else {
+            preview.push_str(&text[..a]);
+            preview.push_str(&ed.marked);
+            preview.push_str(&text[b..]);
+            layout = Rows::new(&preview);
+            opt.layout(&mut layout, self, &preview, area);
+            (preview.as_str(), &layout, a + ed.marked_selection.1, a + ed.marked_selection.0)
+        };
+        let (lo, hi) = rules::selection(cursor, anchor);
+        let i = rows.row(cursor, ed.previous && ed.marked.is_empty());
+        let x = rows.width_of(self, s, rows.lines[i].start, cursor);
+        let y = i as f32 * LINE_HEIGHT;
+        if r.focused && (ed.reveal || self.event().kind == crate::input::MARK) {
+            ed.y = ed.y.min(y).max(y + LINE_HEIGHT - area.h);
+            ed.x = ed.x.min(x).max(x + 2.0 - area.w);
+        }
+        ed.reveal = false;
+        if opt.width(area) > 0.0 || (!opt.multiline && !r.focused) {
+            ed.x = 0.0;
+        }
+        ed.x = ed.x.min(rows.max_width + 2.0 - area.w).max(0.0);
+        ed.y = ed.y.min(rows.lines.len() as f32 * LINE_HEIGHT - area.h).max(0.0);
+        let left = area.x - ed.x;
+        let first = (ed.y / LINE_HEIGHT) as usize;
+        let mut top = area.y + first as f32 * LINE_HEIGHT - ed.y;
+        for row in &rows.lines[first..] {
+            if top >= area.y + area.h {
+                break;
+            }
+            let (start, end) = (row.start, row.end);
+            let origin = left + rows.shift(self, s, *row);
+            if r.focused && lo < hi && lo <= end && hi > start {
+                let l = rows.width_of(self, s, start, lo.max(start));
+                let right = rows.width_of(self, s, start, hi.min(end));
+                self.canvas.fill(
+                    Rect::new(origin + l, top, (right - l).max(2.0), LINE_HEIGHT),
+                    2.0,
+                    0x285475,
+                );
+            }
+            if !ed.marked.is_empty() && a <= end && a + ed.marked.len() > start {
+                let l = rows.width_of(self, s, start, a.max(start));
+                let right = rows.width_of(self, s, start, (a + ed.marked.len()).min(end));
+                self.canvas.fill(Rect::new(origin + l, top + 18.0, right - l, 1.0), 0.0, ACCENT);
+            }
+            let mut box_rect = Rect::new(origin, top, area.w + ed.x, LINE_HEIGHT);
+            if s.is_empty() {
+                self.canvas.text(box_rect, hint, 14.0, false, MUTED);
+            } else if start < end {
+                if opt.password {
+                    let mask = "•".repeat(rows.index(end) - rows.index(start));
+                    self.canvas.text(box_rect, &mask, 14.0, false, FG);
+                } else {
+                    let mut line = &s[start..end];
+                    // Rasterize just the visible part of unwrapped, very long rows.
+                    if end - start > 512 && rows.width == 0.0 {
+                        let left = rows.at_x(self, s, *row, (ed.x - 40.0).max(0.0));
+                        let right = rows.at_x(self, s, *row, ed.x + area.w + 40.0);
+                        box_rect.x += rows.width_of(self, s, start, left);
+                        line = &s[left..right];
+                    }
+                    self.paint_runs(line, box_rect, opt);
+                }
+            }
+            top += LINE_HEIGHT;
+        }
+        if r.focused && !opt.read_only {
+            let x = x + rows.shift(self, s, rows.lines[i]);
+            let caret = Rect::new(left + x.min(area.w + ed.x - 1.5), area.y + y - ed.y, 1.5, LINE_HEIGHT);
+            self.canvas.fill(caret, 0.0, ACCENT);
+            if opt.password {
+                self.ime_text.push_str(&"•".repeat(utf16_len(s) as usize));
+            } else {
+                self.ime_text.push_str(s);
+            }
+            let mark = if ed.marked.is_empty() { 0 } else { utf16_len(&s[..a]) };
+            self.ime = TextInput {
+                owner: r.id,
+                start: utf16_len(&s[..lo]),
+                end: utf16_len(&s[..hi]),
+                marked_start: mark,
+                marked_end: mark + utf16_len(&ed.marked),
+                caret,
+            };
+        }
+    }
+
+    fn paint_runs(&mut self, line: &str, mut rect: Rect, opt: TextEdit) {
+        let mut start = 0;
+        if let Some(colors) = opt.highlight {
+            for (end, color) in colors(line) {
+                if end <= start || !line.is_char_boundary(end) {
+                    continue;
+                }
+                let part = &line[start..end];
+                self.canvas.styled_text(rect, part, 14.0, opt.style, color);
+                rect.x += self.style_width(part, 14.0, opt.style);
+                start = end;
+            }
+        }
+        if start < line.len() {
+            self.canvas.styled_text(rect, &line[start..], 14.0, opt.style, FG);
+        }
+    }
+}
+
+impl crate::Canvas {
+    pub fn styled_text(&mut self, rect: Rect, s: &str, size: f32, style: u32, color: u32) {
+        if style == 0 {
+            self.text(rect, s, size, false, color);
+        } else {
+            let mut draw = self.draw(rect, color, 0.0, 0.0);
+            draw.clip = draw.clip.intersect(rect);
+            self.shapes.push(Shape::Styled(draw, String::from(s), size, style));
+        }
+    }
+}

@@ -1,0 +1,173 @@
+use crate::Side;
+use std::mem;
+
+#[derive(Clone, Copy)]
+pub enum DockAt {
+    Before,
+    After,
+    Split(Side),
+}
+
+pub(crate) enum Node {
+    Tabs(Vec<u32>, u32),
+    Split(Side, f32, Box<Node>, Box<Node>),
+}
+
+impl Node {
+    fn empty() -> Self {
+        Self::Tabs(Vec::new(), 0)
+    }
+
+    fn group(&self, id: u32) -> Option<&[u32]> {
+        match self {
+            Self::Tabs(ids, _) => {
+                if ids.contains(&id) {
+                    Some(ids)
+                } else {
+                    None
+                }
+            }
+            Self::Split(_, _, a, b) => a.group(id).or_else(|| b.group(id)),
+        }
+    }
+
+    fn leaf(&mut self, id: u32) -> Option<&mut Self> {
+        match self {
+            Self::Tabs(ids, _) => {
+                if ids.contains(&id) {
+                    Some(self)
+                } else {
+                    None
+                }
+            }
+            Self::Split(_, _, a, b) => a.leaf(id).or_else(|| b.leaf(id)),
+        }
+    }
+
+    // Signal empty leaves to the parent. Collapsing a split promotes the
+    // remaining subtree without changing any of the app's tab identities.
+    fn remove(&mut self, id: u32) -> bool {
+        match self {
+            Self::Tabs(ids, selected) => {
+                if let Some(i) = ids.iter().position(|v| *v == id) {
+                    ids.remove(i);
+                    if ids.is_empty() {
+                        return true;
+                    }
+                    if *selected == id {
+                        *selected = ids[i.min(ids.len() - 1)];
+                    }
+                }
+            }
+            Self::Split(_, _, a, b) => {
+                if a.remove(id) {
+                    *self = mem::replace(b.as_mut(), Self::empty());
+                } else if b.remove(id) {
+                    *self = mem::replace(a.as_mut(), Self::empty());
+                }
+            }
+        }
+        false
+    }
+
+    fn selected(&self, out: &mut Vec<u32>) {
+        match self {
+            Self::Tabs(ids, active) => {
+                if !ids.is_empty() {
+                    out.push(*active);
+                }
+            }
+            Self::Split(_, _, a, b) => {
+                a.selected(out);
+                b.selected(out);
+            }
+        }
+    }
+}
+
+pub struct Dock {
+    pub(crate) root: Node,
+    pub(crate) drag: Option<(u32, u32)>,
+}
+
+impl Dock {
+    pub fn new(tabs: &[u32]) -> Self {
+        let mut ids = Vec::new();
+        for id in tabs {
+            if !ids.contains(id) {
+                ids.push(*id);
+            }
+        }
+        let active = ids.first().copied().unwrap_or(0);
+        Self { root: Node::Tabs(ids, active), drag: None }
+    }
+
+    pub fn group(&self, id: u32) -> Option<&[u32]> {
+        self.root.group(id)
+    }
+
+    pub fn visible(&self) -> Vec<u32> {
+        let mut tabs = Vec::new();
+        self.root.selected(&mut tabs);
+        tabs
+    }
+
+    pub fn select(&mut self, id: u32) -> bool {
+        if let Some(Node::Tabs(_, active)) = self.root.leaf(id) {
+            *active = id;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn add(&mut self, id: u32, target: u32) -> bool {
+        if self.group(id).is_some() {
+            return false;
+        }
+        if let Node::Tabs(ids, active) = &mut self.root {
+            if ids.is_empty() {
+                ids.push(id);
+                *active = id;
+                return true;
+            }
+        }
+        if let Some(Node::Tabs(ids, active)) = self.root.leaf(target) {
+            ids.push(id);
+            *active = id;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn close(&mut self, id: u32) -> bool {
+        if self.group(id).is_none() {
+            return false;
+        }
+        self.root.remove(id);
+        true
+    }
+
+    pub fn move_tab(&mut self, id: u32, target: u32, at: DockAt) -> bool {
+        if id == target || self.group(id).is_none() || self.group(target).is_none() {
+            return false;
+        }
+        self.root.remove(id);
+        let leaf = self.root.leaf(target).unwrap();
+        if let DockAt::Split(side) = at {
+            // Keep the drop target visible next to the moved tab.
+            if let Node::Tabs(_, active) = leaf {
+                *active = target;
+            }
+            let rest = mem::replace(leaf, Node::empty());
+            *leaf = Node::Split(side, 0.5, Box::new(Node::Tabs(vec![id], id)), Box::new(rest));
+        } else if let Node::Tabs(ids, selected) = leaf {
+            let i = ids.iter().position(|v| *v == target).unwrap();
+            let shift = if matches!(at, DockAt::After) { 1 } else { 0 };
+            ids.insert(i + shift, id);
+            *selected = id;
+        }
+        true
+    }
+}

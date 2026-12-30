@@ -1,0 +1,196 @@
+use crate::input::*;
+use crate::{Drag, FG, LINE, Mesh, Popup, Rect, Response, Rgba, Ui};
+
+// Hue, saturation and value, each from 0 to 1.
+pub fn to_hsv(c: Rgba) -> [f32; 3] {
+    let v: Vec<f32> = c.0[..3].iter().map(|x| *x as f32 / 255.0).collect();
+    let max = v[0].max(v[1]).max(v[2]);
+    let span = max - v[0].min(v[1]).min(v[2]);
+    if span <= 0.0 {
+        return [0.0, 0.0, max];
+    }
+    let hue = if max == v[0] {
+        (v[1] - v[2]) / span
+    } else if max == v[1] {
+        2.0 + (v[2] - v[0]) / span
+    } else {
+        4.0 + (v[0] - v[1]) / span
+    };
+    [(hue / 6.0 + 1.0) % 1.0, span / max, max]
+}
+
+pub fn from_hsv(hsv: [f32; 3], alpha: u8) -> Rgba {
+    let [h, s, v] = hsv;
+    let channel = |n: f32| {
+        let k = (n + h * 6.0) % 6.0;
+        let x = v - v * s * k.min(4.0 - k).clamp(0.0, 1.0);
+        (x * 255.0 + 0.5) as u8
+    };
+    Rgba([channel(5.0), channel(3.0), channel(1.0), alpha])
+}
+
+pub(crate) struct Picking {
+    id: u32,
+    // Gray and black lose their hue in RGB, so remember it while editing.
+    hsv: [f32; 3],
+    color: Rgba,
+}
+
+const WIDTH: f32 = 208.0;
+
+impl Ui {
+    fn checkerboard(&mut self, r: Rect) {
+        self.canvas.fill(r, 0.0, 0xffffff);
+        let n = (r.w / 6.0).ceil() as usize;
+        for row in 0..(r.h / 6.0).ceil() as usize {
+            for col in 0..n {
+                if (row + col) % 2 == 0 {
+                    let x = r.x + col as f32 * 6.0;
+                    let y = r.y + row as f32 * 6.0;
+                    let cell = Rect::new(x, y, 6.0, 6.0).intersect(r);
+                    self.canvas.fill(cell, 0.0, 0xb9b9b9);
+                }
+            }
+        }
+    }
+
+    pub fn swatch(&mut self, r: Rect, color: Rgba) {
+        if color.0[3] < 255 {
+            self.checkerboard(r);
+        }
+        self.canvas.gradient(r, [color; 4]);
+        self.canvas.stroke(r, 0.0, LINE, 1.0);
+    }
+
+    // A button showing the color. It opens a picker with a palette, a hue
+    // strip, an optional opacity strip and number fields.
+    pub fn color_edit(&mut self, color: &mut Rgba, alpha: bool) -> Response {
+        let rect = self.allocate(46.0, 26.0);
+        let mut r = self.interact(rect);
+        let c = color.0;
+        let name = format!("#{:06X}, {}% opaque", color.hex(), (color.alpha() * 100.0).round());
+        self.describe(r, crate::access::POPUP_BUTTON, "Color", &name);
+        self.swatch(rect.inset(2.0), *color);
+        self.outline(r);
+        self.tooltip(r, &format!("{} {} {} {}", c[0], c[1], c[2], c[3]));
+        let before = *color;
+        let options = Popup { width: WIDTH + 16.0, ..Popup::new() };
+        options.show(self, r, |ui| {
+            ui.color_picker(color, alpha);
+        });
+        r.changed = before != *color;
+        r
+    }
+
+    pub fn color_picker(&mut self, color: &mut Rgba, alpha: bool) -> bool {
+        let id = self.next_id();
+        let before = *color;
+        let mut hsv = match &self.picking {
+            Some(p) if p.id == id && p.color == *color => p.hsv,
+            _ => to_hsv(*color),
+        };
+        let mut opacity = color.alpha();
+        self.palette(&mut hsv);
+        self.strip_of(&mut hsv[0], "Hue", |t| from_hsv([t, 1.0, 1.0], 255));
+        if alpha {
+            let solid = from_hsv(hsv, 255);
+            self.strip_of(&mut opacity, "Opacity", |t| solid.fade(t));
+        }
+        let mut next = from_hsv(hsv, (opacity * 255.0 + 0.5) as u8);
+        if next != before {
+            *color = next;
+        }
+        let mut typed = false;
+        self.row(|ui| {
+            for i in 0..if alpha { 4 } else { 3 } {
+                let mut value = next.0[i] as f64;
+                let prefix = ["R ", "G ", "B ", "A "][i];
+                let drag = Drag { prefix, width: 46.0, ..Drag::range(0.0, 255.0).integer() };
+                if drag.show(ui, &mut value).changed() {
+                    next.0[i] = value as u8;
+                    typed = true;
+                }
+            }
+        });
+        if typed {
+            *color = next;
+            let fresh = to_hsv(next);
+            hsv = if fresh[1] == 0.0 { [hsv[0], 0.0, fresh[2]] } else { fresh };
+        }
+        self.picking = Some(Picking { id, hsv, color: *color });
+        *color != before
+    }
+
+    fn palette(&mut self, hsv: &mut [f32; 3]) {
+        let area = self.allocate(WIDTH, 130.0);
+        let r = self.interact(area);
+        if self.dragging(r) {
+            let [x, y] = self.pointer();
+            hsv[1] = ((x - area.x) / area.w).clamp(0.0, 1.0);
+            hsv[2] = 1.0 - ((y - area.y) / area.h).clamp(0.0, 1.0);
+        }
+        match self.key(r) {
+            LEFT => hsv[1] = (hsv[1] - 0.02).max(0.0),
+            RIGHT => hsv[1] = (hsv[1] + 0.02).min(1.0),
+            DOWN_KEY => hsv[2] = (hsv[2] - 0.02).max(0.0),
+            UP_KEY => hsv[2] = (hsv[2] + 0.02).min(1.0),
+            _ => {}
+        }
+        let value = format!("{:.0}% saturation, {:.0}% brightness", hsv[1] * 100.0, hsv[2] * 100.0);
+        self.describe(r, crate::access::SLIDER, "Color palette", &value);
+        // Two triangles cannot blend four corners evenly, so use a fine grid.
+        let mut mesh = Mesh::new();
+        let n = 12;
+        for j in 0..=n {
+            for i in 0..=n {
+                let (s, v) = (i as f32 / n as f32, j as f32 / n as f32);
+                let at = [area.x + s * area.w, area.y + (1.0 - v) * area.h];
+                mesh.point(at, from_hsv([hsv[0], s, v], 255));
+                if i > 0 && j > 0 {
+                    let k = (j * (n + 1) + i) as u32;
+                    let above = k - n as u32 - 1;
+                    mesh.quad(above - 1, above, k, k - 1);
+                }
+            }
+        }
+        self.canvas.mesh(mesh);
+        let at = [area.x + hsv[1] * area.w, area.y + (1.0 - hsv[2]) * area.h];
+        let dot = Rect::new(at[0] - 6.0, at[1] - 6.0, 12.0, 12.0);
+        self.canvas.fill(dot, 6.0, from_hsv(*hsv, 255).hex());
+        let ring = from_hsv(*hsv, 255).contrast();
+        self.canvas.stroke(dot, 6.0, ring, 1.5);
+        if r.focused {
+            self.canvas.stroke(area, 0.0, FG, 1.0);
+        }
+    }
+
+    // A slider painted with the colors it selects.
+    fn strip_of(&mut self, value: &mut f32, label: &str, color: impl Fn(f32) -> Rgba) {
+        let area = self.allocate(WIDTH, 18.0);
+        let r = self.interact(area);
+        if self.dragging(r) {
+            *value = ((self.pointer()[0] - area.x) / area.w).clamp(0.0, 1.0);
+        }
+        match self.key(r) {
+            LEFT | DOWN_KEY => *value = (*value - 0.01).max(0.0),
+            RIGHT | UP_KEY => *value = (*value + 0.01).min(1.0),
+            _ => {}
+        }
+        self.describe(r, crate::access::SLIDER, label, &format!("{:.0}%", *value * 100.0));
+        self.checkerboard(area);
+        let mut mesh = Mesh::new();
+        for i in 0..=36u32 {
+            let t = i as f32 / 36.0;
+            let x = area.x + t * area.w;
+            mesh.point([x, area.y], color(t));
+            mesh.point([x, area.y + area.h], color(t));
+            if i > 0 {
+                mesh.quad(i * 2 - 2, i * 2, i * 2 + 1, i * 2 - 1);
+            }
+        }
+        self.canvas.mesh(mesh);
+        let knob = Rect::new(area.x + *value * area.w - 3.0, area.y - 1.0, 6.0, area.h + 2.0);
+        self.canvas.fill(knob, 2.0, 0xffffff);
+        self.canvas.stroke(knob, 2.0, if r.focused || r.held { crate::ACCENT } else { 0x222222 }, 1.0);
+    }
+}

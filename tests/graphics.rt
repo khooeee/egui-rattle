@@ -1,0 +1,81 @@
+use egui::{Canvas, Mesh, Rect, Rgba, Stroke, curve};
+
+fn area(m: &Mesh, solid: bool) -> f32 {
+    let mut sum = 0.0;
+    for t in m.indices.chunks(3) {
+        let v = [m.vertices[t[0] as usize], m.vertices[t[1] as usize], m.vertices[t[2] as usize]];
+        if solid && v.iter().any(|p| p.color.0[3] == 0) {
+            continue;
+        }
+        sum += ((v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y)).abs() * 0.5;
+    }
+    sum
+}
+
+fn curves() {
+    let points = [[0.0, 0.0], [0.0, 60.0], [60.0, 60.0], [60.0, 0.0]];
+    let c = curve::bezier(&points);
+    assert_eq!(c[0], points[0]);
+    assert_eq!(c[c.len() - 1], points[3]);
+    // A symmetric cubic peaks at three quarters of its control height.
+    let mid = c[c.len() / 2];
+    assert!((mid[1] - 45.0).abs() < 0.5 && (mid[0] - 30.0).abs() < 4.0);
+    let q = curve::bezier(&points[..3]);
+    assert!((q[q.len() / 2][0] - 15.0).abs() < 2.5);
+    assert_eq!(curve::bezier(&points[..2]).len(), 2);
+    let mut p = [[10.0, 0.0]];
+    curve::rotate(&mut p, [0.0, 0.0], std::f32::consts::PI / 2.0);
+    assert!(p[0][0].abs() < 0.001 && (p[0][1] - 10.0).abs() < 0.001);
+}
+
+fn shapes() {
+    let square = [[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]];
+    let red = Rgba::rgb(0xff0000);
+    for flip in [false, true] {
+        let mut points = square.to_vec();
+        if flip {
+            points.reverse();
+        }
+        let mut m = Mesh::new();
+        m.fill(&points, red);
+        assert!(m.valid());
+        // Feathering centers on the edge, so coverage keeps the drawn area.
+        assert!(area(&m, true) < 400.0 && area(&m, true) > 350.0);
+        assert!(area(&m, false) > 400.0 && area(&m, false) < 450.0);
+    }
+    let mut line = Mesh::new();
+    line.stroke(&[[0.0, 0.0], [30.0, 0.0]], false, Stroke::new(4.0, red));
+    assert!((area(&line, true) - 30.0 * 3.2).abs() < 0.1);
+    // A hairpin turn never grows a long spike. Repeated points are ignored.
+    let mut turn = Mesh::new();
+    turn.stroke(&[[0.0, 0.0], [30.0, 0.0], [30.0, 0.0], [0.0, 1.0]], false, Stroke::new(6.0, red));
+    assert!(turn.bounds().w < 42.0);
+    let mut thin = Mesh::new();
+    thin.stroke(&[[0.0, 0.0], [30.0, 0.0]], false, Stroke::new(0.4, red));
+    assert_eq!(thin.vertices[1].color.0[3], 128);
+    let mut none = Mesh::new();
+    none.fill(&square[..2], red);
+    none.stroke(&square[..1], false, Stroke::new(2.0, red));
+    assert!(!none.valid());
+    none.point([0.0, 0.0], red);
+    none.triangle(0, 1, 2);
+    assert!(!none.valid());
+    let mut canvas = Canvas::new(Rect::new(0.0, 0.0, 50.0, 50.0));
+    canvas.mesh(none);
+    assert!(canvas.shapes.is_empty());
+}
+
+fn colors() {
+    let c = Rgba::rgb(0x336699);
+    assert_eq!(c.hex(), 0x336699);
+    assert_eq!(c.fade(0.5).0[3], 128);
+    assert_eq!(Rgba::rgb(0).mix(Rgba::rgb(0xffffff), 0.5).hex(), 0x808080);
+    assert!(Rgba::rgb(0xffee88).contrast() == 0x111111 && Rgba::rgb(0x102040).contrast() == 0xffffff);
+}
+
+pub fn run() {
+    curves();
+    shapes();
+    colors();
+    println!("Curves, feathered fills, strokes and colors passed");
+}

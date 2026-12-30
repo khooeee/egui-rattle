@@ -1,0 +1,154 @@
+use crate::{Rect, Ui};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Axis {
+    Horizontal,
+    Vertical,
+}
+
+impl Axis {
+    pub fn length(self, area: Rect) -> f32 {
+        match self {
+            Self::Horizontal => area.w,
+            Self::Vertical => area.h,
+        }
+    }
+
+    pub fn slice(self, area: Rect, offset: f32, length: f32) -> Rect {
+        match self {
+            Self::Horizontal => Rect::new(area.x + offset, area.y, length, area.h),
+            Self::Vertical => Rect::new(area.x, area.y + offset, area.w, length),
+        }
+        .intersect(area)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Track {
+    points: f32,
+    fraction: f32,
+    weight: f32,
+    minimum: f32,
+    maximum: f32,
+}
+
+impl Track {
+    pub fn points(points: f32) -> Self {
+        Self { points: points.max(0.0), fraction: 0.0, weight: 0.0, minimum: 0.0, maximum: f32::MAX }
+    }
+    pub fn fraction(fraction: f32) -> Self {
+        Self { fraction: fraction.clamp(0.0, 1.0), ..Self::points(0.0) }
+    }
+    pub fn share(weight: f32) -> Self {
+        Self { weight: weight.max(0.0), ..Self::points(0.0) }
+    }
+    pub fn limits(mut self, minimum: f32, maximum: f32) -> Self {
+        self.minimum = minimum.max(0.0);
+        self.maximum = maximum.max(self.minimum);
+        self
+    }
+}
+
+// Relative sizes use the span after gaps. Under pressure, shrink the part
+// above each minimum first. Only shrink minima when they cannot all fit.
+pub fn distribute(span: f32, tracks: &[Track]) -> Vec<f32> {
+    let span = span.max(0.0);
+    let mut sizes = Vec::new();
+    let mut minima = 0.0;
+    let mut total = 0.0;
+    for t in tracks {
+        let size = (t.points + t.fraction * span).clamp(t.minimum, t.maximum);
+        sizes.push(size);
+        total += size;
+        minima += t.minimum;
+    }
+    if total > span {
+        for (i, t) in tracks.iter().enumerate() {
+            sizes[i] = if minima >= span && minima > 0.0 {
+                t.minimum * (span / minima)
+            } else {
+                t.minimum + (sizes[i] - t.minimum) * ((span - minima) / (total - minima))
+            };
+        }
+        return sizes;
+    }
+    // Redistribute excess when a weighted cell reaches its cap.
+    let mut left = span - total;
+    for _ in 0..tracks.len() {
+        let mut sum = 0.0;
+        for (i, t) in tracks.iter().enumerate() {
+            if sizes[i] < t.maximum {
+                sum += t.weight;
+            }
+        }
+        if sum <= 0.0 || left <= 0.001 {
+            break;
+        }
+        let mut extra = 0.0;
+        for (i, t) in tracks.iter().enumerate() {
+            if sizes[i] < t.maximum && t.weight > 0.0 {
+                let wanted = sizes[i] + left * (t.weight / sum);
+                sizes[i] = wanted.min(t.maximum);
+                extra += wanted - sizes[i];
+            }
+        }
+        left = extra;
+    }
+    sizes
+}
+
+impl Ui {
+    pub fn strip(
+        &mut self,
+        area: Rect,
+        axis: Axis,
+        tracks: &[Track],
+        gap: f32,
+        mut cell: impl FnMut(&mut Ui, usize),
+    ) {
+        let seed = self.next_id();
+        let span = axis.length(area);
+        let spaces = tracks.len().saturating_sub(1) as f32;
+        let gap = gap.max(0.0).min(span / spaces.max(1.0));
+        let sizes = distribute(span - spaces * gap, tracks);
+        let mut offset = 0.0;
+        for (i, size) in sizes.iter().enumerate() {
+            let rect = axis.slice(area, offset, *size);
+            self.with_id(seed, i as u32, |ui| ui.panel(rect, |ui| cell(ui, i)));
+            offset += *size + gap;
+        }
+    }
+
+    // Wrap whole controls across rows. Keep each item's ID stable as the
+    // available width changes. Alignment ranges from leading to trailing.
+    pub fn flow(
+        &mut self,
+        widths: &[f32],
+        height: f32,
+        gap: f32,
+        align: f32,
+        mut item: impl FnMut(&mut Ui, usize),
+    ) {
+        let seed = self.next_id();
+        let gap = gap.max(0.0);
+        let width = self.available_width();
+        let mut start = 0;
+        while start < widths.len() {
+            let mut used = widths[start].clamp(0.0, width);
+            let mut end = start + 1;
+            while end < widths.len() && used + gap + widths[end].max(0.0) <= width {
+                used += gap + widths[end].max(0.0);
+                end += 1;
+            }
+            let row = self.allocate(width, height);
+            let mut offset = (width - used) * align.clamp(0.0, 1.0);
+            for i in start..end {
+                let size = widths[i].clamp(0.0, width);
+                let rect = Axis::Horizontal.slice(row, offset, size);
+                self.with_id(seed, i as u32, |ui| ui.panel(rect, |ui| item(ui, i)));
+                offset += size + gap;
+            }
+            start = end;
+        }
+    }
+}

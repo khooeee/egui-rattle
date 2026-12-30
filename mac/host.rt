@@ -1,0 +1,68 @@
+use egui::input::SCREENSHOT;
+use egui::{HostCommand, Texture, Ui};
+
+unsafe extern "C" {
+    safe fn eg_scale(viewport: u32) -> f32;
+    safe fn eg_cursor(viewport: u32, kind: u32);
+    safe fn eg_edit(viewport: u32, key: u32);
+    safe fn eg_capture(viewport: u32, request: u32);
+    fn eg_captured(viewport: u32, size: *mut u32, out: *mut u8, capacity: usize) -> usize;
+    fn eg_open_panel(
+        viewport: u32,
+        request: u32,
+        flags: u32,
+        title: *const u8,
+        n: usize,
+        types: *const u8,
+        m: usize,
+    );
+    fn eg_save_panel(viewport: u32, request: u32, name: *const u8, n: usize);
+}
+
+pub fn prepare(ui: &mut Ui, id: u32) {
+    ui.host = metal::host(eg_scale(id));
+}
+
+// The pixels belong to this one frame. The app may keep the texture.
+pub fn screenshot(ui: &mut Ui, id: u32) {
+    if ui.event().kind != SCREENSHOT {
+        return;
+    }
+    let mut size = [0u32; 2];
+    let n = unsafe { eg_captured(id, size.as_mut_ptr(), std::ptr::null_mut(), 0) };
+    let mut pixels = vec![0u8; n];
+    unsafe { eg_captured(id, size.as_mut_ptr(), pixels.as_mut_ptr(), n) };
+    ui.screenshot = Texture::new(size[0], size[1], pixels);
+}
+
+pub fn run_commands(ui: &Ui, id: u32) {
+    for command in &ui.commands {
+        match command {
+            HostCommand::Open(request, d) => {
+                let flags = d.multiple as u32 | (d.folders as u32) << 1;
+                let types = d.types.join("\0");
+                unsafe {
+                    eg_open_panel(
+                        id,
+                        *request,
+                        flags,
+                        d.title.as_bytes().as_ptr(),
+                        d.title.len(),
+                        types.as_bytes().as_ptr(),
+                        types.len(),
+                    )
+                };
+            }
+            HostCommand::Save(request, name) => {
+                unsafe { eg_save_panel(id, *request, name.as_bytes().as_ptr(), name.len()) };
+            }
+            HostCommand::Screenshot(request) => eg_capture(id, *request),
+            HostCommand::CopyImage(image) => metal::copy_image(image),
+            HostCommand::Edit(key) => eg_edit(id, *key),
+        }
+    }
+}
+
+pub fn set_cursor(ui: &Ui, id: u32) {
+    eg_cursor(id, ui.cursor as u32);
+}

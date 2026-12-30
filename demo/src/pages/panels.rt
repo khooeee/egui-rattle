@@ -1,0 +1,49 @@
+use crate::lorem::LOREM_LONG;
+use egui::{Panel, Side, TextLayout, Ui};
+
+pub struct Panels {
+    pub panels: [Panel; 4],
+}
+
+const TITLES: [&str; 4] = ["Top", "Left", "Right", "Bottom"];
+const TOGGLES: [&str; 4] = ["Top panel", "Left panel", "Right panel", "Bottom panel"];
+
+fn filler(ui: &mut Ui) {
+    ui.scrolled(|ui| {
+        let small = TextLayout::new(11.0, egui::MUTED);
+        ui.text_block(LOREM_LONG, &small);
+        ui.separator();
+        ui.text_block(LOREM_LONG, &small);
+    });
+}
+
+impl Panels {
+    pub fn new() -> Self {
+        let sides = [(Side::Top, 96), (Side::Left, 130), (Side::Right, 130), (Side::Bottom, 110)];
+        let mut panels = sides.map(|(side, size)| Panel::new(side, size));
+        panels[3].collapsed = true;
+        Self { panels }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.row(|ui| {
+            for i in 0..4 {
+                let mut open = !self.panels[i].collapsed;
+                if ui.checkbox(&mut open, TOGGLES[i]).changed() {
+                    self.panels[i].collapsed = !open;
+                }
+            }
+        });
+        let mut rest = ui.remaining();
+        // Panels added first span the whole side. Later ones fit between.
+        for i in 0..4 {
+            self.panels[i].show(ui, &mut rest, TITLES[i], filler);
+        }
+        let center = egui::Rect { x: rest.x + 4.0, w: (rest.w - 8.0).max(0.0), ..rest };
+        ui.panel(center, |ui| {
+            ui.heading("Central Panel");
+            ui.weak("Drag the dividers. Click a title to fold its panel.");
+            filler(ui);
+        });
+    }
+}

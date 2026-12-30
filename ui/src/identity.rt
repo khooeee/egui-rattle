@@ -1,0 +1,32 @@
+use crate::Ui;
+
+impl Ui {
+    // Use an explicit starting ID for conditional or reordered groups.
+    pub fn set_next_id(&mut self, id: u32) {
+        self.next = id.max(1);
+    }
+
+    // Restart the counter relative to the current keyed group. This lets
+    // two instances of a component use the same offsets in different panes.
+    pub fn set_local_id(&mut self, offset: u32) {
+        self.set_next_id(self.group.wrapping_add(offset));
+    }
+
+    pub(crate) fn next_id(&mut self) -> u32 {
+        let id = self.next;
+        self.next = self.next.wrapping_add(1).max(1);
+        id
+    }
+
+    // Give a group its own IDs. They depend only on the seed and index, so
+    // the group keeps its state when it moves or its neighbors change.
+    pub fn with_id(&mut self, seed: u32, index: u32, content: impl FnOnce(&mut Ui)) {
+        let parent = self.next;
+        let group = self.group;
+        self.next = (seed.wrapping_mul(0x9e3779b1) ^ index.wrapping_mul(0x85ebca77)).max(1);
+        self.group = self.next;
+        content(self);
+        self.group = group;
+        self.next = parent;
+    }
+}

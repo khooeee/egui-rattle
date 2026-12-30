@@ -1,0 +1,75 @@
+use crate::{Layout, Rect, Ui};
+
+// Columns and rows grow to fit their widest and tallest cells.
+#[derive(Clone, Copy)]
+pub struct Grid {
+    pub columns: usize,
+    pub min_width: f32,
+    pub max_width: f32,
+    pub striped: bool,
+    pub gap: [f32; 2],
+}
+
+impl Grid {
+    pub fn new(columns: usize) -> Self {
+        Self { columns, min_width: 0.0, max_width: f32::MAX, striped: false, gap: [16.0, 8.0] }
+    }
+
+    pub fn striped(self) -> Self {
+        Self { striped: true, ..self }
+    }
+
+    pub fn show(&self, ui: &mut Ui, rows: usize, mut cell: impl FnMut(&mut Ui, usize, usize)) -> Rect {
+        let seed = ui.next_id();
+        let origin = ui.remaining();
+        if self.columns == 0 || rows == 0 {
+            return Rect::new(origin.x, origin.y, 0.0, 0.0);
+        }
+        let known = ui.memory.grid(seed);
+        let fits = known.as_ref().map_or(false, |k| k.0.len() == self.columns && k.1.len() == rows);
+        // Hide the first pass, which only learns the sizes.
+        let (old_widths, old_heights) = match &known {
+            Some(k) if fits => (k.0.clone(), k.1.clone()),
+            _ => (vec![self.min_width; self.columns], vec![20.0; rows]),
+        };
+        let mut widths = vec![self.min_width; self.columns];
+        let mut heights = vec![20.0f32; rows];
+        let opacity = ui.canvas.opacity;
+        if !fits {
+            ui.measuring = true;
+            ui.canvas.opacity = 0.0;
+        }
+        let mut total = 0.0;
+        for w in &old_widths {
+            total += *w + self.gap[0];
+        }
+        let mut y = origin.y;
+        for row in 0..rows {
+            if self.striped && row % 2 == 0 {
+                let r = Rect::new(origin.x - 4.0, y - self.gap[1] * 0.5, total + 8.0 - self.gap[0], 0.0);
+                let r = Rect { h: old_heights[row] + self.gap[1], ..r };
+                ui.canvas.faded(0.6, |c| c.fill(r, 4.0, crate::BASE));
+            }
+            let mut x = origin.x;
+            for col in 0..self.columns {
+                let limit = self.max_width.min(origin.x + origin.w - x).max(0.0);
+                let region = Rect::new(x, y, limit, 1.0e6);
+                let index = (row * self.columns + col) as u32;
+                let mut used = Rect::new(x, y, 0.0, 0.0);
+                ui.with_id(seed, index, |ui| {
+                    used = ui.scope(region, Layout::down(), |ui| cell(ui, row, col))
+                });
+                widths[col] = widths[col].max((used.w).min(limit));
+                heights[row] = heights[row].max(used.h);
+                x += old_widths[col] + self.gap[0];
+            }
+            y += old_heights[row] + self.gap[1];
+        }
+        ui.canvas.opacity = opacity;
+        if !fits || widths != old_widths || heights != old_heights {
+            ui.request_repaint();
+        }
+        ui.memory.save_grid(seed, widths, heights);
+        ui.allocate(total - self.gap[0], y - origin.y - self.gap[1])
+    }
+}

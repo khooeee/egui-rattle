@@ -1,5 +1,7 @@
+use crate::TextEdit;
 use crate::ime::byte_at;
 use crate::input::*;
+use crate::rows::Rows;
 
 // Store the edited range, not a copy of the entire document per keystroke.
 struct Change {
@@ -16,6 +18,11 @@ pub(crate) struct Editor {
     pub anchor: usize,
     pub x: f32,
     pub y: f32,
+    pub rows: Rows,
+    pub previous: bool,
+    pub target_x: Option<f32>,
+    pub drag_selection: (usize, usize, u32),
+    pub reveal: bool,
     pub marked: String,
     pub marked_selection: (usize, usize),
     last: String,
@@ -31,6 +38,11 @@ impl Editor {
             anchor: text.len(),
             x: 0.0,
             y: 0.0,
+            rows: Rows::new(text),
+            previous: false,
+            target_x: None,
+            drag_selection: (0, 0, 0),
+            reveal: false,
             marked: String::new(),
             marked_selection: (0, 0),
             last: String::from(text),
@@ -47,13 +59,16 @@ impl Editor {
     }
 
     pub fn place(&mut self, index: usize, extend: bool) {
+        self.target_x = None;
+        self.previous = false;
+        self.reveal = true;
         self.cursor = index;
         if !extend {
             self.anchor = index;
         }
     }
 
-    fn replace(&mut self, text: &mut String, a: usize, b: usize, insert: &str) -> bool {
+    pub fn replace(&mut self, text: &mut String, a: usize, b: usize, insert: &str) -> bool {
         if &text[a..b] == insert {
             self.place(a + insert.len(), false);
             return false;
@@ -71,7 +86,8 @@ impl Editor {
         self.redo.clear();
         text.replace_range(a..b, insert);
         self.last.replace_range(a..b, insert);
-        self.place(a + insert.len(), false);
+        self.rows = Rows::new(text);
+        self.place(self.rows.ceil(a + insert.len()), false);
         true
     }
 
@@ -83,11 +99,12 @@ impl Editor {
             let end = change.at + old.len();
             text.replace_range(change.at..end, new);
             self.last.replace_range(change.at..end, new);
+            self.rows = Rows::new(text);
             if redo {
-                self.place(change.at + new.len(), false);
+                self.place(self.rows.ceil(change.at + new.len()), false);
                 self.undo.push(change);
             } else {
-                self.cursor = change.cursor;
+                self.place(change.cursor, true);
                 self.anchor = change.anchor;
                 self.redo.push(change);
             }
@@ -102,20 +119,26 @@ impl Editor {
         text: &mut String,
         event: Event,
         input: &str,
-        multi: bool,
+        options: TextEdit,
         copied: &mut String,
     ) -> bool {
+        if options.read_only {
+            if event.kind == KEY && event.key == COPY && !options.password {
+                let (a, b) = rules::selection(self.cursor, self.anchor);
+                copied.push_str(&text[a..b]);
+            }
+            return false;
+        }
         if event.kind == MARK || event.kind == TEXT {
             if event.replace_at != 0 {
                 let start = event.replace_at - 1;
-                self.anchor = byte_at(text, start);
-                self.cursor = byte_at(text, start.saturating_add(event.replace_len));
+                self.select_utf16(text, start, event.replace_len);
             }
             let insert: String = input
                 .replace("\r\n", "\n")
                 .replace('\r', "\n")
                 .chars()
-                .filter(|c| !c.is_control() || (multi && *c == '\n'))
+                .filter(|c| !c.is_control() || (options.multiline && matches!(*c, '\n' | '\t')))
                 .collect();
             if event.kind == MARK {
                 self.marked_selection = (
@@ -137,38 +160,36 @@ impl Editor {
         }
         self.marked.clear();
         let (a, b) = rules::selection(self.cursor, self.anchor);
-        let extend = event.modifiers != 0;
-        let prev = text[..self.cursor].char_indices().last().map(|p| p.0).unwrap_or(0);
-        let next = self.cursor + text[self.cursor..].chars().next().map(|c| c.len_utf8()).unwrap_or(0);
-        if event.key == COPY || event.key == CUT {
+        if (event.key == COPY || event.key == CUT) && !options.password {
             copied.push_str(&text[a..b]);
         }
         match event.key {
             UNDO | REDO => return self.history(text, event.key == REDO),
-            ENTER if multi => return self.replace(text, a, b, "\n"),
-            LEFT => self.place(if !extend && a != b { a } else { prev }, extend),
-            RIGHT => self.place(if !extend && a != b { b } else { next }, extend),
-            HOME => self.place(line_start(text, self.cursor), extend),
-            END => self.place(line_end(text, self.cursor), extend),
-            SELECT_ALL => {
-                self.anchor = 0;
-                self.cursor = text.len();
-            }
+            ENTER if options.multiline => return self.replace(text, a, b, "\n"),
             BACKSPACE | DELETE | CUT => {
-                let start = if a == b && event.key == BACKSPACE { prev } else { a };
-                let end = if a == b && event.key == DELETE { next } else { b };
+                let mut start = a;
+                let mut end = b;
+                if a == b && event.key != CUT {
+                    let forward = event.key == DELETE;
+                    let target = self.adjacent(text, event.modifiers, forward);
+                    start = a.min(target);
+                    end = b.max(target);
+                }
                 return self.replace(text, start, end, "");
             }
             _ => {}
         }
         false
     }
-}
 
-pub(crate) fn line_start(text: &str, at: usize) -> usize {
-    text[..at].rfind('\n').map(|i| i + 1).unwrap_or(0)
-}
-
-pub(crate) fn line_end(text: &str, at: usize) -> usize {
-    text[at..].find('\n').map(|i| i + at).unwrap_or(text.len())
+    pub fn select_utf16(&mut self, text: &str, start: u32, length: u32) {
+        self.anchor = self.rows.floor(byte_at(text, start));
+        let end = if length == 0 {
+            self.anchor
+        } else {
+            self.rows.ceil(byte_at(text, start.saturating_add(length)))
+        };
+        self.place(end, true);
+        self.marked.clear();
+    }
 }

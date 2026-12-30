@@ -1,0 +1,78 @@
+use egui::input::{COMMAND, PAINT, ROTATE, WHEEL, ZOOM};
+use egui::{FG, Frame, Rgba, Stroke, Ui};
+
+pub struct Touch {
+    pub zoom: f32,
+    pub rotation: f32,
+    pub shift: [f32; 2],
+    last: u32,
+    frame: u32,
+}
+
+impl Touch {
+    pub fn new() -> Self {
+        Self { zoom: 1.0, rotation: 0.0, shift: [0.0; 2], last: 0, frame: 0 }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.paragraph("Pinch, turn two fingers or scroll on the trackpad. A mouse wheel moves the arrow and zooms it while ⌘ is held.");
+        let e = ui.event();
+        let source = match e.kind {
+            ZOOM | ROTATE => "trackpad",
+            WHEEL => "scrolling",
+            _ if ui.time_ms.wrapping_sub(self.last) < 500 && self.last > 0 => "recent",
+            _ => "none",
+        };
+        ui.weak(&format!("Input: {}   Zoom {:.2}   Rotation {:.2} rad", source, self.zoom, self.rotation));
+        Frame::canvas().show(ui, |ui| {
+            let r = ui.allocate(ui.available_width(), (ui.available_height() - 10.0).max(160.0));
+            let half = r.w.min(r.h) * 0.5;
+            if r.contains(e.x, e.y) && matches!(e.kind, ZOOM | ROTATE | WHEEL) {
+                self.last = ui.time_ms.max(1);
+                match e.kind {
+                    ZOOM => self.zoom *= e.delta,
+                    ROTATE => self.rotation += e.delta,
+                    _ if e.modifiers & COMMAND != 0 => self.zoom *= (-e.delta / 200.0).exp(),
+                    _ => {
+                        self.shift[0] -= e.delta_x / half;
+                        self.shift[1] -= e.delta / half;
+                    }
+                }
+                self.zoom = self.zoom.clamp(0.05, 20.0);
+            }
+            self.settle(ui);
+            let (sin, cos) = (self.rotation.sin() * self.zoom, self.rotation.cos() * self.zoom);
+            let turn = |v: [f32; 2]| [(v[0] * cos - v[1] * sin) * half, (v[0] * sin + v[1] * cos) * half];
+            let from = turn([-0.5, 0.5]);
+            let c = r.center();
+            let start = [c[0] + from[0] + self.shift[0] * half, c[1] + from[1] + self.shift[1] * half];
+            ui.canvas.arrow(start, turn([1.0, -1.0]), Stroke::new(2.0, Rgba::rgb(FG)));
+        });
+    }
+
+    // After half a second without gestures, glide back to the start.
+    fn settle(&mut self, ui: &mut Ui) {
+        if ui.event().kind != PAINT {
+            return;
+        }
+        let dt = ui.time_ms.wrapping_sub(self.frame).min(100) as f32 / 1000.0;
+        self.frame = ui.time_ms;
+        let off = (self.zoom - 1.0).abs() + self.rotation.abs() + self.shift[0].abs() + self.shift[1].abs();
+        if off == 0.0 {
+            return;
+        }
+        ui.request_repaint();
+        let idle = ui.time_ms.wrapping_sub(self.last);
+        if idle < 500 {
+            return;
+        }
+        if off < 0.002 || idle > 3000 {
+            *self = Self { frame: self.frame, ..Self::new() };
+            return;
+        }
+        let keep = (-dt * 8.0).exp();
+        self.zoom = 1.0 + (self.zoom - 1.0) * keep;
+        self.rotation *= keep;
+        self.shift = [self.shift[0] * keep, self.shift[1] * keep];
+    }
+}

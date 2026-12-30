@@ -1,0 +1,115 @@
+use crate::document::Editor;
+use crate::input::*;
+use crate::{Rect, Ui};
+
+pub(crate) const LINE_HEIGHT: f32 = 20.0;
+
+impl Editor {
+    pub fn adjacent(&self, text: &str, flags: u32, forward: bool) -> usize {
+        if flags & COMMAND != 0 {
+            let line = self.rows.lines[self.rows.row(self.cursor, self.previous)];
+            let end = if forward { line.end } else { line.start };
+            if self.cursor != end {
+                return end;
+            }
+        }
+        self.rows.step(text, self.cursor, forward, flags & OPTION != 0)
+    }
+
+    pub fn navigate(&mut self, ui: &Ui, text: &str, area: Rect, event: Event) {
+        let (a, b) = rules::selection(self.cursor, self.anchor);
+        let extend = event.modifiers & SHIFT != 0;
+        let n = self.rows.row(self.cursor, self.previous);
+        let line = self.rows.lines[n];
+        match event.key {
+            TAB => self.reveal = true,
+            LEFT | RIGHT => {
+                let forward = event.key == RIGHT;
+                let target = if !extend && a != b && event.modifiers & (OPTION | COMMAND) == 0 {
+                    if forward { b } else { a }
+                } else {
+                    self.adjacent(text, event.modifiers, forward)
+                };
+                self.place(target, extend);
+                self.previous = !forward;
+            }
+            HOME => self.place(line.start, extend),
+            END => {
+                self.place(line.end, extend);
+                self.previous = true;
+            }
+            UP_KEY | DOWN_KEY | PAGE_UP | PAGE_DOWN => {
+                let up = event.key == UP_KEY || event.key == PAGE_UP;
+                let count = if event.key == PAGE_UP || event.key == PAGE_DOWN {
+                    ((area.h / LINE_HEIGHT) as usize).max(1)
+                } else {
+                    1
+                };
+                let last = self.rows.lines.len() - 1;
+                if event.modifiers & COMMAND != 0 || (up && n == 0) || (!up && n == last) {
+                    self.place(if up { 0 } else { text.len() }, extend);
+                    return;
+                }
+                if event.modifiers & OPTION != 0 {
+                    let pos = if up {
+                        let i = self.rows.step(text, self.cursor, false, false);
+                        text[..i].rfind('\n').map(|p| p + 1).unwrap_or(0)
+                    } else {
+                        text[self.cursor..].find('\n').map(|p| p + 1 + self.cursor).unwrap_or(text.len())
+                    };
+                    self.place(pos, extend);
+                    return;
+                }
+                let x = self.target_x.unwrap_or_else(|| {
+                    self.rows.shift(ui, text, line) + self.rows.width_of(ui, text, line.start, self.cursor)
+                });
+                let target = if up { n.saturating_sub(count) } else { n.saturating_add(count).min(last) };
+                let row = self.rows.lines[target];
+                self.place(self.rows.at_x(ui, text, row, x - self.rows.shift(ui, text, row)), extend);
+                self.previous = self.cursor == row.end;
+                self.target_x = Some(x);
+            }
+            SELECT_ALL => {
+                self.anchor = 0;
+                self.place(text.len(), true);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn pointer(&mut self, ui: &Ui, text: &str, area: Rect, event: Event) {
+        let i = ((event.y - area.y + self.y).max(0.0) / LINE_HEIGHT) as usize;
+        let row = self.rows.lines[i.min(self.rows.lines.len() - 1)];
+        let x = event.x - area.x + self.x - self.rows.shift(ui, text, row);
+        let at = self.rows.at_x(ui, text, row, x);
+        let down = event.kind == DOWN;
+        let extend = event.modifiers & SHIFT != 0;
+        let (a, b, clicks) = if down { (at, at, event.clicks) } else { self.drag_selection };
+        let (start, end) = if clicks >= 3 {
+            let left = text[..at].rfind('\n').map(|p| p + 1).unwrap_or(0);
+            let right = text[at..].find('\n').map(|p| p + 1 + at).unwrap_or(text.len());
+            (left, right)
+        } else if clicks == 2 {
+            // Choose the glyph under the pointer, even in its right half.
+            let before = at > row.start && (at == row.end || self.rows.width_of(ui, text, row.start, at) > x);
+            self.rows.word(if before { at - 1 } else { at })
+        } else {
+            (at, at)
+        };
+        if down {
+            if !extend {
+                self.anchor = start;
+            }
+            self.place(if extend && start < self.anchor { start } else { end }, true);
+            self.drag_selection =
+                if extend { (self.anchor, self.anchor, clicks) } else { (start, end, clicks) };
+        } else if start < a {
+            self.anchor = b;
+            self.place(start, true);
+        } else {
+            self.anchor = a;
+            self.place(end.max(b), true);
+        }
+        self.previous = self.cursor == row.end;
+    }
+}

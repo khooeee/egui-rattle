@@ -1,0 +1,36 @@
+use egui::Ui;
+
+pub struct Ids {
+    pub open: [bool; 2],
+    pub clashes: usize,
+}
+
+impl Ids {
+    pub fn new() -> Self {
+        Self { open: [false; 2], clashes: 0 }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.scrolled(|ui| {
+            ui.heading("ID collision example");
+            ui.paragraph("Widgets need a unique ID that stays the same between frames. The ID says which widget was clicked, has the focus or owns a drag.");
+            ui.paragraph("These two headers were given the same ID on purpose. A click on the second one opens the first. The check_ids function outlines such mistakes:");
+            self.clashes = ui.check_ids(|ui| {
+                for (i, open) in self.open.iter_mut().enumerate() {
+                    ui.with_id(0x1d, 0, |ui| {
+                        ui.tree_node("Collapsing header", open, |ui| {
+                            ui.paragraph(["Contents of the first header", "Contents of the second header"][i]);
+                        });
+                    });
+                }
+            });
+            ui.separator();
+            ui.paragraph("Most widgets get their ID from a running counter. It stays the same while the widgets before it stay the same. Give changing groups their own IDs with with_id or set_next_id.");
+            ui.paragraph("So these buttons do not collide:");
+            ui.check_ids(|ui| {
+                ui.button("Button");
+                ui.button("Button");
+            });
+        });
+    }
+}

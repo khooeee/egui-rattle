@@ -1,0 +1,73 @@
+use egui::{Suggestion, TextEdit, Ui};
+
+pub struct Completion {
+    pub text: String,
+    emojis: Vec<(char, String)>,
+}
+
+// Used where the system cannot name characters, such as in the tests.
+const FEW: [(char, &str); 8] = [
+    ('😀', "grinning_face"),
+    ('😄', "smiling_face_with_open_mouth_and_smiling_eyes"),
+    ('🙂', "slightly_smiling_face"),
+    ('🦀', "crab"),
+    ('🚀', "rocket"),
+    ('✨', "sparkles"),
+    ('🌟', "glowing_star"),
+    ('🌈', "rainbow"),
+];
+
+fn all(ui: &Ui) -> Vec<(char, String)> {
+    let mut list = Vec::new();
+    if let Some(name) = ui.host.char_name {
+        for code in (0x2600..=0x27bf).chain(0x1f000..=0x1faff) {
+            if let Some(c) = char::from_u32(code) {
+                let text = name(c);
+                if !text.is_empty() {
+                    list.push((c, text.to_lowercase().replace(' ', "_")));
+                }
+            }
+        }
+    }
+    if list.is_empty() {
+        list = FEW.iter().map(|(c, name)| (*c, String::from(*name))).collect();
+    }
+    list
+}
+
+fn suggest(emojis: &[(char, String)], word: &str) -> Vec<Suggestion> {
+    let mut out = Vec::new();
+    if let Some(filter) = word.strip_prefix(':') {
+        // Names that start with the word come before those that contain it.
+        for first in [true, false] {
+            for (c, name) in emojis {
+                if out.len() < 100 && name.starts_with(filter) == first && name.contains(filter) {
+                    out.push(Suggestion { insert: c.to_string(), label: format!("{}  :{}:", c, name) });
+                }
+            }
+        }
+    }
+    out
+}
+
+impl Completion {
+    pub fn new() -> Self {
+        Self { text: String::new(), emojis: Vec::new() }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        if self.emojis.is_empty() {
+            self.emojis = all(ui);
+        }
+        ui.prose("Type a colon and the name of an emoji, for example `:smil`. The arrow keys choose, *Enter* or *Tab* accepts and *Escape* closes the list.");
+        let options = TextEdit::multiline(150.0);
+        let emojis = &self.emojis;
+        ui.text_edit_completed(
+            &mut self.text,
+            "Type :smile …",
+            options,
+            |c| !(c.is_alphanumeric() || c == '_' || c == ':'),
+            |word| suggest(emojis, word),
+        );
+    }
+}

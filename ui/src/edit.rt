@@ -1,32 +1,67 @@
-use crate::document::{Editor, line_end, line_start};
-use crate::ime::utf16_len;
+use crate::document::Editor;
 use crate::input::*;
-use crate::{ACCENT, FG, MUTED, Rect, Response, TextInput, Ui};
+use crate::{Rect, Response, TextInput, Ui};
 
-const LINE_HEIGHT: f32 = 20.0;
+#[derive(Clone, Copy)]
+pub struct TextEdit<'a> {
+    pub height: f32,
+    pub multiline: bool,
+    pub wrap: bool,
+    pub password: bool,
+    pub read_only: bool,
+    pub style: u32,
+    // Each pair is a UTF-8 end offset and color for the next run.
+    pub highlight: Option<&'a dyn Fn(&str) -> Vec<(usize, u32)>>,
+    // From 0 at the leading edge and the top to 1 at the opposite edges.
+    pub align: [f32; 2],
+    // Space inside the frame for a leading and a trailing decoration.
+    pub inset: [f32; 2],
+}
 
-impl Ui {
-    fn cursor_at(&self, text: &str, x: f32) -> usize {
-        let mut lo = 0;
-        let mut hi = text.len();
-        while lo < hi {
-            let mut mid = lo + (hi - lo) / 2;
-            while !text.is_char_boundary(mid) {
-                mid -= 1;
-            }
-            let next = mid + text[mid..].chars().next().unwrap().len_utf8();
-            let edge =
-                (self.measure(&text[..mid], 14.0, false) + self.measure(&text[..next], 14.0, false)) / 2.0;
-            if x >= edge {
-                lo = next;
-            } else {
-                hi = mid;
-            }
+impl<'a> TextEdit<'a> {
+    pub fn singleline() -> Self {
+        Self {
+            height: 32.0,
+            multiline: false,
+            wrap: false,
+            password: false,
+            read_only: false,
+            style: 0,
+            highlight: None,
+            align: [0.0; 2],
+            inset: [0.0; 2],
         }
-        lo
     }
 
-    // Reset even when the app's new text is identical to the old text.
+    pub fn multiline(height: f32) -> Self {
+        Self { height, multiline: true, wrap: true, ..Self::singleline() }
+    }
+
+    pub fn code(height: f32) -> Self {
+        Self { wrap: false, style: 4, ..Self::multiline(height) }
+    }
+
+    pub(crate) fn layout(&self, rows: &mut crate::rows::Rows, ui: &Ui, text: &str, area: Rect) {
+        rows.layout(ui, text, self.width(area), self.style, self.password);
+        rows.align = self.align[0];
+        rows.span = area.w - 2.0;
+    }
+
+    pub(crate) fn width(&self, area: Rect) -> f32 {
+        if self.multiline && self.wrap { (area.w - 2.0).max(1.0) } else { 0.0 }
+    }
+}
+
+impl Ui {
+    pub fn forget_editor(&mut self, id: u32) {
+        self.editors.retain(|e| e.id != id);
+        if self.input.focus == id {
+            self.input.focus = 0;
+            self.ime = TextInput::empty();
+            self.ime_text.clear();
+        }
+    }
+
     pub fn clear_editor_memory(&mut self) {
         self.editors.clear();
         self.ime = TextInput::empty();
@@ -34,153 +69,114 @@ impl Ui {
     }
 
     pub fn text_edit_singleline(&mut self, text: &mut String, hint: &str) -> Response {
-        self.text_field(text, hint, 32.0, false)
+        self.text_edit(text, hint, TextEdit::singleline())
     }
 
     pub fn text_edit_multiline(&mut self, text: &mut String, hint: &str, height: f32) -> Response {
-        self.text_field(text, hint, height.max(32.0), true)
+        self.text_edit(text, hint, TextEdit::multiline(height))
     }
 
-    fn text_field(&mut self, text: &mut String, hint: &str, height: f32, multi: bool) -> Response {
-        let rect = self.allocate(self.available_width(), height);
+    // Selection is directional. Both offsets are UTF-8 grapheme boundaries.
+    pub fn selection(&self, id: u32) -> Option<(usize, usize)> {
+        self.editors.iter().find(|e| e.id == id).map(|e| (e.anchor, e.cursor))
+    }
+
+    pub fn select_text(&mut self, id: u32, anchor: usize, cursor: usize) -> bool {
+        if let Some(ed) = self.editors.iter_mut().find(|e| e.id == id) {
+            ed.anchor = ed.rows.floor(anchor);
+            ed.place(ed.rows.floor(cursor), true);
+            ed.marked.clear();
+            self.input.focus = id;
+            self.request_repaint();
+            return true;
+        }
+        false
+    }
+
+    pub fn replace_selection(&mut self, id: u32, text: &mut String, insert: &str) -> bool {
+        if let Some(ed) = self.editors.iter_mut().find(|e| e.id == id) {
+            ed.sync(text);
+            let (a, b) = rules::selection(ed.cursor, ed.anchor);
+            ed.marked.clear();
+            self.input.focus = id;
+            self.repaint = true;
+            return ed.replace(text, a, b, insert);
+        }
+        false
+    }
+
+    pub fn text_edit(&mut self, text: &mut String, hint: &str, options: TextEdit) -> Response {
+        let rect = self.allocate(self.available_width(), options.height.max(32.0));
         let mut r = self.interact(rect);
-        let area = Rect::new(rect.x + 9.0, rect.y + 6.0, rect.w - 18.0, rect.h - 12.0);
+        if r.hovered || r.held {
+            self.cursor = crate::Cursor::Text;
+        }
+        if let Some((_, action, at, len)) = self.access_edit.filter(|a| a.0 == r.id) {
+            let start = crate::ime::byte_at(text, at);
+            let end = crate::ime::byte_at(text, at.saturating_add(len));
+            if action == 4 {
+                self.select_text(r.id, start, end);
+            } else if !options.read_only {
+                let insert = self.text_input.clone();
+                r.changed = self.replace_selection(r.id, text, &insert);
+            }
+        }
+        let edge = [options.inset[0] + 9.0, options.inset[1] + 9.0];
+        let view =
+            Rect::new(rect.x + edge[0], rect.y + 6.0, (rect.w - edge[0] - edge[1]).max(1.0), rect.h - 12.0);
+        let mut area = view;
         let event = self.event();
         let mut ed = match self.editors.iter().position(|ed| ed.id == r.id) {
             Some(i) => self.editors.remove(i),
             None => Editor::new(r.id, text),
         };
         ed.sync(text);
+        options.layout(&mut ed.rows, self, text, area);
         if !r.focused || event.kind == DOWN {
             ed.marked.clear();
         }
-        if multi && self.wheel_over(rect) {
+        let spare = view.h - ed.rows.lines.len() as f32 * crate::motion::LINE_HEIGHT;
+        area.y += (spare * options.align[1]).max(0.0);
+        area.h -= area.y - view.y;
+        if options.multiline && self.scroll_wheel(r.id, rect) {
             ed.y += event.delta;
+            ed.x += event.delta_x;
         }
         if r.focused {
-            if r.held && (event.kind == DOWN || event.kind == MOVE) {
-                let row = ((event.y - area.y + ed.y).max(0.0) / LINE_HEIGHT) as usize;
-                let start = if row == 0 {
-                    0
-                } else {
-                    text.char_indices()
-                        .filter(|(_, c)| *c == '\n')
-                        .nth(row - 1)
-                        .map(|(i, _)| i + 1)
-                        .unwrap_or(text.len())
-                };
-                let line = &text[start..line_end(text, start)];
-                ed.place(start + self.cursor_at(line, event.x - area.x + ed.x), event.kind == MOVE);
+            if (r.held && matches!(event.kind, DOWN | MOVE))
+                || (self.input.released == r.id && self.input.dragged)
+            {
+                ed.pointer(self, text, area, event);
             }
-            if multi && event.kind == KEY && (event.key == UP_KEY || event.key == DOWN_KEY) {
-                let start = line_start(text, ed.cursor);
-                let x = self.measure(&text[start..ed.cursor], 14.0, false);
-                let target = if event.key == UP_KEY {
-                    line_start(text, start.saturating_sub(1))
-                } else {
-                    (line_end(text, ed.cursor) + 1).min(text.len())
-                };
-                ed.place(
-                    target + self.cursor_at(&text[target..line_end(text, target)], x),
-                    event.modifiers != 0,
-                );
+            if event.kind == KEY {
+                ed.navigate(self, text, area, event);
             }
-            r.changed = ed.edit(text, event, &self.text_input, multi, &mut self.copied);
-            if !multi && self.key(r) == ENTER {
+            let edited = ed.edit(text, event, &self.text_input, options, &mut self.copied);
+            r.changed |= edited;
+            if edited {
+                options.layout(&mut ed.rows, self, text, area);
+            }
+            if !options.multiline && self.key(r) == ENTER {
                 self.input.focus = 0;
                 r.focused = false;
             }
         }
-        self.describe(
-            r,
-            if multi { crate::access::TEXT_AREA } else { crate::access::TEXT_FIELD },
-            hint,
-            text,
-        );
+        let role = if options.multiline { crate::access::TEXT_AREA } else { crate::access::TEXT_FIELD };
+        self.describe(r, role, hint, if options.password { "" } else { text });
         self.canvas.fill(rect, 7.0, 0x10151f);
         self.outline(r);
         let clip = self.canvas.clip;
-        self.canvas.clip = clip.intersect(area);
-        self.paint_editor(&mut ed, text, hint, area, r);
+        self.canvas.clip = clip.intersect(view);
+        self.paint_editor(&mut ed, text, hint, area, r, options);
         self.canvas.clip = clip;
+        if options.multiline {
+            let full_height = ed.rows.lines.len() as f32 * crate::motion::LINE_HEIGHT;
+            self.scroll_target(r.id, rect, ed.y > 0.0, ed.y + area.h < full_height);
+        }
         if self.editors.len() >= 64 {
             self.editors.remove(0);
         }
         self.editors.push(ed);
         r
-    }
-
-    fn paint_editor(&mut self, ed: &mut Editor, text: &str, hint: &str, area: Rect, r: Response) {
-        let (a, b) = rules::selection(ed.cursor, ed.anchor);
-        // Marked text is a projection. The document and undo stack change only on commit.
-        let mut preview = String::new();
-        let (s, cursor, anchor) = if ed.marked.is_empty() {
-            (text, ed.cursor, ed.anchor)
-        } else {
-            preview.push_str(&text[..a]);
-            preview.push_str(&ed.marked);
-            preview.push_str(&text[b..]);
-            (preview.as_str(), a + ed.marked_selection.1, a + ed.marked_selection.0)
-        };
-        let (lo, hi) = rules::selection(cursor, anchor);
-        let line = line_start(s, cursor);
-        let x = self.measure(&s[line..cursor], 14.0, false);
-        let y = s[..line].chars().filter(|c| *c == '\n').count() as f32 * LINE_HEIGHT;
-        let rows = s.split('\n').count();
-        if r.focused && (r.held || matches!(self.event().kind, KEY | TEXT | MARK)) {
-            ed.y = ed.y.min(y).max(y + LINE_HEIGHT - area.h);
-            ed.x = ed.x.min(x).max(x + 2.0 - area.w).max(0.0);
-        }
-        if !r.focused {
-            ed.x = 0.0;
-        }
-        ed.y = ed.y.min(rows as f32 * LINE_HEIGHT - area.h).max(0.0);
-        let origin = area.x - ed.x;
-        let mut top = area.y - ed.y;
-        let mut start = 0;
-        for row in s.split('\n') {
-            if top >= area.y + area.h {
-                break;
-            }
-            let end = start + row.len();
-            if top + LINE_HEIGHT > area.y {
-                if r.focused && lo != hi && lo <= end && hi > start {
-                    let l = self.measure(&s[start..lo.max(start)], 14.0, false);
-                    let right = self.measure(&s[start..hi.min(end)], 14.0, false);
-                    self.canvas.fill(
-                        Rect::new(origin + l, top, (right - l).max(2.0), LINE_HEIGHT),
-                        2.0,
-                        0x285475,
-                    );
-                }
-                if !ed.marked.is_empty() && a <= end && a + ed.marked.len() > start {
-                    let l = self.measure(&s[start..a.max(start)], 14.0, false);
-                    let right = self.measure(&s[start..(a + ed.marked.len()).min(end)], 14.0, false);
-                    self.canvas.fill(Rect::new(origin + l, top + 18.0, right - l, 1.0), 0.0, ACCENT);
-                }
-                let box_rect = Rect::new(origin, top, area.w + ed.x, LINE_HEIGHT);
-                if s.is_empty() {
-                    self.canvas.text(box_rect, hint, 14.0, false, MUTED);
-                } else if !row.is_empty() {
-                    self.canvas.text(box_rect, row, 14.0, false, FG);
-                }
-            }
-            top += LINE_HEIGHT;
-            start = end + 1;
-        }
-        if r.focused {
-            let caret = Rect::new(origin + x, area.y + y - ed.y, 1.5, LINE_HEIGHT);
-            self.canvas.fill(caret, 0.0, ACCENT);
-            self.ime_text.push_str(s);
-            let mark = if ed.marked.is_empty() { 0 } else { utf16_len(&s[..a]) };
-            self.ime = TextInput {
-                owner: r.id,
-                start: utf16_len(&s[..lo]),
-                end: utf16_len(&s[..hi]),
-                marked_start: mark,
-                marked_end: mark + utf16_len(&ed.marked),
-                caret,
-            };
-        }
     }
 }

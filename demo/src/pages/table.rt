@@ -1,0 +1,156 @@
+use egui::{Column, DataTable, Heights, Slider, TableStyle, Ui};
+
+pub struct Table {
+    pub table: DataTable,
+    pub kind: u32,
+    striped: bool,
+    overline: bool,
+    resizable: bool,
+    clickable: bool,
+    pub rows: f64,
+    pub target: f64,
+    pub selected: Vec<usize>,
+    checked: bool,
+    pub reversed: bool,
+    heights: Vec<f32>,
+}
+
+const TITLES: [&str; 5] = ["Row", "Clipped text", "Expanding content", "Interaction", "Content"];
+
+fn thick(row: usize) -> bool {
+    row % 6 == 0
+}
+
+fn columns() -> Vec<Column> {
+    vec![
+        Column::new(74.0).min(60.0),
+        Column::new(150.0).min(40.0),
+        Column::new(120.0),
+        Column::new(100.0),
+        Column::fill(120.0),
+    ]
+}
+
+impl Table {
+    pub fn new() -> Self {
+        Self {
+            table: DataTable::new(columns()),
+            kind: 0,
+            striped: true,
+            overline: false,
+            resizable: true,
+            clickable: true,
+            rows: 10_000.0,
+            target: 0.0,
+            selected: Vec::new(),
+            checked: false,
+            reversed: false,
+            heights: Vec::new(),
+        }
+    }
+
+    fn count(&self) -> usize {
+        if self.kind == 0 { 20 } else { self.rows as usize }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.wrapped(|ui| {
+            ui.checkbox(&mut self.striped, "Striped");
+            ui.checkbox(&mut self.overline, "Overline some rows");
+            ui.checkbox(&mut self.resizable, "Resizable columns");
+            ui.checkbox(&mut self.clickable, "Clickable rows");
+        });
+        ui.wrapped(|ui| {
+            ui.radio_value(&mut self.kind, 0, "Few rows");
+            ui.radio_value(&mut self.kind, 1, "Thousands of equal rows");
+            ui.radio_value(&mut self.kind, 2, "Thousands of mixed rows");
+        });
+        ui.wrapped(|ui| {
+            let count = self.count();
+            let slider = Slider::new(0.0, count.max(1) as f64 - 1.0).integer().logarithmic();
+            if slider.text("Row to scroll to").show(ui, &mut self.target).changed() {
+                self.table.scroll_to(self.target as usize, None);
+            }
+            if self.kind != 0 {
+                let slider = Slider::new(0.0, 100_000.0).integer().logarithmic();
+                slider.text("Rows").show(ui, &mut self.rows);
+            }
+        });
+        ui.set_local_id(900);
+        for c in self.table.columns.iter_mut() {
+            c.resizable = self.resizable;
+        }
+        let count = self.count();
+        let reversed = self.reversed;
+        let index = |row: usize| if reversed { count - 1 - row } else { row };
+        let height = |row: usize| if thick(index(row)) { 34.0 } else { 26.0 };
+        if self.kind != 1 {
+            self.heights = (0..count).map(height).collect();
+        }
+        let chosen = &self.selected;
+        let selected = |row: usize| chosen.contains(&index(row));
+        let lines = |row: usize| index(row) % 7 == 3;
+        let style = TableStyle {
+            heights: if self.kind == 1 { Heights::Same(26.0) } else { Heights::Each(&self.heights) },
+            striped: self.striped,
+            clickable: self.clickable,
+            selected: Some(&selected),
+            overline: if self.overline { Some(&lines) } else { None },
+            ..TableStyle::new(count)
+        };
+        let area = ui.remaining();
+        let (kind, checked) = (self.kind, &mut self.checked);
+        let mut flip = false;
+        let hit = self.table.show(ui, area, &style, |ui, row, col| {
+            let Some(row) = row else {
+                ui.row(|ui| {
+                    ui.strong(TITLES[col]);
+                    if col == 0 {
+                        let r = ui.link(if reversed { "▲" } else { "▼" });
+                        ui.accessible_label(r, "Reverse the order");
+                        flip = r.clicked();
+                    }
+                });
+                return;
+            };
+            let row = index(row);
+            match col {
+                0 => {
+                    ui.paragraph(&row.to_string());
+                }
+                1 => {
+                    ui.truncated(&format!("Row {} has some long text that you may want to clip", row));
+                }
+                2 => {
+                    ui.space(11.0);
+                    ui.separator();
+                }
+                3 => {
+                    ui.checkbox(checked, "Click me");
+                }
+                _ if kind == 1 => {
+                    ui.truncated("Rows of even height");
+                }
+                _ if thick(row) => {
+                    ui.heading("Extra thick row");
+                }
+                _ => {
+                    ui.truncated("Normal row");
+                }
+            }
+        });
+        if flip {
+            self.reversed = !self.reversed;
+            ui.request_repaint();
+        }
+        if let Some((row, _)) = hit {
+            let row = if reversed { count - 1 - row } else { row };
+            match self.selected.iter().position(|r| *r == row) {
+                Some(i) => {
+                    self.selected.remove(i);
+                }
+                None => self.selected.push(row),
+            }
+        }
+    }
+}

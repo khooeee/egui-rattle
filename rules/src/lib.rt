@@ -105,3 +105,16 @@ pub fn visible_rows(first: u32, end: u32, total: u32) -> (u32, u32)
     let stop = bound(end, total);
     (bound(first, stop), stop)
 }
+
+// The center takes priority when a requested panel cannot fit.
+#[total]
+pub fn panel(span: u32, request: u32, minimum: u32, reserve: u32) -> (u32, u32)
+    ensures exact { result.0 + result.1 ≡ span }
+    ensures center { reserve ≤ span → reserve ≤ result.1 }
+    ensures panel_min { minimum + reserve ≤ span → minimum ≤ result.0 }
+    ensures kept { minimum ≤ request → request + reserve ≤ span → result.0 ≡ request }
+{
+    let wanted = if request < minimum { minimum } else { request };
+    let size = bound(wanted, scroll_limit(span, reserve));
+    (size, span - size)
+}

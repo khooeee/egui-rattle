@@ -2,13 +2,26 @@
 use egui::input::*;
 use egui::{Event, Rect, Ui};
 
+mod arrange;
+mod browser;
 mod collections;
+mod containers;
 mod demos;
 mod desktop;
+mod docking;
 mod edit;
+mod flexible;
 mod gallery;
+mod graphics;
+mod host;
+mod interactions;
 mod layout;
+mod navigation;
+mod numbers;
 mod overlays;
+mod scrolling;
+mod tables;
+mod unicode;
 mod widgets;
 
 fn width(s: &str, size: f32, _bold: bool) -> f32 {
@@ -129,17 +142,38 @@ fn trace() {
         }
         println!("trace {} {}", v[0], result);
     }
+    // Compare smart aim over symmetric, signed and fractional ranges.
+    for scale in [0.001, 1.0, 250.0] {
+        for i in -64..=64 {
+            let low = (i as f64 - 0.25) * scale;
+            let high = (i as f64 + 1.25) * scale;
+            let picked = egui::number::simplest(low, high);
+            println!("trace aim {:.8}", picked);
+        }
+    }
 }
 
 fn main() {
     trace();
+    unicode::run();
+    arrange::run();
     collections::run();
+    containers::run();
     demos::run();
     desktop::run();
+    docking::run();
     edit::run();
+    graphics::run();
+    navigation::run();
     widgets::run();
     gallery::run();
+    interactions::run();
+    host::run();
     layout::run();
+    flexible::run();
+    scrolling::run();
+    tables::run();
+    numbers::run();
     overlays::run();
     clicks();
     one_delivery();

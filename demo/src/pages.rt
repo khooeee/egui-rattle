@@ -1,0 +1,141 @@
+use egui::Ui;
+
+pub mod about;
+pub mod band;
+pub mod bezier;
+pub mod board;
+pub mod boxes;
+pub mod choices_demo;
+pub mod clipboard;
+pub mod code_editor;
+pub mod code_example;
+pub mod colors;
+pub mod completion;
+pub mod container;
+pub mod cursors;
+pub mod events;
+pub mod files;
+pub mod font_book;
+pub mod frame;
+pub mod gallery;
+pub mod grids;
+pub mod highlighting;
+pub mod history;
+pub mod ids;
+pub mod inputs;
+pub mod layouts;
+pub mod manual;
+pub mod misc;
+pub mod modals;
+pub mod painting;
+pub mod panels;
+pub mod parts;
+pub mod popups;
+pub mod scene;
+pub mod screenshot;
+pub mod scrolling;
+pub mod sliders;
+pub mod strings;
+pub mod strip;
+pub mod svg;
+pub mod table;
+pub mod tessellation;
+pub mod text_edit;
+pub mod text_layout;
+pub mod text_samples;
+pub mod tooltips;
+pub mod touch;
+pub mod tree;
+pub mod undo;
+pub mod viewport;
+pub mod window_options;
+pub mod windows;
+
+// Pages keep their state when hidden, moved or reopened.
+pub struct Pages {
+    pub band: band::Band,
+    pub bezier: bezier::Bezier,
+    pub code_editor: code_editor::CodeEditor,
+    pub code_example: code_example::CodeExample,
+    pub completion: completion::Completion,
+    pub strings: strings::Strings,
+    pub board: board::Board,
+    pub viewport: viewport::Viewport,
+    pub font_book: font_book::FontBook,
+    pub frame: frame::FrameDemo,
+    pub container: container::Container,
+    pub misc: misc::Misc,
+    pub modals: modals::Modals,
+    pub touch: touch::Touch,
+    pub painting: painting::Painting,
+    pub panels: panels::Panels,
+    pub popups: popups::Popups,
+    pub scene: scene::SceneDemo,
+    pub screenshot: screenshot::Screenshot,
+    pub scrolling: scrolling::Scrolling,
+    pub sliders: sliders::Sliders,
+    pub table: table::Table,
+    pub text_edit: text_edit::TextEditDemo,
+    pub text_layout: text_layout::TextLayoutDemo,
+    pub tooltips: tooltips::Tooltips,
+    pub undo: undo::UndoDemo,
+    pub gallery: gallery::Gallery,
+    pub window_options: window_options::WindowOptions,
+    pub clipboard: clipboard::Clipboard,
+    pub grids: grids::Grids,
+    pub ids: ids::Ids,
+    pub events: events::Events,
+    pub inputs: inputs::Inputs,
+    pub layouts: layouts::Layouts,
+    pub manual: manual::Manual,
+    pub svg: svg::Svg,
+    pub tessellation: tessellation::Tessellation,
+    pub windows: windows::Windows,
+    pub files: files::Files,
+}
+
+impl Pages {
+    pub fn new() -> Self {
+        Self {
+            band: band::Band::new(),
+            bezier: bezier::Bezier::new(),
+            code_editor: code_editor::CodeEditor::new(),
+            code_example: code_example::CodeExample::new(),
+            completion: completion::Completion::new(),
+            strings: strings::Strings::new(),
+            board: board::Board::new(),
+            viewport: viewport::Viewport::new(),
+            font_book: font_book::FontBook::new(),
+            frame: frame::FrameDemo::new(),
+            container: container::Container::new(),
+            misc: misc::Misc::new(),
+            modals: modals::Modals::new(),
+            touch: touch::Touch::new(),
+            painting: painting::Painting::new(),
+            panels: panels::Panels::new(),
+            popups: popups::Popups::new(),
+            scene: scene::SceneDemo::new(),
+            screenshot: screenshot::Screenshot::new(),
+            scrolling: scrolling::Scrolling::new(),
+            sliders: sliders::Sliders::new(),
+            table: table::Table::new(),
+            text_edit: text_edit::TextEditDemo::new(),
+            text_layout: text_layout::TextLayoutDemo::new(),
+            tooltips: tooltips::Tooltips::new(),
+            undo: undo::UndoDemo::new(),
+            gallery: gallery::Gallery::new(),
+            window_options: window_options::WindowOptions::new(),
+            clipboard: clipboard::Clipboard::new(),
+            grids: grids::Grids::new(),
+            ids: ids::Ids::new(),
+            events: events::Events::new(),
+            inputs: inputs::Inputs::new(),
+            layouts: layouts::Layouts::new(),
+            manual: manual::Manual::new(),
+            svg: svg::Svg::new(),
+            tessellation: tessellation::Tessellation::new(),
+            windows: windows::Windows::new(),
+            files: files::Files::new(),
+        }
+    }
+}

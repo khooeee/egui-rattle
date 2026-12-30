@@ -1,0 +1,147 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Direction, Event, Frame, Grid, Layout, Rect, Rgba, ScrollArea, Shape, TextLayout, Ui};
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.01
+}
+
+fn directions() {
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    let area = Rect::new(10.0, 10.0, 200.0, 100.0);
+    let mut placed = Vec::new();
+    for direction in [Direction::RightToLeft, Direction::BottomUp] {
+        ui.scope(area, Layout::new(direction), |ui| {
+            placed.push(ui.allocate(40.0, 20.0));
+            placed.push(ui.allocate(40.0, 20.0));
+        });
+    }
+    assert!(near(placed[0].x, 170.0) && near(placed[1].x, 122.0));
+    assert!(near(placed[2].y, 90.0) && near(placed[3].y, 62.0));
+    // The third box moves to a new row beneath the tallest one so far.
+    let mut row = Vec::new();
+    let used = ui.scope(area, Layout::wrapped().line(20.0), |ui| {
+        for h in [20.0, 34.0, 20.0] {
+            row.push(ui.allocate(90.0, h));
+        }
+    });
+    assert!(near(row[2].x, 10.0) && near(row[2].y, 52.0));
+    assert!(near(used.w, 188.0) && near(used.h, 62.0));
+    let middle = ui.scope(area, Layout::down().aligned(0.5), |ui| {
+        ui.allocate(50.0, 10.0);
+    });
+    assert!(near(middle.x, 85.0));
+    ui.end();
+}
+
+fn frames() {
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    let frame = Frame { outer: 3.0, inner: 7.0, fill: Rgba::rgb(0x224466), ..Frame::new() };
+    let border = frame.show(&mut ui, |ui| {
+        ui.canvas.fill(Rect::new(0.0, 0.0, 4.0, 4.0), 0.0, 0x111111);
+        ui.allocate(50.0, 20.0);
+    });
+    assert!(near(border.x, 3.0) && near(border.w, 64.0) && near(border.h, 34.0));
+    // The backdrop is painted first even though it is measured last.
+    let boxes: Vec<f32> = ui
+        .canvas
+        .shapes
+        .iter()
+        .filter_map(|s| if let Shape::Box(d) = s { Some(d.rect.w) } else { None })
+        .collect();
+    assert_eq!(boxes, vec![64.0, 4.0]);
+    let next = ui.allocate(10.0, 10.0);
+    assert!(near(next.y, 48.0));
+    ui.end();
+}
+
+fn paragraphs() {
+    let mut ui = Ui::new(width);
+    let text = "one two three four five six";
+    let mut t = TextLayout::body();
+    ui.begin(Rect::new(0.0, 0.0, 70.0, 300.0), Event::at(PAINT, 0.0, 0.0), "");
+    let lines = ui.text_rows(text, 70.0, &t);
+    let parts: Vec<&str> = lines.iter().map(|l| &text[l.0..l.1]).collect();
+    assert_eq!(parts, vec!["one two", "three four", "five six"]);
+    t.max_rows = 2;
+    ui.text_block(text, &t);
+    let last = ui.canvas.shapes.iter().rev().find_map(|s| match s {
+        Shape::Styled(_, s, _, _) | Shape::Text(_, s, _, _) => Some(s.clone()),
+        _ => None,
+    });
+    assert_eq!(last.as_deref(), Some("three fou…"));
+    t.anywhere = true;
+    assert_eq!(ui.text_rows("abcdefghijklmno", 70.0, &t).len(), 2);
+    ui.end();
+}
+
+fn grids() {
+    let mut ui = Ui::new(width);
+    let mut cells = Vec::new();
+    for _ in 0..2 {
+        cells.clear();
+        ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+        Grid { gap: [10.0, 4.0], ..Grid::new(2) }.show(&mut ui, 2, |ui, row, col| {
+            let size = [[30.0, 10.0], [50.0, 25.0]][row];
+            cells.push(ui.allocate(size[col], 20.0 + 10.0 * row as f32));
+        });
+        ui.end();
+    }
+    // The second column starts after the widest cell in the first.
+    assert!(near(cells[1].x, 60.0) && near(cells[3].x, 60.0));
+    assert!(near(cells[2].y, 24.0));
+    assert!(!ui.repaint);
+}
+
+fn area_frame(ui: &mut Ui, area: &mut ScrollArea, e: Event) -> Vec<Rect> {
+    let mut rects = Vec::new();
+    ui.begin(screen(), e, "");
+    area.show(ui, Rect::new(0.0, 0.0, 200.0, 100.0), |ui| {
+        for i in 0..10 {
+            let r = ui.button(&format!("Row {}", i));
+            rects.push(r.rect);
+        }
+    });
+    ui.end();
+    rects
+}
+
+fn areas() {
+    let mut ui = Ui::new(width);
+    let mut area = ScrollArea::wide(500.0);
+    area_frame(&mut ui, &mut area, Event::at(PAINT, 0.0, 0.0));
+    assert!(ui.repaint);
+    area_frame(&mut ui, &mut area, Event::at(PAINT, 0.0, 0.0));
+    assert!(!ui.repaint);
+    assert!(near(area.content[0], 500.0) && near(area.content[1], 372.0));
+    let mut wheel = Event::at(WHEEL, 50.0, 50.0);
+    wheel.delta_x = 40.0;
+    area_frame(&mut ui, &mut area, wheel);
+    assert_eq!(area.offset, [40.0, 0.0]);
+    wheel.delta_x = 0.0;
+    wheel.delta = 900.0;
+    area_frame(&mut ui, &mut area, wheel);
+    assert!(near(area.offset[1], area.limit(1)) && near(area.limit(1), 284.0));
+    area.offset = [0.0; 2];
+    area_frame(&mut ui, &mut area, Event::at(PAINT, 0.0, 0.0));
+    // Two scroll bars come first. Tab then reaches rows outside the view.
+    let mut key = Event::at(KEY, 0.0, 0.0);
+    key.key = TAB;
+    for _ in 0..7 {
+        area_frame(&mut ui, &mut area, key);
+    }
+    let rects = area_frame(&mut ui, &mut area, Event::at(PAINT, 0.0, 0.0));
+    assert!(area.offset[1] > 80.0);
+    assert!(rects[4].y >= 0.0 && rects[4].y + rects[4].h <= 88.0);
+}
+
+pub fn run() {
+    directions();
+    frames();
+    paragraphs();
+    grids();
+    areas();
+    println!("Directions, frames, paragraphs, grids and scroll areas passed");
+}

@@ -1,0 +1,90 @@
+use crate::lorem::{LOREM, LOREM_LONG};
+use egui::{Rect, TextEdit, Ui, Window};
+
+pub struct Windows {
+    pub windows: Vec<Window>,
+    text: String,
+    size: [f32; 2],
+}
+
+const TITLES: [&str; 6] = [
+    "Auto-sized",
+    "Resizable with scrolling",
+    "Resizable with a scrolling part",
+    "Resizable without scrolling",
+    "Resizable with a text field",
+    "Freely resized",
+];
+
+impl Windows {
+    pub fn new() -> Self {
+        let mut windows = Vec::new();
+        for i in 0..6u32 {
+            let (col, row) = ((i % 2) as f32, (i / 2) as f32);
+            let r = Rect::new(240.0 + col * 330.0, 170.0 + row * 60.0, 320.0, 300.0);
+            windows.push(Window::new(0x30010 + i, r));
+        }
+        windows[0].auto_size = true;
+        windows[1].scroll = [false, true];
+        windows[5].rect.w = 250.0;
+        windows[5].rect.h = 170.0;
+        for w in windows.iter_mut().skip(2) {
+            w.open = false;
+        }
+        Self { windows, text: String::from(LOREM_LONG), size: [260.0, 90.0] }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.paragraph("Open the windows and resize them. Each one treats its contents differently.");
+        for (i, w) in self.windows.iter_mut().enumerate() {
+            ui.checkbox(&mut w.open, TITLES[i]);
+        }
+        if ui.button("Reset").clicked() {
+            *self = Self::new();
+        }
+        for i in 0..6 {
+            let mut w = self.windows.remove(i);
+            w.show(ui, TITLES[i], |ui| self.contents(ui, i));
+            self.windows.insert(i, w);
+        }
+    }
+
+    fn contents(&mut self, ui: &mut Ui, i: usize) {
+        match i {
+            0 => {
+                ui.paragraph("This window sizes itself to its contents.");
+                ui.strong("Resize this area:");
+                ui.resizable(&mut self.size, [80.0, 40.0], |ui| {
+                    ui.paragraph(LOREM);
+                });
+                ui.strong("Resize the area above!");
+            }
+            1 => {
+                ui.paragraph("This window has a scroll area. You can shrink it to any size.");
+                ui.separator();
+                ui.paragraph(LOREM_LONG);
+            }
+            2 => {
+                ui.paragraph("Only a part of this window scrolls:");
+                ui.separator();
+                ui.scrolled(|ui| {
+                    ui.paragraph(LOREM_LONG);
+                    ui.paragraph(LOREM_LONG);
+                });
+            }
+            3 => {
+                ui.paragraph("This window has no scroll area. Contents that do not fit are cut off.");
+                ui.separator();
+                ui.paragraph(LOREM);
+            }
+            4 => {
+                ui.paragraph("A widget can fill the rest of the window.");
+                let height = ui.available_height();
+                ui.text_edit(&mut self.text, "Type here", TextEdit::multiline(height));
+            }
+            _ => {
+                ui.paragraph("This window has empty space that you can resize freely.");
+            }
+        }
+    }
+}

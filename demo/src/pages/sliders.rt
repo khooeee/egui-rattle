@@ -1,0 +1,124 @@
+use super::parts::choices;
+use egui::{Clamping, Drag, Handle, Slider, Ui};
+
+pub struct Sliders {
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub logarithmic: bool,
+    clamping: u32,
+    smart_aim: bool,
+    step: f64,
+    use_steps: bool,
+    pub integer: u32,
+    vertical: u32,
+    trailing: bool,
+    handle: u32,
+    aspect: f32,
+}
+
+impl Sliders {
+    pub fn new() -> Self {
+        Self {
+            value: 10.0,
+            min: 0.0,
+            max: 10000.0,
+            logarithmic: true,
+            clamping: 2,
+            smart_aim: true,
+            step: 10.0,
+            use_steps: false,
+            integer: 1,
+            vertical: 0,
+            trailing: false,
+            handle: 0,
+            aspect: 0.5,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        ui.scrolled(|ui| self.contents(ui));
+    }
+
+    fn contents(&mut self, ui: &mut Ui) {
+        ui.weak("Click a slider’s value to type a number.");
+        let integer = self.integer == 0;
+        let (low, high) = if integer {
+            (i32::MIN as f64, i32::MAX as f64)
+        } else if self.logarithmic {
+            (f64::NEG_INFINITY, f64::INFINITY)
+        } else {
+            (-1e5, 1e5)
+        };
+        self.min = self.min.clamp(low, high);
+        self.max = self.max.clamp(low, high);
+        let shared = Slider {
+            smart_aim: self.smart_aim,
+            trailing_fill: self.trailing,
+            handle: if self.handle == 0 { Handle::Circle } else { Handle::Rect(self.aspect) },
+            length: 200.0,
+            ..Slider::new(low, high)
+        };
+        let slider = Slider {
+            min: self.min,
+            max: self.max,
+            integer,
+            logarithmic: self.logarithmic,
+            clamping: [Clamping::Never, Clamping::Edits, Clamping::Always][self.clamping as usize],
+            step: if self.use_steps { self.step } else { 0.0 },
+            vertical: self.vertical == 1,
+            text: if integer { "Integer slider" } else { "Decimal slider" },
+            ..shared
+        };
+        slider.show(ui, &mut self.value);
+        ui.set_local_id(900);
+        if ui.button("Assign PI").clicked() {
+            self.value = std::f64::consts::PI;
+        }
+        ui.separator();
+        ui.strong("Range");
+        let ends = Slider { logarithmic: true, integer, ..shared };
+        ends.text("Left end").show(ui, &mut self.min);
+        ends.text("Right end").show(ui, &mut self.max);
+        ui.separator();
+        ui.checkbox(&mut self.trailing, "Fill the track up to the handle");
+        ui.row(|ui| {
+            ui.label("Handle");
+            choices(ui, &mut self.handle, &["Circle", "Rectangle"]);
+            if self.handle == 1 {
+                let r = ui.drag_f32(&mut self.aspect, Drag::range(0.1, 3.0).speed(0.01));
+                ui.accessible_label(r, "Aspect ratio");
+            }
+        });
+        ui.row(|ui| {
+            ui.checkbox(&mut self.use_steps, "Use steps");
+            if self.use_steps {
+                let r = Drag::range(0.0, 1e6).show(ui, &mut self.step);
+                ui.accessible_label(r, "Step");
+            }
+        });
+        ui.set_local_id(1000);
+        ui.row(|ui| {
+            ui.label("Type");
+            ui.radio_value(&mut self.integer, 0, "Integer");
+            ui.radio_value(&mut self.integer, 1, "Decimal");
+        });
+        ui.row(|ui| {
+            ui.label("Orientation");
+            ui.radio_value(&mut self.vertical, 0, "Horizontal");
+            ui.radio_value(&mut self.vertical, 1, "Vertical");
+        });
+        ui.checkbox(&mut self.logarithmic, "Logarithmic");
+        ui.weak("Useful for a huge range, such as zero to a million. The range can include infinity.");
+        ui.row(|ui| {
+            ui.label("Clamping");
+            choices(ui, &mut self.clamping, &["Never", "Edits", "Always"]);
+        });
+        ui.weak("Never accepts any number. Edits limits only what you enter. Always also limits the current value.");
+        ui.checkbox(&mut self.smart_aim, "Smart aim");
+        ui.weak("Prefers round values while dragging, so you are more likely to hit 250 than 247.23.");
+        if ui.button("Reset").clicked() {
+            *self = Self::new();
+        }
+    }
+}
