@@ -1,0 +1,136 @@
+use crate::width;
+use egui::input::*;
+use egui::*;
+
+fn screen() -> Rect {
+    Rect::new(0.0, 0.0, 400.0, 300.0)
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Fruit {
+    Apple,
+    Pear,
+}
+
+fn choices() {
+    let mut ui = Ui::new(width);
+    let mut fruit = Fruit::Apple;
+    let mut count = 250u8;
+    let mut signed = -3i32;
+    let mut on = false;
+    for (kind, x, y) in [(PAINT, 0.0, 0.0), (DOWN, 5.0, 45.0), (UP, 5.0, 45.0)] {
+        ui.begin(screen(), Event::at(kind, x, y), "");
+        ui.radio_value(&mut fruit, Fruit::Apple, "Apple");
+        ui.radio_value(&mut fruit, Fruit::Pear, "Pear");
+        on ^= ui.selectable_label(on, "Bold").clicked();
+        ui.end();
+    }
+    assert_eq!(fruit, Fruit::Pear);
+    assert!(!on);
+    // Whole numbers stay inside the limits of their type.
+    for _ in 0..9 {
+        for (id, key) in [(1, RIGHT), (2, LEFT)] {
+            let mut e = Event::at(KEY, 0.0, 0.0);
+            e.key = key;
+            ui.begin(screen(), e, "");
+            ui.focus(id);
+            ui.drag_number(&mut count, Drag::new());
+            ui.drag_number(&mut signed, Drag::new());
+            ui.end();
+        }
+    }
+    assert_eq!(count, 255);
+    assert!(signed < -3 && signed >= -12);
+}
+
+fn regions() {
+    let mut ui = Ui::new(width);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    let (mut left, mut right, mut hidden) = (0.0, 0.0, 0.0);
+    ui.sides(
+        |ui| left = ui.button("Left").rect.x,
+        |ui| {
+            let last = ui.button("Save").rect;
+            right = last.x + last.w;
+            assert!(ui.button("Cancel").rect.x < last.x);
+        },
+    );
+    assert!(left == 0.0 && right == 400.0);
+    let nodes = ui.accessibility.len();
+    ui.invisible(|ui| hidden = ui.button("Later").rect.h);
+    assert!(hidden == 30.0 && ui.accessibility.len() == nodes && ui.enabled);
+    assert_eq!(ui.allocate(1.0, 1.0).y, 76.0);
+    let region = ui.remaining();
+    let used = ui.scope(region, Layout::down(), |ui| {
+        ui.min_size(120.0, 40.0);
+        ui.allocate(10.0, 10.0);
+    });
+    assert!(used.w == 120.0 && used.h == 40.0);
+}
+
+fn rows() {
+    let mut ui = Ui::new(width);
+    let mut area = ScrollArea::new();
+    area.grab_content = true;
+    let mut shown = 0..0;
+    let mut by = 0.0;
+    let mut send = |ui: &mut Ui, area: &mut ScrollArea, e: Event, by: &mut f32| {
+        ui.begin(screen(), e, "");
+        area.show_rows(ui, Rect::new(0.0, 0.0, 200.0, 100.0), 12.0, 1000, |ui, range| {
+            shown = range.clone();
+            for i in range {
+                ui.allocate(50.0, 12.0);
+                if i == 0 {
+                    assert_eq!(ui.remaining().y, 20.0 - 0.0);
+                }
+            }
+            if *by != 0.0 {
+                ui.scroll_by([0.0, *by]);
+                *by = 0.0;
+            }
+        });
+        ui.end();
+        shown.clone()
+    };
+    let paint = |time| {
+        let mut e = Event::at(PAINT, 0.0, 0.0);
+        e.time_ms = time;
+        e
+    };
+    assert_eq!(send(&mut ui, &mut area, paint(0), &mut by), 0..5);
+    assert_eq!(area.content[1], 1000.0 * 20.0 - 8.0);
+    by = 400.0;
+    send(&mut ui, &mut area, paint(0), &mut by);
+    assert_eq!(area.offset[1], 400.0);
+    assert_eq!(send(&mut ui, &mut area, paint(0), &mut by), 20..25);
+    // Drag the content itself.
+    send(&mut ui, &mut area, Event::at(DOWN, 50.0, 50.0), &mut by);
+    send(&mut ui, &mut area, Event::at(MOVE, 50.0, 30.0), &mut by);
+    assert_eq!(area.offset[1], 420.0);
+    send(&mut ui, &mut area, Event::at(UP, 50.0, 30.0), &mut by);
+    // Glide there, and stop when the user scrolls.
+    area.animated = true;
+    by = 200.0;
+    send(&mut ui, &mut area, paint(1000), &mut by);
+    assert_eq!(area.offset[1], 420.0);
+    send(&mut ui, &mut area, paint(1100), &mut by);
+    assert_eq!(area.offset[1], 520.0);
+    send(&mut ui, &mut area, paint(1200), &mut by);
+    assert_eq!(area.offset[1], 620.0);
+    by = 200.0;
+    send(&mut ui, &mut area, paint(2000), &mut by);
+    let mut wheel = Event::at(WHEEL, 50.0, 50.0);
+    wheel.delta = 10.0;
+    wheel.time_ms = 2050;
+    send(&mut ui, &mut area, wheel, &mut by);
+    let stopped = area.offset[1];
+    send(&mut ui, &mut area, paint(2200), &mut by);
+    assert!(stopped == area.offset[1] && stopped < 700.0);
+}
+
+pub fn run() {
+    choices();
+    regions();
+    rows();
+    println!("Choices, number types, row sides and scrolling helpers passed");
+}

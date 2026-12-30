@@ -14,6 +14,7 @@ mod extras;
 mod flexible;
 mod gallery;
 mod graphics;
+mod helpers;
 mod host;
 mod interactions;
 mod keyboard;
@@ -179,6 +180,7 @@ fn main() {
     long_text::run();
     extras::run();
     flexible::run();
+    helpers::run();
     picking::run();
     scrolling::run();
     style::run();

@@ -60,15 +60,15 @@ impl FrameDemo {
             let points = Drag { suffix: " pt", ..Drag::range(0.0, 64.0).speed(0.25) };
             let offset = Drag { suffix: " pt", ..Drag::range(-64.0, 64.0).speed(0.25) };
             let r = match row {
-                0 => ui.drag_f32(&mut f.inner, points),
-                1 => ui.drag_f32(&mut f.outer, points),
-                2 => ui.drag_f32(&mut f.radius, points),
+                0 => ui.drag_number(&mut f.inner, points),
+                1 => ui.drag_number(&mut f.outer, points),
+                2 => ui.drag_number(&mut f.radius, points),
                 3 => ui.color_edit(&mut f.fill, true),
                 4 => return stroke_edit(ui, &mut f.stroke, "Stroke"),
-                5 => ui.drag_f32(&mut s.offset[0], offset),
-                6 => ui.drag_f32(&mut s.offset[1], offset),
-                7 => ui.drag_f32(&mut s.blur, points),
-                8 => ui.drag_f32(&mut s.spread, points),
+                5 => ui.drag_number(&mut s.offset[0], offset),
+                6 => ui.drag_number(&mut s.offset[1], offset),
+                7 => ui.drag_number(&mut s.blur, points),
+                8 => ui.drag_number(&mut s.spread, points),
                 _ => ui.color_edit(&mut s.color, true),
             };
             ui.accessible_label(r, NAMES[row]);

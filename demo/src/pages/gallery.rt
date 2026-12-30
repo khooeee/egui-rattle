@@ -81,7 +81,7 @@ impl Gallery {
                 if self.visible {
                     let r = ui.checkbox(&mut self.enabled, "Interactive");
                     ui.tooltip(r, "Uncheck to see how the widgets look when disabled.");
-                    let r = ui.drag_f32(&mut self.opacity, Drag::range(0.0, 1.0).speed(0.01));
+                    let r = ui.drag_number(&mut self.opacity, Drag::range(0.0, 1.0).speed(0.01));
                     ui.accessible_label(r, "Opacity");
                     ui.tooltip(r, "Reduce this value to make the widgets semi-transparent.");
                     ui.label("Opacity");

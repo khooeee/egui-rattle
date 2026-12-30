@@ -26,8 +26,10 @@ impl Manual {
         const NAMES: [[&str; 2]; 2] = [["Position x", "Position y"], ["Width", "Height"]];
         Grid::new(2).show(ui, 2, |ui, row, col| {
             let value = if row == 0 { &mut self.offset[col] } else { &mut self.size[col] };
-            let r = ui
-                .slider_f32(value, Slider { length: 120.0, ..Slider::new(0.0, 400.0).text(NAMES[row][col]) });
+            let r = ui.slide_number(
+                value,
+                Slider { length: 120.0, ..Slider::new(0.0, 400.0).text(NAMES[row][col]) },
+            );
             ui.accessible_label(r, NAMES[row][col]);
         });
         let at = Rect::new(origin.x + self.offset[0], origin.y + self.offset[1], self.size[0], self.size[1]);

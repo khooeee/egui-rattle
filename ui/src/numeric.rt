@@ -1,0 +1,55 @@
+use crate::{Drag, Response, Slider, Ui};
+
+// Any number that a field or slider can edit.
+pub trait Number: Copy {
+    const WHOLE: bool;
+    const LIMITS: [f64; 2];
+    fn wide(self) -> f64;
+    fn narrow(value: f64) -> Self;
+}
+
+macro_rules! numbers {
+    ($($kind:ty: $whole:literal),*) => {$(
+        impl Number for $kind {
+            const WHOLE: bool = $whole;
+            const LIMITS: [f64; 2] = [<$kind>::MIN as f64, <$kind>::MAX as f64];
+            fn wide(self) -> f64 {
+                self as f64
+            }
+            fn narrow(value: f64) -> Self {
+                value as $kind
+            }
+        }
+    )*};
+}
+
+numbers!(f32: false, f64: false, i8: true, i16: true, i32: true, i64: true, isize: true,
+    u8: true, u16: true, u32: true, u64: true, usize: true);
+
+impl Ui {
+    // Whole number types only hold whole numbers within their own limits.
+    pub fn drag_number<T: Number>(&mut self, value: &mut T, options: Drag) -> Response {
+        let mut options = options;
+        if T::WHOLE {
+            options.integer = true;
+            options.min = options.min.max(T::LIMITS[0]);
+            options.max = options.max.min(T::LIMITS[1]);
+        }
+        let mut wide = value.wide();
+        let r = options.show(self, &mut wide);
+        if r.changed() {
+            *value = T::narrow(wide);
+        }
+        r
+    }
+
+    pub fn slide_number<T: Number>(&mut self, value: &mut T, options: Slider) -> Response {
+        let options = Slider { integer: options.integer || T::WHOLE, ..options };
+        let mut wide = value.wide();
+        let r = options.show(self, &mut wide);
+        if r.changed() {
+            *value = T::narrow(wide);
+        }
+        r
+    }
+}

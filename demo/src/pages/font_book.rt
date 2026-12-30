@@ -67,7 +67,8 @@ impl FontBook {
 
     pub fn show(&mut self, ui: &mut Ui) {
         ui.row(|ui| {
-            let r = ui.drag_f32(&mut self.size, Drag { suffix: " pt", ..Drag::range(8.0, 64.0).speed(0.2) });
+            let r =
+                ui.drag_number(&mut self.size, Drag { suffix: " pt", ..Drag::range(8.0, 64.0).speed(0.2) });
             ui.accessible_label(r, "Size");
             choices(ui, &mut self.style, &STYLES);
         });

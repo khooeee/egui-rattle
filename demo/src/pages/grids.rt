@@ -28,8 +28,8 @@ impl Grids {
     }
 
     fn contents(&mut self, ui: &mut Ui) {
-        ui.slider_f32(&mut self.min, Slider::new(0.0, 400.0).text("Minimum column width"));
-        ui.slider_f32(&mut self.max, Slider::new(0.0, 400.0).text("Maximum column width"));
+        ui.slide_number(&mut self.min, Slider::new(0.0, 400.0).text("Minimum column width"));
+        ui.slide_number(&mut self.max, Slider::new(0.0, 400.0).text("Maximum column width"));
         Slider::new(0.0, 5.0).integer().text("Columns").show(ui, &mut self.columns);
         Slider::new(0.0, 20.0).integer().text("Rows").show(ui, &mut self.rows);
         ui.separator();

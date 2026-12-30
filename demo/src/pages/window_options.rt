@@ -137,9 +137,9 @@ impl WindowOptions {
                     });
                     ui.row(|ui| {
                         ui.label("Offset");
-                        let r = ui.drag_f32(&mut self.offset[0], Drag::new());
+                        let r = ui.drag_number(&mut self.offset[0], Drag::new());
                         ui.accessible_label(r, "Offset x");
-                        let r = ui.drag_f32(&mut self.offset[1], Drag::new());
+                        let r = ui.drag_number(&mut self.offset[1], Drag::new());
                         ui.accessible_label(r, "Offset y");
                     });
                 });

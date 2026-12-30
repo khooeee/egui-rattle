@@ -80,7 +80,7 @@ impl TextLayoutDemo {
                 choices(ui, &mut self.overflow, &["None", "…", "—", "-"]);
             }
             3 => {
-                let r = ui.drag_f32(&mut self.spacing, Drag::range(-2.0, 20.0).speed(0.05));
+                let r = ui.drag_number(&mut self.spacing, Drag::range(-2.0, 20.0).speed(0.05));
                 ui.accessible_label(r, NAMES[3]);
             }
             4 => {
@@ -90,7 +90,7 @@ impl TextLayoutDemo {
                 }
                 if custom == 1 {
                     let options = Drag { suffix: " pt", ..Drag::range(8.0, 80.0).speed(0.2) };
-                    let r = ui.drag_f32(&mut self.line_height, options);
+                    let r = ui.drag_number(&mut self.line_height, options);
                     ui.accessible_label(r, NAMES[4]);
                 }
             }

@@ -194,14 +194,3 @@ impl<'a> Slider<'a> {
         }
     }
 }
-
-impl Ui {
-    pub fn slider_f32(&mut self, value: &mut f32, options: Slider) -> Response {
-        let mut wide = *value as f64;
-        let r = options.show(self, &mut wide);
-        if r.changed() {
-            *value = wide as f32;
-        }
-        r
-    }
-}

@@ -86,7 +86,7 @@ impl Sliders {
             ui.label("Handle");
             choices(ui, &mut self.handle, &["Circle", "Rectangle"]);
             if self.handle == 1 {
-                let r = ui.drag_f32(&mut self.aspect, Drag::range(0.1, 3.0).speed(0.01));
+                let r = ui.drag_number(&mut self.aspect, Drag::range(0.1, 3.0).speed(0.01));
                 ui.accessible_label(r, "Aspect ratio");
             }
         });

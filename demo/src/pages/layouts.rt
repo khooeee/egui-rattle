@@ -54,7 +54,7 @@ impl Layouts {
             ui.tooltip(r, "Start a new row or column when the next widget does not fit");
             if self.wrap {
                 let name = if direction.horizontal() { "Row height" } else { "Column width" };
-                ui.slider_f32(&mut self.line, Slider::new(0.0, 200.0).text(name));
+                ui.slide_number(&mut self.line, Slider::new(0.0, 200.0).text(name));
             }
         });
         ui.set_local_id(900);

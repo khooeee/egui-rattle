@@ -93,7 +93,7 @@ impl Scrolling {
         });
         let end = self.list.limit(1);
         ui.row(|ui| {
-            let r = ui.drag_f32(&mut self.offset, Drag { suffix: " pt", ..Drag::range(0.0, 1e6) });
+            let r = ui.drag_number(&mut self.offset, Drag { suffix: " pt", ..Drag::range(0.0, 1e6) });
             ui.accessible_label(r, "Offset");
             if r.changed() {
                 self.list.offset[1] = self.offset.min(end);
@@ -107,7 +107,7 @@ impl Scrolling {
         });
         ui.row(|ui| {
             ui.label("Scroll by");
-            let r = ui.drag_f32(&mut self.delta, Drag { suffix: " pt", ..Drag::new() });
+            let r = ui.drag_number(&mut self.delta, Drag { suffix: " pt", ..Drag::new() });
             ui.accessible_label(r, "Distance");
             if ui.button("Down").clicked() {
                 self.list.offset[1] = (self.list.offset[1] + self.delta).clamp(0.0, end);

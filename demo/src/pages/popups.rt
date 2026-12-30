@@ -108,7 +108,7 @@ impl Popups {
         ui.row(|ui| {
             let slot = ui.allocate(150.0, 30.0);
             ui.panel(slot, |ui| ui.label("Gap"));
-            let r = ui.drag_f32(&mut self.gap, Drag { suffix: " pt", ..Drag::range(-50.0, 50.0) });
+            let r = ui.drag_number(&mut self.gap, Drag { suffix: " pt", ..Drag::range(-50.0, 50.0) });
             ui.accessible_label(r, "Gap");
         });
         ui.row(|ui| {

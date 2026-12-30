@@ -30,14 +30,14 @@ impl Band {
                 }
                 let unit = Drag::range(0.0, 1.0).speed(0.01);
                 let r = match row {
-                    0 => ui.drag_f32(&mut self.angle, Drag { suffix: " rad", ..Drag::new().speed(0.01) }),
+                    0 => ui.drag_number(&mut self.angle, Drag { suffix: " rad", ..Drag::new().speed(0.01) }),
                     1 => {
                         let options = Drag { suffix: " rad/s", ..Drag::range(0.0, 10.0).speed(0.05) };
-                        ui.drag_f32(&mut self.speed, options)
+                        ui.drag_number(&mut self.speed, options)
                     }
-                    2 => ui.drag_f32(&mut self.fill, unit),
-                    3 => ui.drag_f32(&mut self.outline, unit),
-                    4 => ui.drag_f32(&mut self.width, Drag::range(0.0, 10.0).speed(0.1)),
+                    2 => ui.drag_number(&mut self.fill, unit),
+                    3 => ui.drag_number(&mut self.outline, unit),
+                    4 => ui.drag_number(&mut self.width, Drag::range(0.0, 10.0).speed(0.1)),
                     _ => {
                         ui.row(|ui| {
                             choices(ui, &mut self.kind, &["Inside", "Middle", "Outside"]);
