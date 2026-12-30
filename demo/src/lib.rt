@@ -27,6 +27,7 @@ pub struct Gallery {
     pub animate: bool,
     clock: u32,
     notebook: notebook::Notebook,
+    logo: egui::Texture,
 }
 
 impl Gallery {
@@ -51,6 +52,7 @@ impl Gallery {
             animate: false,
             clock: 0,
             notebook: notebook::Notebook::new(),
+            logo: art::logo(),
         }
     }
 
@@ -88,7 +90,7 @@ impl Gallery {
     }
 
     fn header(&mut self, ui: &mut Ui, r: Rect) {
-        art::mark(ui, Rect::new(r.x, 22.0, 44.0, 44.0));
+        art::mark(ui, Rect::new(r.x, 22.0, 44.0, 44.0), &self.logo);
         let x = r.x + 57.0;
         ui.canvas.text(Rect::new(x, 18.0, 201.0, 30.0), "Widget gallery", 22.0, true, FG);
         if r.w >= 572.0 {

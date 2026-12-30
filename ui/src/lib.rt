@@ -3,6 +3,8 @@
 mod collections;
 mod document;
 mod edit;
+mod graphics;
+pub use graphics::{Span,Texture};
 mod ime;
 pub use ime::TextInput;
 pub mod input;

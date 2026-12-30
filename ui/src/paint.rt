@@ -45,6 +45,9 @@ pub struct Draw {
 
 pub enum Shape {
     Box(Draw),
+    Texture(Draw, crate::Texture),
+    Styled(Draw, String, f32, u32),
+    Line(Draw, [f32; 4]),
     Text(Draw, String, f32, bool),
     Image(Draw, Vec<u8>, u32, u32),
 }
@@ -60,7 +63,7 @@ impl Canvas {
         Self { shapes: Vec::new(), clip, opacity: 1.0 }
     }
 
-    fn draw(&self, rect: Rect, color: u32, radius: f32, border: f32) -> Draw {
+    pub(crate) fn draw(&self, rect: Rect, color: u32, radius: f32, border: f32) -> Draw {
         Draw { rect, clip: self.clip, color, radius, border, alpha: self.opacity }
     }
 

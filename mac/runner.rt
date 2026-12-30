@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 use egui::input::PAINT;
 use egui::{Event, Rect, Ui};
+pub use metal::load_font;
 
 type Frame = extern "C" fn(*mut u8, Event, f32, f32, *const u8, usize);
 
@@ -50,6 +51,7 @@ extern "C" fn frame(state: *mut u8, event: Event, width: f32, height: f32, bytes
 // in the closure and mutate it in response to clicked() or changed().
 pub fn run<F: FnMut(&mut Ui)>(title: &str, mut show: F) -> u8 {
     let mut app = App { ui: Ui::new(metal::width), show: &mut show };
+    app.ui.styled_measure = Some(metal::styled_width);
     let ptr = &mut app as *mut App<'_> as *mut u8;
     unsafe { eg_run(ptr, frame, title.as_bytes().as_ptr(), title.len()) as u8 }
 }

@@ -109,13 +109,13 @@ impl Gallery {
                 }
             }
             13 => self.color_picker(ui),
-            14 => { let rect = ui.allocate(32.0,32.0); art::mark(ui,rect); }
+            14 => { let rect = ui.allocate(32.0,32.0); art::mark(ui,rect,&self.logo); }
             15 => {
                 let rect = ui.allocate(124.0,32.0);
                 let r = ui.interact(rect);
                 ui.canvas.fill(rect,7.0,BASE);
                 ui.canvas.stroke(rect,7.0,if r.hovered || r.focused { ACCENT } else { LINE },1.0);
-                art::mark(ui,Rect::new(rect.x+4.0,rect.y+3.0,26.0,26.0));
+                art::mark(ui,Rect::new(rect.x+4.0,rect.y+3.0,26.0,26.0),&self.logo);
                 ui.canvas.text(Rect::new(rect.x+38.0,rect.y,84.0,32.0),"Click me!",14.0,true,FG);
                 if r.clicked() { self.checked = !self.checked; }
             }
