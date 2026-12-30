@@ -1,5 +1,5 @@
 use demo::{App, find};
-use egui::access::{LINK, ROW, STATIC_TEXT, TAB as TAB_ROLE};
+use egui::access::{LINK, MENU_ITEM, ROW, STATIC_TEXT, TAB as TAB_ROLE};
 use egui::input::*;
 use egui::{Event, Rect, Ui};
 
@@ -54,6 +54,10 @@ impl Browser {
     }
 
     pub fn control(&self, label: &str) -> Rect {
+        // An open menu lies above everything else.
+        if let Some(n) = self.ui.accessibility.iter().find(|n| n.role == MENU_ITEM && n.label == label) {
+            return n.rect;
+        }
         for node in &self.ui.accessibility {
             if node.label == label && !matches!(node.role, ROW | STATIC_TEXT | TAB_ROLE | LINK) {
                 return node.rect;

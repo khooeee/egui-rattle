@@ -1,0 +1,17 @@
+#!/bin/bash
+# Drive the gallery in the real Mac host, without showing a window. The pages
+# are shared between four copies that run at once.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scripts/build test-native
+pids=()
+for part in 0 1 2 3; do
+    PART=$part PARTS=4 .build/test-native >".build/native-$part.log" 2>&1 &
+    pids+=($!)
+done
+status=0
+for part in 0 1 2 3; do
+    if wait "${pids[$part]}"; then grep -v '^Quitting' ".build/native-$part.log"
+    else status=1; tail -40 ".build/native-$part.log"; fi
+done
+exit $status

@@ -156,8 +156,10 @@ impl Misc {
             if ui.selectable_value(&mut (self.selected as u32), 1, "Click to select/unselect").clicked() {
                 self.selected = !self.selected;
             }
-            ui.radio_value(&mut self.radio, 0, "");
-            ui.radio_value(&mut self.radio, 1, "");
+            for (i, name) in ["First choice", "Second choice"].iter().enumerate() {
+                let r = ui.radio_value(&mut self.radio, i as u32, "");
+                ui.accessible_label(r, name);
+            }
         });
         if self.header[0] {
             ui.paragraph("The body is always custom");

@@ -170,6 +170,7 @@ impl Ui {
             if action == 4 {
                 self.select_text(r.id, start, end);
             } else if !options.read_only {
+                self.select_text(r.id, start, end);
                 let insert = self.text_input.clone();
                 r.changed = self.replace_selection(r.id, text, &insert);
             }

@@ -257,7 +257,8 @@ impl Ui {
         }
         let layers = &mut o.layers;
         o.stack.retain(|id| layers.iter().any(|l| l.id == *id));
-        let floor = if o.open.is_empty() { 0 } else { POPUP.max(o.floor()) };
+        // Only a dialog hides the controls beneath it. A menu does not.
+        let floor = o.floor();
         self.accessibility.retain(|n| n.layer >= floor);
         let o = &mut self.overlays;
         let stack = &o.stack;

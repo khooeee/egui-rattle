@@ -50,7 +50,8 @@ impl Manual {
             }
             1 => centered(ui, at, "Example label"),
             _ => ui.panel(at, |ui| {
-                ui.text_edit(&mut self.text, "", TextEdit::multiline(at.h));
+                let r = ui.text_edit(&mut self.text, "", TextEdit::multiline(at.h));
+                ui.accessible_label(r, "Example text");
             }),
         }
     }

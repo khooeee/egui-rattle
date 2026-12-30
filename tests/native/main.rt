@@ -1,0 +1,24 @@
+#![dialect(Rust)]
+
+unsafe extern "C" {
+    safe fn eg_test_native();
+}
+
+// The gallery in the real Mac host, driven by Script.m.
+fn main() -> u8 {
+    let mut gallery = demo::App::new();
+    let mut requests = 0;
+    eg_test_native();
+    let code = egui_mac::run_sized("Native test", [1024, 760], |ui| {
+        gallery.show(ui);
+        if ui.close_requested() && ui.event().viewport == 0 {
+            requests += 1;
+            if requests == 1 {
+                ui.keep_open();
+            }
+        }
+    });
+    assert!(code == 0 && requests == 2);
+    println!("Quitting asked twice and then closed");
+    code
+}
