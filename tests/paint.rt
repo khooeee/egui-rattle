@@ -1,4 +1,5 @@
 #![dialect(Rust)]
+mod pixels;
 mod snapshots;
 use egui::input::{LEFT, PAINT};
 use egui::{Canvas, Event, Rect};
@@ -52,5 +53,6 @@ fn main() {
         eg_test_metal(&mut frames, paint);
     }
     assert_eq!(frames, 2);
+    pixels::run();
     snapshots::run();
 }

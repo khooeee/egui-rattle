@@ -82,7 +82,13 @@ impl Ui {
 
 impl Canvas {
     pub fn texture(&mut self, rect: Rect, texture: &Texture) {
-        let d = self.draw(rect, 0xffffff, 0.0, 0.0);
+        self.tinted(rect, texture, 0xffffff);
+    }
+
+    // Multiply every pixel by a color. White leaves the image unchanged.
+    pub fn tinted(&mut self, rect: Rect, texture: &Texture, color: u32) {
+        let mut d = self.draw(rect, 0xffffff, 0.0, 0.0);
+        d.color = color;
         self.shapes.push(Shape::Texture(d, texture.clone()));
     }
 

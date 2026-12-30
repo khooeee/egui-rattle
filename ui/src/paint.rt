@@ -41,6 +41,8 @@ pub struct Draw {
     pub radius: f32,
     pub border: f32,
     pub alpha: f32,
+    // Text keeps its unscaled layout and rasterizes at this magnification.
+    pub zoom: f32,
 }
 
 pub enum Shape {
@@ -50,6 +52,11 @@ pub enum Shape {
     Line(Draw, [f32; 4]),
     Text(Draw, String, f32, bool),
     Image(Draw, Vec<u8>, u32, u32),
+    Mesh(Draw, crate::Mesh),
+    // The border is the blur radius. The box sits inside by that distance.
+    Shadow(Draw),
+    // Text turned around a pivot, in radians.
+    Rotated(Draw, String, f32, u32, [f32; 3]),
 }
 
 pub struct Canvas {
@@ -65,7 +72,15 @@ impl Canvas {
     }
 
     pub(crate) fn draw(&self, rect: Rect, color: u32, radius: f32, border: f32) -> Draw {
-        Draw { rect, clip: self.clip, color: self.theme.color(color), radius, border, alpha: self.opacity }
+        Draw {
+            rect,
+            clip: self.clip,
+            color: self.theme.color(color),
+            radius,
+            border,
+            alpha: self.opacity,
+            zoom: 1.0,
+        }
     }
 
     pub fn fill(&mut self, rect: Rect, radius: f32, color: u32) {
@@ -76,6 +91,19 @@ impl Canvas {
     pub fn stroke(&mut self, rect: Rect, radius: f32, color: u32, width: f32) {
         let d = self.draw(rect, color, radius, width);
         self.shapes.push(Shape::Box(d));
+    }
+
+    pub fn shadow(&mut self, rect: Rect, radius: f32, blur: f32, color: u32) {
+        let blur = blur.max(0.5);
+        let d = self.draw(rect.inset(-blur), color, radius, blur);
+        self.shapes.push(Shape::Shadow(d));
+    }
+
+    // The text starts at the pivot's left edge, centered on its height.
+    pub fn rotated_text(&mut self, pivot: [f32; 2], text: &str, size: f32, angle: f32, color: u32) {
+        let rect = Rect::new(pivot[0], pivot[1] - size, 1.0, size * 2.0);
+        let d = self.draw(rect, color, 0.0, 0.0);
+        self.shapes.push(Shape::Rotated(d, String::from(text), size, 0, [angle, pivot[0], pivot[1]]));
     }
 
     pub fn text(&mut self, rect: Rect, text: &str, size: f32, bold: bool, color: u32) {

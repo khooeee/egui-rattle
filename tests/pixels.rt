@@ -1,0 +1,78 @@
+use egui::{Canvas, Mesh, Rect, Rgba, Stroke, curve};
+
+// Expected color at a point: x, y, red, green, blue, alpha, tolerance.
+type Probe = [u32; 7];
+
+unsafe extern "C" {
+    fn eg_test_pixels(
+        canvas: *const Canvas,
+        paint: extern "C" fn(*const Canvas),
+        w: u32,
+        h: u32,
+        probes: *const Probe,
+        n: usize,
+    );
+}
+
+extern "C" fn render(canvas: *const Canvas) {
+    metal::render(unsafe { &*canvas });
+}
+
+fn check(canvas: &Canvas, probes: &[Probe]) {
+    unsafe {
+        eg_test_pixels(
+            canvas,
+            render,
+            canvas.clip.w as u32,
+            canvas.clip.h as u32,
+            probes.as_ptr(),
+            probes.len(),
+        );
+    }
+}
+
+pub fn run() {
+    let mut c = Canvas::new(Rect::new(0.0, 0.0, 200.0, 100.0));
+    let red = Rgba::rgb(0xff0000);
+    let green = Rgba::rgb(0x00ff00);
+    let clear = Rgba::CLEAR;
+    c.gradient(Rect::new(0.0, 0.0, 40.0, 20.0), [red, green, green, red]);
+    c.path(&[[50.0, 0.0], [90.0, 0.0], [70.0, 40.0]], true, green, Stroke::new(0.0, clear));
+    let arch = curve::bezier(&[[100.0, 40.0], [100.0, 0.0], [140.0, 0.0], [140.0, 40.0]]);
+    c.path(&arch, false, clear, Stroke::new(4.0, red));
+    c.ring([170.0, 20.0], 14.0, Stroke::new(4.0, green));
+    c.shadow(Rect::new(10.0, 40.0, 30.0, 30.0), 6.0, 8.0, 0x0000ff);
+    c.faded(0.5, |c| c.gradient(Rect::new(60.0, 50.0, 20.0, 20.0), [red, red, red, red]));
+    // The left edge of the clip hides the first half of this triangle strip.
+    let clip = c.clip;
+    c.clip = Rect::new(110.0, 50.0, 40.0, 40.0);
+    let mut m = Mesh::new();
+    let ids = [[100.0, 50.0], [120.0, 50.0], [120.0, 70.0], [100.0, 70.0]].map(|p| m.point(p, green));
+    m.quad(ids[0], ids[1], ids[2], ids[3]);
+    c.mesh(m);
+    c.clip = clip;
+    // A full block turned a quarter runs straight down from its pivot.
+    c.rotated_text([180.0, 45.0], "██████", 12.0, std::f32::consts::PI / 2.0, 0xffffff);
+    check(
+        &c,
+        &[
+            [1, 10, 250, 6, 0, 255, 8],
+            [20, 10, 125, 130, 0, 255, 8],
+            [38, 10, 13, 242, 0, 255, 8],
+            [70, 15, 0, 255, 0, 255, 1],
+            [52, 30, 0, 0, 0, 0, 1],
+            [120, 10, 255, 0, 0, 255, 2],
+            [120, 30, 0, 0, 0, 0, 1],
+            [170, 6, 0, 255, 0, 255, 2],
+            [170, 20, 0, 0, 0, 0, 1],
+            [25, 55, 0, 0, 255, 255, 6],
+            [25, 39, 0, 0, 140, 140, 40],
+            [70, 60, 128, 0, 0, 128, 2],
+            [105, 60, 0, 0, 0, 0, 0],
+            [115, 60, 0, 255, 0, 255, 0],
+            [180, 70, 255, 255, 255, 255, 3],
+            [195, 48, 0, 0, 0, 0, 0],
+        ],
+    );
+    println!("Gradients, paths, shadows, clipping and rotated text passed");
+}

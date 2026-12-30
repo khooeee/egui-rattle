@@ -1,0 +1,159 @@
+use crate::{Canvas, Mesh, Rgba};
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Stroke {
+    pub width: f32,
+    pub color: Rgba,
+}
+
+impl Stroke {
+    pub fn new(width: f32, color: Rgba) -> Self {
+        Self { width, color }
+    }
+}
+
+// One fading pixel on each side of an edge. Matches egui's feathering.
+const FEATHER: f32 = 0.8;
+
+fn direction(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+    let (x, y) = (b[0] - a[0], b[1] - a[1]);
+    let n = (x * x + y * y).sqrt();
+    if n > 0.0 { [x / n, y / n] } else { [0.0, 0.0] }
+}
+
+fn along(p: [f32; 2], n: [f32; 2], d: f32) -> [f32; 2] {
+    [p[0] + n[0] * d, p[1] + n[1] * d]
+}
+
+// Each output point carries the normal scaled so that both neighboring
+// edges stay parallel. Sharp turns become a bevel instead of a long spike.
+fn joints(points: &[[f32; 2]], closed: bool) -> Vec<([f32; 2], [f32; 2])> {
+    let mut path: Vec<[f32; 2]> = Vec::new();
+    for p in points {
+        if path.last() != Some(p) {
+            path.push(*p);
+        }
+    }
+    if closed && path.len() > 1 && path[0] == path[path.len() - 1] {
+        path.pop();
+    }
+    let n = path.len();
+    let mut out = Vec::new();
+    if n < 2 {
+        return out;
+    }
+    for i in 0..n {
+        let before = if i > 0 {
+            Some(direction(path[i - 1], path[i]))
+        } else if closed {
+            Some(direction(path[n - 1], path[0]))
+        } else {
+            None
+        };
+        let after = if i + 1 < n {
+            Some(direction(path[i], path[i + 1]))
+        } else if closed {
+            Some(direction(path[i], path[0]))
+        } else {
+            None
+        };
+        let a = before.unwrap_or_else(|| after.unwrap());
+        let b = after.unwrap_or(a);
+        let (na, nb) = ([a[1], -a[0]], [b[1], -b[0]]);
+        let mid = [(na[0] + nb[0]) * 0.5, (na[1] + nb[1]) * 0.5];
+        let len = mid[0] * mid[0] + mid[1] * mid[1];
+        if len < 0.35 {
+            out.push((path[i], na));
+            out.push((path[i], nb));
+        } else {
+            out.push((path[i], [mid[0] / len, mid[1] / len]));
+        }
+    }
+    out
+}
+
+fn clockwise(points: &[[f32; 2]]) -> bool {
+    let mut area = 0.0;
+    for i in 0..points.len() {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        area += a[0] * b[1] - b[0] * a[1];
+    }
+    area >= 0.0
+}
+
+impl Mesh {
+    // Fill a convex outline. As in egui, a concave outline is approximate.
+    pub fn fill(&mut self, points: &[[f32; 2]], color: Rgba) {
+        if points.len() < 3 || color.0[3] == 0 {
+            return;
+        }
+        let side = if clockwise(points) { 0.5 } else { -0.5 };
+        let path = joints(points, true);
+        let n = path.len() as u32;
+        let first = self.vertices.len() as u32;
+        for (p, normal) in &path {
+            self.point(along(*p, *normal, -side * FEATHER), color);
+            self.point(along(*p, *normal, side * FEATHER), color.fade(0.0));
+        }
+        for i in 2..n {
+            self.triangle(first, first + 2 * (i - 1), first + 2 * i);
+        }
+        for i in 0..n {
+            let (a, b) = (first + 2 * i, first + 2 * ((i + 1) % n));
+            self.quad(a, a + 1, b + 1, b);
+        }
+    }
+
+    // Four rails per joint: clear, solid, solid, clear. A hairline narrower
+    // than one pixel keeps its width and fades instead.
+    pub fn stroke(&mut self, points: &[[f32; 2]], closed: bool, stroke: Stroke) {
+        if stroke.width <= 0.0 || stroke.color.0[3] == 0 {
+            return;
+        }
+        let path = joints(points, closed);
+        let n = path.len() as u32;
+        let color = stroke.color.fade((stroke.width / FEATHER).min(1.0));
+        let outer = (stroke.width.max(FEATHER) + FEATHER) * 0.5;
+        let inner = (outer - FEATHER).max(0.0);
+        let first = self.vertices.len() as u32;
+        for (p, normal) in &path {
+            self.point(along(*p, *normal, outer), color.fade(0.0));
+            self.point(along(*p, *normal, inner), color);
+            self.point(along(*p, *normal, -inner), color);
+            self.point(along(*p, *normal, -outer), color.fade(0.0));
+        }
+        let edges = if closed { n } else { n.saturating_sub(1) };
+        for i in 0..edges {
+            let (a, b) = (first + 4 * i, first + 4 * ((i + 1) % n));
+            for rail in 0..3 {
+                self.quad(a + rail, b + rail, b + rail + 1, a + rail + 1);
+            }
+        }
+    }
+}
+
+impl Canvas {
+    pub fn path(&mut self, points: &[[f32; 2]], closed: bool, fill: Rgba, stroke: Stroke) {
+        let mut m = Mesh::new();
+        if closed {
+            m.fill(points, fill);
+        }
+        m.stroke(points, closed, stroke);
+        self.mesh(m);
+    }
+
+    pub fn arrow(&mut self, from: [f32; 2], vector: [f32; 2], stroke: Stroke) {
+        let tip = [from[0] + vector[0], from[1] + vector[1]];
+        let (sin, cos) =
+            ((0.2f64 * std::f64::consts::PI).sin() as f32, (0.2f64 * std::f64::consts::PI).cos() as f32);
+        let (x, y) = (vector[0] * 0.25, vector[1] * 0.25);
+        let left = [tip[0] - (x * cos - y * sin), tip[1] - (x * sin + y * cos)];
+        let right = [tip[0] - (x * cos + y * sin), tip[1] - (y * cos - x * sin)];
+        self.path(&[from, tip], false, Rgba::CLEAR, stroke);
+        self.path(&[left, tip, right], false, Rgba::CLEAR, stroke);
+    }
+
+    pub fn ring(&mut self, center: [f32; 2], radius: f32, stroke: Stroke) {
+        self.path(&crate::curve::circle(center, radius), true, Rgba::CLEAR, stroke);
+    }
+}

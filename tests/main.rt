@@ -9,6 +9,7 @@ mod docking;
 mod edit;
 mod flexible;
 mod gallery;
+mod graphics;
 mod layout;
 mod navigation;
 mod overlays;
@@ -144,6 +145,7 @@ fn main() {
     desktop::run();
     docking::run();
     edit::run();
+    graphics::run();
     navigation::run();
     widgets::run();
     gallery::run();

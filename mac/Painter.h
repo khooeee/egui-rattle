@@ -5,8 +5,9 @@ typedef struct { float x, y, w, h; } EGRect;
 typedef struct {
     EGRect rect, clip;
     uint32_t color;
-    float radius, border, alpha;
+    float radius, border, alpha, zoom;
 } EGDraw;
+typedef struct { float x, y; uint8_t color[4]; } EGVertex;
 
 @interface EGPainter : NSObject
 @property (nonatomic, readonly) NSUInteger uploads;

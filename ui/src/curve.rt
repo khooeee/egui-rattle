@@ -1,0 +1,54 @@
+// Flatten curves into points that Canvas::path can fill or stroke.
+
+fn mix(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+fn length(points: &[[f32; 2]]) -> f32 {
+    let mut n = 0.0;
+    for i in 1..points.len() {
+        let (x, y) = (points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+        n += (x * x + y * y).sqrt();
+    }
+    n
+}
+
+// Any number of control points. Three make a quadratic curve and four a cubic.
+pub fn bezier(control: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    if control.len() < 3 {
+        return control.to_vec();
+    }
+    // Error shrinks with the square of the step, so grow with the root.
+    let steps = ((length(control) * 1.5).sqrt().ceil() as usize).clamp(8, 160);
+    let mut out = Vec::new();
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let mut level = control.to_vec();
+        while level.len() > 1 {
+            for j in 1..level.len() {
+                level[j - 1] = mix(level[j - 1], level[j], t);
+            }
+            level.pop();
+        }
+        out.push(level[0]);
+    }
+    out
+}
+
+pub fn circle(center: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
+    let steps = ((radius.max(1.0) * 6.0).sqrt() * 2.0).ceil().clamp(12.0, 128.0) as usize;
+    let mut out = Vec::new();
+    for i in 0..steps {
+        let angle = i as f64 / steps as f64 * std::f64::consts::PI * 2.0;
+        out.push([center[0] + radius * angle.cos() as f32, center[1] + radius * angle.sin() as f32]);
+    }
+    out
+}
+
+pub fn rotate(points: &mut [[f32; 2]], pivot: [f32; 2], angle: f32) {
+    let (sin, cos) = ((angle as f64).sin() as f32, (angle as f64).cos() as f32);
+    for p in points.iter_mut() {
+        let (x, y) = (p[0] - pivot[0], p[1] - pivot[1]);
+        *p = [pivot[0] + x * cos - y * sin, pivot[1] + x * sin + y * cos];
+    }
+}
