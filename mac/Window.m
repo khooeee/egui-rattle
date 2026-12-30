@@ -1,4 +1,4 @@
-#import "Window.h"
+#import "Composition.h"
 #import "Painter.h"
 #import "Snapshot.h"
 
@@ -18,6 +18,7 @@
         self.painter = [[EGPainter alloc] initWithDevice:device];
         if (!self.painter || !self.queue) return nil;
         self.pending = [NSMutableArray array];
+        self.composition = [EGComposition new];
         self.pointer = CGPointMake(-1, -1);
         self.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
         self.clearColor = MTLClearColorMake(0.045, 0.055, 0.075, 1);
@@ -60,7 +61,7 @@
     CGFloat dy = kind == Wheel ? -e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 20) : 0;
     [self send:(EGEvent){.kind=kind, .x=p.x, .y=p.y, .delta=dy, .time_ms=(uint32_t)(uint64_t)(e.timestamp*1000.0)} text:nil];
 }
-- (void)mouseDown:(NSEvent *)e { [self mouse:e kind:Down]; }
+- (void)mouseDown:(NSEvent *)e { [self cancelComposition]; [self mouse:e kind:Down]; }
 - (void)mouseUp:(NSEvent *)e { [self mouse:e kind:Up]; }
 - (void)mouseMoved:(NSEvent *)e { [self mouse:e kind:Move]; }
 - (void)mouseDragged:(NSEvent *)e { [self mouse:e kind:Move]; }
@@ -68,10 +69,19 @@
 - (void)scrollWheel:(NSEvent *)e { [self mouse:e kind:Wheel]; }
 - (void)windowDidBecomeKey:(NSNotification *)note { self.needsDisplay = YES; }
 - (void)windowDidResignKey:(NSNotification *)note {
+    [self cancelComposition];
     self.pointer = CGPointMake(-1, -1);
     [self send:(EGEvent){.kind=Blur} text:nil];
 }
 - (void)keyDown:(NSEvent *)e {
+    if (self.hasMarkedText) {
+        if (e.keyCode == 53) { [self cancelComposition]; return; }
+        if (!(e.modifierFlags & NSEventModifierFlagCommand)) {
+            [self interpretKeyEvents:@[e]];
+            return;
+        }
+        [self cancelComposition];
+    }
     uint32_t key = 0;
     if (e.modifierFlags & NSEventModifierFlagCommand) {
         NSString *s = e.charactersIgnoringModifiers.lowercaseString;
@@ -110,8 +120,7 @@
         .modifiers=(e.modifierFlags & NSEventModifierFlagShift) != 0} text:nil];
 }
 - (void)insertText:(id)text {
-    NSString *s = [text isKindOfClass:NSAttributedString.class] ? [text string] : text;
-    if (s.length) [self send:(EGEvent){.kind=Text} text:s];
+    [self insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
 }
 
 - (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size {
