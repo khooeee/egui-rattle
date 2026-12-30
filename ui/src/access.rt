@@ -48,19 +48,7 @@ impl Ui {
     }
 
     pub(crate) fn describe_text(&mut self, rect: Rect, text: &str) {
-        let r = Response {
-            id: 0,
-            rect,
-            hovered: false,
-            held: false,
-            focused: false,
-            changed: false,
-            over: false,
-            highlighted: false,
-            clicked: false,
-            clicks: 0,
-            secondary: false,
-        };
+        let r = Response::blank(rect);
         self.describe(r, STATIC_TEXT, text, text);
     }
 }

@@ -1,0 +1,99 @@
+// Automatic undo for any app state, after egui 0.38.1's Undoer, MIT. See
+// LICENSE-egui. Feed it the state on every frame. It saves a step once the
+// state has stopped changing, or periodically while it keeps changing.
+pub struct Undoer<State> {
+    pub max_undos: usize,
+    pub stable_ms: u32,
+    pub auto_save_ms: u32,
+    undos: Vec<State>,
+    redos: Vec<State>,
+    flux: Option<(u32, u32, State)>,
+}
+
+impl<State: Clone + PartialEq> Undoer<State> {
+    pub fn new() -> Self {
+        Self {
+            max_undos: 100,
+            stable_ms: 1000,
+            auto_save_ms: 30_000,
+            undos: Vec::new(),
+            redos: Vec::new(),
+            flux: None,
+        }
+    }
+
+    pub fn has_undo(&self, now: &State) -> bool {
+        match self.undos.len() {
+            0 => false,
+            1 => self.undos[0] != *now,
+            _ => true,
+        }
+    }
+
+    pub fn has_redo(&self, now: &State) -> bool {
+        !self.redos.is_empty() && self.undos.last() == Some(now)
+    }
+
+    // The state changed recently and has not been saved.
+    pub fn in_flux(&self) -> bool {
+        self.flux.is_some()
+    }
+
+    pub fn undo(&mut self, now: &State) -> Option<State> {
+        if !self.has_undo(now) {
+            return None;
+        }
+        self.flux = None;
+        if self.undos.last() == Some(now) {
+            self.undos.pop();
+        }
+        self.redos.push(now.clone());
+        self.undos.last().cloned()
+    }
+
+    pub fn redo(&mut self, now: &State) -> Option<State> {
+        if !self.undos.is_empty() && self.undos.last() != Some(now) {
+            self.redos.clear();
+            return None;
+        }
+        let next = self.redos.pop()?;
+        self.undos.push(next.clone());
+        Some(next)
+    }
+
+    pub fn save(&mut self, now: &State) {
+        if self.undos.last() != Some(now) {
+            self.undos.push(now.clone());
+        }
+        while self.undos.len() > self.max_undos {
+            self.undos.remove(0);
+        }
+        self.flux = None;
+    }
+
+    pub fn feed(&mut self, time: u32, now: &State) {
+        let Some(last) = self.undos.last() else {
+            self.save(now);
+            return;
+        };
+        if last == now {
+            self.flux = None;
+            return;
+        }
+        self.redos.clear();
+        let Some((start, changed, seen)) = self.flux.as_mut() else {
+            self.flux = Some((time, time, now.clone()));
+            return;
+        };
+        let due = if *seen == *now {
+            time.wrapping_sub(*changed) >= self.stable_ms
+        } else {
+            *changed = time;
+            *seen = now.clone();
+            time.wrapping_sub(*start) >= self.auto_save_ms
+        };
+        if due {
+            self.save(now);
+        }
+    }
+}

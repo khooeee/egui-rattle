@@ -1,0 +1,164 @@
+use crate::input::*;
+use crate::overlay::fit;
+use crate::{FG, MUTED, Rect, Response, TextEdit, Ui};
+
+pub struct Suggestion {
+    // Replaces the word before the caret.
+    pub insert: String,
+    pub label: String,
+}
+
+pub(crate) struct Completing {
+    owner: u32,
+    choice: usize,
+    // The word for which Escape closed the list.
+    closed: Option<String>,
+    // A key taken from the editor, applied to the list instead.
+    key: u32,
+}
+
+const ROWS: usize = 8;
+const ROW: f32 = 26.0;
+
+// The byte range of the word that ends at the caret.
+fn word_before(text: &str, caret: usize, boundary: fn(char) -> bool) -> (usize, usize) {
+    let mut start = caret;
+    for (i, c) in text[..caret].char_indices().rev() {
+        if boundary(c) {
+            break;
+        }
+        start = i;
+    }
+    (start, caret)
+}
+
+impl Ui {
+    // Take navigation keys before the editor and the focus order see them.
+    pub(crate) fn capture_completion(&mut self, event: &mut Event) {
+        if let Some(c) = &mut self.completing {
+            c.key = 0;
+            let wanted = matches!(event.key, UP_KEY | DOWN_KEY | ENTER | TAB | ESCAPE);
+            if event.kind == KEY && wanted && c.owner == self.input.focus && c.closed.is_none() {
+                c.key = event.key;
+                event.key = 0;
+            }
+        }
+    }
+
+    // Edit text with a list of suggestions below the caret. Arrow keys move,
+    // Enter or Tab accepts and Escape closes the list.
+    pub fn text_edit_completed(
+        &mut self,
+        text: &mut String,
+        hint: &str,
+        options: TextEdit,
+        boundary: fn(char) -> bool,
+        suggest: impl FnOnce(&str) -> Vec<Suggestion>,
+    ) -> Response {
+        let mut r = self.text_edit(text, hint, options);
+        let mut state = match self.completing.take() {
+            Some(c) if c.owner == r.id => c,
+            other => {
+                if !r.focused {
+                    self.completing = other;
+                    return r;
+                }
+                Completing { owner: r.id, choice: 0, closed: None, key: 0 }
+            }
+        };
+        let (anchor, caret) = self.selection(r.id).unwrap_or((0, 0));
+        if !r.focused || anchor != caret || caret > text.len() || self.ime.marked_end > self.ime.marked_start
+        {
+            return r;
+        }
+        let (start, end) = word_before(text, caret, boundary);
+        let word = String::from(&text[start..end]);
+        if r.changed {
+            state.choice = 0;
+        }
+        if state.closed.as_ref().map_or(false, |w| *w != word) {
+            state.closed = None;
+        }
+        let list = if word.is_empty() || state.closed.is_some() { Vec::new() } else { suggest(&word) };
+        if list.is_empty() {
+            // Keep a closed list closed until the word changes.
+            if state.closed.is_some() {
+                self.completing = Some(state);
+            }
+            return r;
+        }
+        let n = list.len();
+        state.choice = state.choice.min(n - 1);
+        let mut accept = None;
+        match state.key {
+            UP_KEY => state.choice = (state.choice + n - 1) % n,
+            DOWN_KEY => state.choice = (state.choice + 1) % n,
+            ENTER | TAB => accept = Some(state.choice),
+            ESCAPE => {
+                state.closed = Some(word);
+                self.completing = Some(state);
+                self.request_repaint();
+                return r;
+            }
+            _ => {}
+        }
+        state.key = 0;
+        if let Some(i) = self.suggestions(r.id, &list, &mut state.choice) {
+            accept = Some(i);
+        }
+        if let Some(i) = accept {
+            self.select_text(r.id, start, end);
+            self.replace_selection(r.id, text, &list[i].insert);
+            self.input.focus = r.id;
+            r.changed = true;
+        } else {
+            self.completing = Some(state);
+        }
+        r
+    }
+
+    fn suggestions(&mut self, id: u32, list: &[Suggestion], choice: &mut usize) -> Option<usize> {
+        let shown = list.len().min(ROWS);
+        let mut width = 160.0f32;
+        for s in list {
+            width = width.max(self.measure(&s.label, 14.0, false) + 30.0);
+        }
+        let caret = self.ime.caret;
+        let height = shown as f32 * ROW + 12.0;
+        let mut at = Rect::new(caret.x - 8.0, caret.y + caret.h + 4.0, width.min(360.0), height);
+        let screen = self.screen();
+        if at.y + at.h > screen.y + screen.h {
+            at.y = caret.y - at.h - 4.0;
+        }
+        let at = fit(at, screen);
+        let first = (*choice + 1).max(ROWS) - ROWS;
+        let mut picked = None;
+        self.floating((id ^ 0x2c0f1e) & 0x7fffffff, at, |ui| {
+            ui.input.cover(at);
+            ui.backdrop(at, 7.0);
+            for i in first..first + shown {
+                let row = Rect::new(at.x + 6.0, at.y + 6.0 + (i - first) as f32 * ROW, at.w - 12.0, ROW);
+                // Suggestions never take the keyboard focus from the editor.
+                let r = ui.sense(row);
+                ui.describe(r, crate::access::BUTTON, &list[i].label, "");
+                if r.held {
+                    picked = Some(i);
+                }
+                if i == *choice {
+                    ui.canvas.fill(row, 5.0, 0x204942);
+                } else if r.hovered {
+                    ui.canvas.fill(row, 5.0, 0x355064);
+                }
+                let text = Rect::new(row.x + 8.0, row.y, row.w - 10.0, row.h);
+                ui.canvas.text(text, &list[i].label, 14.0, false, FG);
+            }
+            if list.len() > shown {
+                let note = format!("{} of {}", *choice + 1, list.len());
+                let w = ui.measure(&note, 11.0, false);
+                let corner = Rect::new(at.x + at.w - w - 12.0, at.y + at.h - 20.0, w + 3.0, 16.0);
+                ui.canvas.text(corner, &note, 11.0, false, MUTED);
+            }
+        });
+        picked
+    }
+}

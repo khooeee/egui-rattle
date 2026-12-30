@@ -1,0 +1,205 @@
+use crate::input::*;
+use crate::number::{Clamping, decimals_for, format_number, parse_number, simplest};
+use crate::{BASE, Cursor, FG, Rect, Response, TextEdit, Ui};
+
+// A number field. Drag it, use the arrow keys, or click it to type.
+#[derive(Clone, Copy)]
+pub struct Drag<'a> {
+    pub min: f64,
+    pub max: f64,
+    // Change per dragged point.
+    pub speed: f64,
+    pub decimals: Option<usize>,
+    pub integer: bool,
+    pub clamping: Clamping,
+    pub prefix: &'a str,
+    pub suffix: &'a str,
+    pub width: f32,
+}
+
+pub(crate) struct Typing {
+    id: u32,
+    text: String,
+    fresh: bool,
+}
+
+pub(crate) struct Pull {
+    id: u32,
+    value: f64,
+}
+
+impl<'a> Drag<'a> {
+    pub fn new() -> Self {
+        Self {
+            min: f64::NEG_INFINITY,
+            max: f64::INFINITY,
+            speed: 1.0,
+            decimals: None,
+            integer: false,
+            clamping: Clamping::Always,
+            prefix: "",
+            suffix: "",
+            width: 64.0,
+        }
+    }
+
+    pub fn range(min: f64, max: f64) -> Self {
+        Self { min, max, ..Self::new() }
+    }
+
+    pub fn speed(self, speed: f64) -> Self {
+        Self { speed, ..self }
+    }
+
+    pub fn integer(self) -> Self {
+        Self { integer: true, ..self }
+    }
+
+    fn limit(&self, value: f64) -> f64 {
+        let (a, b) = (self.min.min(self.max), self.min.max(self.max));
+        let value = if self.integer { value.round() } else { value };
+        if self.clamping == Clamping::Never { value } else { value.max(a).min(b) }
+    }
+
+    // As many decimals as this value needs, up to the precision of a drag.
+    pub fn format(&self, value: f64) -> String {
+        if self.integer {
+            return format_number(value, 0);
+        }
+        if let Some(n) = self.decimals {
+            return format_number(value, n);
+        }
+        let most = decimals_for(self.speed) + 2;
+        for n in 0..most {
+            if (value - format_number(value, n).parse::<f64>().unwrap_or(value)).abs() < 1.0e-9 {
+                return format_number(value, n);
+            }
+        }
+        format_number(value, most)
+    }
+
+    pub fn show(&self, ui: &mut Ui, value: &mut f64) -> Response {
+        let id = ui.next;
+        let old = *value;
+        if self.clamping == Clamping::Always {
+            *value = self.limit(*value);
+        }
+        if ui.typing.as_ref().map_or(false, |t| t.id == id) {
+            return self.edit(ui, value, old);
+        }
+        let shown = format!("{}{}{}", self.prefix, self.format(*value), self.suffix);
+        let width = (ui.measure(&shown, 14.0, false) + 20.0).max(self.width);
+        let rect = ui.allocate(width, 28.0);
+        let mut r = ui.interact(rect);
+        if r.hovered || r.held {
+            ui.cursor = Cursor::ResizeHorizontal;
+        }
+        let event = ui.event();
+        if r.held && event.kind == DOWN {
+            ui.pull = Some(Pull { id, value: *value });
+        }
+        if ui.dragging(r) && ui.input.dragged {
+            let slow = if event.modifiers & SHIFT != 0 { 0.1 } else { 1.0 };
+            let step = self.speed * slow;
+            let by = (ui.input.dx - ui.input.dy) as f64 * step;
+            if let Some(pull) = ui.pull.as_mut().filter(|p| p.id == id) {
+                pull.value += by;
+                let aim = if self.integer { 0.5 } else { step * 0.5 };
+                *value = self.limit(simplest(pull.value - aim, pull.value + aim));
+            }
+        }
+        let typed = r.focused && event.kind == TEXT && parse_number(&ui.text_input).is_some();
+        let sign = r.focused && event.kind == TEXT && matches!(ui.text_input.as_str(), "-" | ".");
+        match ui.key(r) {
+            LEFT | DOWN_KEY => {
+                *value = self.limit(*value - self.speed.max(if self.integer { 1.0 } else { 0.0 }))
+            }
+            RIGHT | UP_KEY => {
+                *value = self.limit(*value + self.speed.max(if self.integer { 1.0 } else { 0.0 }))
+            }
+            _ => {}
+        }
+        if r.clicked() || typed || sign {
+            let text = if typed || sign { ui.text_input.clone() } else { self.format(*value) };
+            ui.typing = Some(Typing { id, text, fresh: !(typed || sign) });
+            ui.input.focus = id;
+            ui.request_repaint();
+        }
+        r.changed = old != *value;
+        ui.describe(r, crate::access::SLIDER, "Value", &shown);
+        ui.canvas.fill(rect, 6.0, if r.held { 0x355064 } else { BASE });
+        ui.outline(r);
+        let text = Rect::new(rect.x + 9.0, rect.y, rect.w - 9.0, rect.h);
+        ui.canvas.text(text, &shown, 14.0, false, FG);
+        r
+    }
+
+    fn edit(&self, ui: &mut Ui, value: &mut f64, old: f64) -> Response {
+        let Some(mut typing) = ui.typing.take() else {
+            return Response::blank(Rect::new(0.0, 0.0, 0.0, 0.0));
+        };
+        let id = typing.id;
+        let event = ui.event();
+        let escape = event.kind == KEY && event.key == ESCAPE;
+        let width = (ui.measure(&typing.text, 14.0, false) + 28.0).max(self.width);
+        let space = Rect { w: width.min(ui.available_width()), h: 28.0, ..ui.remaining() };
+        let mut r = None;
+        ui.panel(space, |ui| {
+            ui.set_next_id(id);
+            r = Some(ui.text_edit_singleline(&mut typing.text, "Value"));
+        });
+        ui.allocate(space.w, space.h);
+        ui.next = id.wrapping_add(1);
+        if typing.fresh {
+            ui.select_text(id, 0, typing.text.len());
+            typing.fresh = false;
+        }
+        let mut r = r.unwrap_or(Response::blank(space));
+        let done = ui.input.focus != id;
+        if !escape {
+            if let Some(next) = parse_number(&typing.text) {
+                *value = self.limit(next);
+            }
+        }
+        if !done && !escape {
+            ui.typing = Some(typing);
+        } else {
+            ui.request_repaint();
+        }
+        r.changed = old != *value;
+        r
+    }
+}
+
+impl Ui {
+    // Edit an angle in radians, shown in degrees.
+    pub fn drag_angle(&mut self, radians: &mut f32) -> Response {
+        let mut degrees = (*radians as f64).to_degrees();
+        let r = Drag { suffix: "°", decimals: Some(0), ..Drag::new() }.show(self, &mut degrees);
+        if r.changed() {
+            *radians = degrees.to_radians() as f32;
+        }
+        r
+    }
+
+    // Edit an angle in radians, shown as a fraction of a full turn.
+    pub fn drag_turns(&mut self, radians: &mut f32) -> Response {
+        let turn = std::f64::consts::PI * 2.0;
+        let mut turns = *radians as f64 / turn;
+        let options = Drag { suffix: "τ", decimals: Some(2), ..Drag::new().speed(1.0 / 360.0) };
+        let r = options.show(self, &mut turns);
+        if r.changed() {
+            *radians = (turns * turn) as f32;
+        }
+        r
+    }
+
+    pub fn drag_f32(&mut self, value: &mut f32, options: Drag) -> Response {
+        let mut wide = *value as f64;
+        let r = options.show(self, &mut wide);
+        if r.changed() {
+            *value = wide as f32;
+        }
+        r
+    }
+}

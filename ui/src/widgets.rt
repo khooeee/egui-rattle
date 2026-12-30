@@ -23,6 +23,11 @@ impl Ui {
     }
 
     pub fn checkbox(&mut self, value: &mut bool, label: &str) -> Response {
+        self.checkbox_mixed(value, false, label)
+    }
+
+    // Mixed shows a dash, for a group where only some items are selected.
+    pub fn checkbox_mixed(&mut self, value: &mut bool, mixed: bool, label: &str) -> Response {
         let w = self.measure(label, 14.0, false) + 28.0;
         let rect = self.allocate(w, 30.0);
         let mut r = self.interact(rect);
@@ -30,10 +35,23 @@ impl Ui {
             *value = !*value;
             r.changed = true;
         }
-        self.describe(r, crate::access::CHECKBOX, label, if *value { "1" } else { "0" });
+        self.describe(
+            r,
+            crate::access::CHECKBOX,
+            label,
+            if mixed {
+                "2"
+            } else if *value {
+                "1"
+            } else {
+                "0"
+            },
+        );
         let box_rect = Rect::new(rect.x, rect.y + 6.0, 18.0, 18.0);
-        self.canvas.fill(box_rect, 5.0, if *value { ACCENT } else { BASE });
-        if *value {
+        self.canvas.fill(box_rect, 5.0, if *value || mixed { ACCENT } else { BASE });
+        if mixed {
+            self.canvas.fill(Rect::new(rect.x + 4.0, rect.y + 14.0, 10.0, 2.5), 1.0, 0x083932);
+        } else if *value {
             self.canvas.text(Rect::new(rect.x + 3.0, rect.y, 16.0, 30.0), "✓", 13.0, true, 0x083932);
         }
         self.canvas.stroke(box_rect, 5.0, if r.hovered || r.focused { FG } else { LINE }, 1.0);

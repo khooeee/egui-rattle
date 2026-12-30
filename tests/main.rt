@@ -14,6 +14,7 @@ mod gallery;
 mod graphics;
 mod layout;
 mod navigation;
+mod numbers;
 mod overlays;
 mod scrolling;
 mod unicode;
@@ -156,6 +157,7 @@ fn main() {
     layout::run();
     flexible::run();
     scrolling::run();
+    numbers::run();
     overlays::run();
     clicks();
     one_delivery();

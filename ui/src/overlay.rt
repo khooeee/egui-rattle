@@ -128,6 +128,7 @@ pub(crate) fn fit(mut rect: Rect, screen: Rect) -> Rect {
 
 impl Ui {
     pub(crate) fn start_input(&mut self, mut event: Event) {
+        self.capture_completion(&mut event);
         let o = &mut self.overlays;
         o.layers.clear();
         o.keep = false;

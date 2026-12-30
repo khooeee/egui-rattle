@@ -1,0 +1,208 @@
+// Number mapping and rounding follow egui 0.38.1 and emath's smart_aim, MIT.
+// See LICENSE-egui.
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Clamping {
+    Never,
+    // Limit new input, but leave existing values alone.
+    Edits,
+    Always,
+}
+
+// Infinite ranges use this many powers of ten.
+const MAGNITUDE: f64 = 10.0;
+const SMALLEST: f64 = 1.0e-6;
+
+fn remap(x: f64, from: (f64, f64), to: (f64, f64)) -> f64 {
+    let t = ((x - from.0) / (from.1 - from.0)).clamp(0.0, 1.0);
+    to.0 + (to.1 - to.0) * t
+}
+
+fn log_range(min: f64, max: f64, smallest: f64) -> (f64, f64) {
+    if min == 0.0 {
+        if max == f64::INFINITY {
+            (smallest.log10(), MAGNITUDE)
+        } else if smallest < max {
+            (smallest.log10(), max.log10())
+        } else {
+            (max.log10() - MAGNITUDE, max.log10())
+        }
+    } else if max == f64::INFINITY {
+        (min.log10(), MAGNITUDE.max(min.log10() + MAGNITUDE))
+    } else {
+        (min.log10(), max.log10())
+    }
+}
+
+// Where zero sits on a logarithmic track that spans both signs.
+fn zero_at(min: f64, max: f64) -> f64 {
+    let size = |x: f64| if x.is_finite() { x.abs().log10().abs() } else { MAGNITUDE };
+    let (a, b) = (size(min), size(max));
+    let at = a / (a + b);
+    if at.is_finite() { at } else { 0.5 }
+}
+
+pub fn value_at(t: f64, min: f64, max: f64, log: bool, smallest: f64) -> f64 {
+    if min > max {
+        return value_at(1.0 - t, max, min, log, smallest);
+    }
+    if min == max || t <= 0.0 {
+        return min;
+    }
+    if t >= 1.0 {
+        return max;
+    }
+    if !log {
+        return min + (max - min) * t;
+    }
+    if max <= 0.0 {
+        return -value_at(1.0 - t, -max, -min, true, smallest);
+    }
+    if min >= 0.0 {
+        let (a, b) = log_range(min, max, smallest);
+        return 10.0f64.powf(a + (b - a) * t);
+    }
+    let zero = zero_at(min, max);
+    if t < zero {
+        value_at(remap(t, (0.0, zero), (0.0, 1.0)), min, 0.0, true, smallest)
+    } else {
+        value_at(remap(t, (zero, 1.0), (0.0, 1.0)), 0.0, max, true, smallest)
+    }
+}
+
+pub fn position_of(value: f64, min: f64, max: f64, log: bool, smallest: f64) -> f64 {
+    if min > max {
+        return 1.0 - position_of(value, max, min, log, smallest);
+    }
+    if min == max {
+        return 0.5;
+    }
+    if value <= min {
+        return 0.0;
+    }
+    if value >= max {
+        return 1.0;
+    }
+    if !log {
+        return remap(value, (min, max), (0.0, 1.0));
+    }
+    if max <= 0.0 {
+        return 1.0 - position_of(-value, -max, -min, true, smallest);
+    }
+    if min >= 0.0 {
+        if value <= 0.0 {
+            return 0.0;
+        }
+        return remap(value.log10(), log_range(min, max, smallest), (0.0, 1.0));
+    }
+    let zero = zero_at(min, max);
+    if value < 0.0 {
+        position_of(value, min, 0.0, true, smallest) * zero
+    } else {
+        zero + position_of(value, 0.0, max, true, smallest) * (1.0 - zero)
+    }
+}
+
+// The number with the fewest digits between two bounds. Prefers 5 and 0.
+pub fn simplest(min: f64, max: f64) -> f64 {
+    if min.is_nan() || max.is_nan() {
+        return if min.is_nan() { max } else { min };
+    }
+    if max < min {
+        return simplest(max, min);
+    }
+    if min == max {
+        return min;
+    }
+    if min <= 0.0 && max >= 0.0 {
+        return 0.0;
+    }
+    if min < 0.0 {
+        return -simplest(-max, -min);
+    }
+    if !max.is_finite() {
+        return min;
+    }
+    let (low, high) = (min.log10(), max.log10());
+    if low.floor() != high.floor() {
+        return 10.0f64.powi(((low + high) * 0.5).round() as i32);
+    }
+    // A power of ten is always the simplest.
+    for power in [low, high] {
+        if power == power.floor() {
+            return 10.0f64.powi(power as i32);
+        }
+    }
+    // Shift both to sixteen digits, then find the first digit that differs.
+    let shift = 15 - high.floor() as i32;
+    let scale = 10.0f64.powi(shift);
+    let a = (min * scale).round() as u64;
+    let b = (max * scale).round() as u64;
+    let mut unit = 1_000_000_000_000_000u64;
+    while unit > 0 {
+        let (da, db) = (a / unit, b / unit);
+        if da != db {
+            // The lower digit only counts when nothing follows it.
+            let first = if a % unit == 0 { da } else { da + 1 };
+            let tens = db / 10 * 10;
+            let pick = if tens >= first {
+                tens
+            } else if first <= tens + 5 && tens + 5 <= db {
+                tens + 5
+            } else {
+                (first + db) / 2
+            };
+            return (pick * unit) as f64 / scale;
+        }
+        unit /= 10;
+    }
+    min
+}
+
+// Enough decimals to tell apart values this far from each other.
+pub fn decimals_for(step: f64) -> usize {
+    if !(step > 0.0) || !step.is_finite() {
+        return 0;
+    }
+    (-step.log10()).ceil().clamp(0.0, 12.0) as usize
+}
+
+pub fn format_number(value: f64, decimals: usize) -> String {
+    if value.is_infinite() {
+        return String::from(if value > 0.0 { "∞" } else { "-∞" });
+    }
+    if value.is_nan() {
+        return String::from("NaN");
+    }
+    if value != 0.0 && value.abs() >= 1.0e16 {
+        return format!("{:e}", value);
+    }
+    let text = format!("{:.*}", decimals, value);
+    if text.trim_start_matches('-').chars().all(|c| c == '0' || c == '.') {
+        return String::from(text.trim_start_matches('-'));
+    }
+    text
+}
+
+pub fn parse_number(text: &str) -> Option<f64> {
+    // Accept grouped digits, a decimal comma and a real minus sign.
+    let mut clean = String::new();
+    for c in text.trim().chars() {
+        match c {
+            ' ' | '_' | '\u{a0}' => {}
+            '−' => clean.push('-'),
+            ',' => clean.push('.'),
+            c => clean.push(c),
+        }
+    }
+    match clean.as_str() {
+        "∞" | "+∞" => return Some(f64::INFINITY),
+        "-∞" => return Some(f64::NEG_INFINITY),
+        _ => {}
+    }
+    let digits = clean.trim_end_matches(|c: char| c.is_alphabetic() || c == '°' || c == '%');
+    let end = if clean.contains("inf") { clean.len() } else { digits.len() };
+    clean[..end].parse::<f64>().ok().filter(|v| !v.is_nan())
+}
+
+pub(crate) const DEFAULT_SMALLEST: f64 = SMALLEST;

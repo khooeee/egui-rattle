@@ -107,6 +107,22 @@ pub struct Response {
 }
 
 impl Response {
+    // A widget that nobody interacts with.
+    pub fn blank(rect: Rect) -> Self {
+        Self {
+            id: 0,
+            rect,
+            hovered: false,
+            held: false,
+            focused: false,
+            changed: false,
+            over: false,
+            highlighted: false,
+            clicked: false,
+            clicks: 0,
+            secondary: false,
+        }
+    }
     pub fn clicked(&self) -> bool {
         self.clicked
     }
