@@ -1,0 +1,59 @@
+use crate::{Rect, Response, Ui};
+
+pub const BUTTON: u32 = 1;
+pub const CHECKBOX: u32 = 2;
+pub const TEXT_FIELD: u32 = 3;
+pub const SLIDER: u32 = 4;
+pub const LINK: u32 = 5;
+pub const RADIO: u32 = 6;
+pub const TEXT_AREA: u32 = 7;
+pub const STATIC_TEXT: u32 = 8;
+
+pub struct Node {
+    pub id: u32,
+    pub role: u32,
+    pub rect: Rect,
+    pub enabled: bool,
+    pub focused: bool,
+    pub label: String,
+    pub value: String,
+    pub(crate) layer: u32,
+}
+
+impl Ui {
+    pub fn describe(&mut self, r: Response, role: u32, label: &str, value: &str) {
+        let rect = r.rect.intersect(self.canvas.clip);
+        if rect.w <= 0.0 || rect.h <= 0.0 {
+            return;
+        }
+        self.accessibility.push(Node {
+            id: r.id,
+            role,
+            rect,
+            enabled: self.enabled,
+            focused: r.focused,
+            label: String::from(label),
+            value: String::from(value),
+            layer: self.input.layer,
+        });
+    }
+
+    pub fn accessible_label(&mut self, r: Response, label: &str) {
+        if let Some(node) = self.accessibility.iter_mut().rev().find(|n| n.id == r.id) {
+            node.label = String::from(label);
+        }
+    }
+
+    pub(crate) fn describe_text(&mut self, rect: Rect, text: &str) {
+        let r = Response {
+            id: 0,
+            rect,
+            hovered: false,
+            held: false,
+            focused: false,
+            changed: false,
+            clicked: false,
+        };
+        self.describe(r, STATIC_TEXT, text, text);
+    }
+}

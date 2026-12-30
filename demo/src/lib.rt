@@ -1,6 +1,13 @@
 #![dialect(Rust)]
 // Port of egui_demo_lib 0.38.1's WidgetGallery. See LICENSE-egui.
 mod art;
+mod board;
+mod demos;
+mod painting;
+mod strings;
+pub use board::Board;
+pub use demos::Demos;
+pub use painting::Painting;
 mod notebook;
 mod rows;
 
@@ -9,6 +16,7 @@ use egui::{ACCENT, FG, LINE, MUTED, Rect, Ui};
 
 pub struct Gallery {
     pub count: u32,
+    pub demos: Demos,
     pub visible: bool,
     pub enabled: bool,
     pub opacity: u32,
@@ -27,12 +35,14 @@ pub struct Gallery {
     pub animate: bool,
     clock: u32,
     notebook: notebook::Notebook,
+    logo: egui::Texture,
 }
 
 impl Gallery {
     pub fn new() -> Self {
         Self {
             count: 0,
+            demos: Demos::new(),
             visible: true,
             enabled: true,
             opacity: 100,
@@ -51,11 +61,17 @@ impl Gallery {
             animate: false,
             clock: 0,
             notebook: notebook::Notebook::new(),
+            logo: art::logo(),
         }
     }
 
     pub fn show(&mut self, ui: &mut Ui, screen: Rect, tick: u32) {
         self.link.clear();
+        ui.canvas.theme = if self.demos.light { egui::Theme::Light } else { egui::Theme::Dark };
+        if ui.event().viewport != 0 {
+            self.demos.preview(ui);
+            return;
+        }
         self.clock = tick;
         self.animate = false;
         if ui.event().kind == KEY && ui.event().key == ESCAPE {
@@ -67,6 +83,11 @@ impl Gallery {
         let x = (screen.w - w) / 2.0;
         let bottom = screen.h - 65.0;
         self.header(ui, Rect::new(x, 0.0, w, 88.0));
+        if self.demos.open {
+            self.demos.show(ui, Rect::new(x, 88.0, w, screen.h - 108.0));
+            self.notebook.show(ui);
+            return;
+        }
         let area = Rect::new(x, 88.0, w, bottom - 88.0);
         ui.canvas.fill(area, 12.0, 0x181f2b);
         ui.canvas.stroke(area, 12.0, LINE, 1.0);
@@ -88,10 +109,10 @@ impl Gallery {
     }
 
     fn header(&mut self, ui: &mut Ui, r: Rect) {
-        art::mark(ui, Rect::new(r.x, 22.0, 44.0, 44.0));
+        art::mark(ui, Rect::new(r.x, 22.0, 44.0, 44.0), &self.logo);
         let x = r.x + 57.0;
         ui.canvas.text(Rect::new(x, 18.0, 201.0, 30.0), "Widget gallery", 22.0, true, FG);
-        if r.w >= 572.0 {
+        if r.w >= 650.0 {
             ui.canvas.text(Rect::new(x, 48.0, 200.0, 20.0), "egui-rattle   /   macOS", 13.0, false, MUTED);
         }
         let right = r.x + r.w;
@@ -108,7 +129,7 @@ impl Gallery {
             }
         });
         ui.set_next_id(2000);
-        let wide = r.w >= 572.0;
+        let wide = r.w >= 650.0;
         let slot =
             if wide { Rect::new(right - 310.0, 29.0, 110.0, 30.0) } else { Rect::new(x, 45.0, 142.0, 30.0) };
         ui.panel(slot, |ui| {
@@ -116,6 +137,18 @@ impl Gallery {
             ui.tooltip(notes, "Open a scratchpad with four notes");
             if notes.clicked() {
                 self.notebook.window.open = true;
+            }
+        });
+        let other = if wide {
+            Rect::new(right - 404.0, 29.0, 92.0, 30.0)
+        } else {
+            Rect::new(x + 121.0, 45.0, 72.0, 30.0)
+        };
+        ui.panel(other, |ui| {
+            let name = if self.demos.open { "Gallery" } else { "Demos" };
+            let target = if wide { ui.button(name) } else { ui.link(name) };
+            if target.clicked() {
+                self.demos.open = !self.demos.open;
             }
         });
         ui.set_next_id(2);
@@ -134,11 +167,13 @@ impl Gallery {
         }
         let left = if r.w >= 520.0 { 272.0 } else { 203.0 };
         ui.panel(Rect::new(r.x + left, r.y, r.w - left - 89.0, 30.0), |ui| {
-            ui.slider(&mut self.opacity, 100, "%");
+            let opacity = ui.slider(&mut self.opacity, 100, "%");
+            ui.accessible_label(opacity, "Opacity");
         });
         ui.panel(Rect::new(r.x + r.w - 72.0, r.y, 72.0, 30.0), |ui| {
             if ui.button("Reset").clicked() {
                 ui.clear_editor_memory();
+                ui.repaint_viewport(1);
                 *self = Self::new();
             }
         });

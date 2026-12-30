@@ -11,6 +11,7 @@ impl Ui {
         let w = self.measure(text, 14.0, false);
         let rect = self.allocate(w + 2.0, 30.0);
         let r = self.interact(rect);
+        self.describe(r, crate::access::LINK, text, "");
         self.canvas.text(rect, text, 14.0, false, 0x94caff);
         if r.hovered || r.focused {
             self.canvas.fill(Rect::new(rect.x, rect.y + 24.0, w, 1.0), 0.0, 0x94caff);
@@ -26,6 +27,7 @@ impl Ui {
             *value = !*value;
             r.changed = true;
         }
+        self.describe(r, crate::access::CHECKBOX, label, if *value { "1" } else { "0" });
         let box_rect = Rect::new(rect.x, rect.y + 6.0, 18.0, 18.0);
         self.canvas.fill(box_rect, 5.0, if *value { ACCENT } else { BASE });
         if *value {
@@ -44,6 +46,7 @@ impl Ui {
             *value = option;
             r.changed = true;
         }
+        self.describe(r, crate::access::RADIO, label, if *value == option { "1" } else { "0" });
         let dot = Rect::new(rect.x, rect.y + 6.0, 18.0, 18.0);
         self.canvas.stroke(dot, 9.0, if r.hovered || r.focused { FG } else { 0x728398 }, 1.5);
         if *value == option {
@@ -62,6 +65,7 @@ impl Ui {
             r.changed = true;
         }
         let selected = *value == option;
+        self.describe(r, crate::access::RADIO, label, if selected { "1" } else { "0" });
         self.canvas.fill(rect, 7.0, if selected { 0x204942 } else { BASE });
         self.outline(r);
         self.canvas.text(
@@ -81,6 +85,7 @@ impl Ui {
             *value = !*value;
             r.changed = true;
         }
+        self.describe(r, crate::access::CHECKBOX, "Toggle", if *value { "1" } else { "0" });
         let track = Rect::new(rect.x, rect.y + 3.0, rect.w, 24.0);
         self.canvas.fill(track, 12.0, if *value { ACCENT } else { LINE });
         if r.focused || r.hovered {

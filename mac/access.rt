@@ -1,0 +1,39 @@
+use egui::{Rect, Ui};
+
+unsafe extern "C" {
+    safe fn eg_access_begin(id: u32);
+    fn eg_access(
+        id: u32,
+        widget: u32,
+        kind: u32,
+        flags: u32,
+        rect: Rect,
+        label: *const u8,
+        n: usize,
+        value: *const u8,
+        m: usize,
+    );
+    safe fn eg_access_end(id: u32);
+}
+
+pub fn publish(ui: &Ui) {
+    let id = ui.event().viewport;
+    eg_access_begin(id);
+    for item in &ui.accessibility {
+        let flags = item.enabled as u32 | ((item.focused as u32) << 1);
+        unsafe {
+            eg_access(
+                id,
+                item.id,
+                item.role,
+                flags,
+                item.rect,
+                item.label.as_bytes().as_ptr(),
+                item.label.len(),
+                item.value.as_bytes().as_ptr(),
+                item.value.len(),
+            )
+        };
+    }
+    eg_access_end(id);
+}

@@ -45,23 +45,27 @@ pub struct Draw {
 
 pub enum Shape {
     Box(Draw),
+    Texture(Draw, crate::Texture),
+    Styled(Draw, String, f32, u32),
+    Line(Draw, [f32; 4]),
     Text(Draw, String, f32, bool),
     Image(Draw, Vec<u8>, u32, u32),
 }
 
 pub struct Canvas {
     pub shapes: Vec<Shape>,
+    pub theme: crate::Theme,
     pub clip: Rect,
     pub opacity: f32,
 }
 
 impl Canvas {
     pub fn new(clip: Rect) -> Self {
-        Self { shapes: Vec::new(), clip, opacity: 1.0 }
+        Self { theme: crate::Theme::Dark, shapes: Vec::new(), clip, opacity: 1.0 }
     }
 
-    fn draw(&self, rect: Rect, color: u32, radius: f32, border: f32) -> Draw {
-        Draw { rect, clip: self.clip, color, radius, border, alpha: self.opacity }
+    pub(crate) fn draw(&self, rect: Rect, color: u32, radius: f32, border: f32) -> Draw {
+        Draw { rect, clip: self.clip, color: self.theme.color(color), radius, border, alpha: self.opacity }
     }
 
     pub fn fill(&mut self, rect: Rect, radius: f32, color: u32) {

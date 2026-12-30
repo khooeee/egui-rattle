@@ -9,6 +9,7 @@ typedef struct {
 } EGDraw;
 
 @interface EGPainter : NSObject
+@property (nonatomic, readonly) NSUInteger uploads;
 - (instancetype)initWithDevice:(id<MTLDevice>)device;
 - (void)begin:(id<MTLRenderCommandEncoder>)encoder size:(CGSize)size pixels:(CGSize)pixels;
 - (void)end;

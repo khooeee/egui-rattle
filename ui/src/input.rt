@@ -9,6 +9,8 @@ pub const KEY: u32 = 5;
 pub const TEXT: u32 = 6;
 pub const BLUR: u32 = 7;
 pub const MARK: u32 = 8;
+pub const VIEWPORT_CLOSED: u32 = 9;
+pub const ACCESS: u32 = 10;
 
 pub const BACKSPACE: u32 = 1;
 pub const DELETE: u32 = 2;
@@ -32,6 +34,7 @@ pub const REDO: u32 = 17;
 #[repr(C)]
 pub struct Event {
     pub kind: u32,
+    pub viewport: u32,
     pub key: u32,
     pub x: f32,
     pub y: f32,
@@ -49,6 +52,7 @@ impl Event {
     pub fn at(kind: u32, x: f32, y: f32) -> Self {
         Self {
             kind,
+            viewport: 0,
             key: 0,
             x,
             y,
@@ -85,7 +89,7 @@ impl Response {
 
 pub(crate) struct Hit {
     pub layer: u32,
-    id: u32,
+    pub id: u32,
     rect: Rect,
 }
 
@@ -96,13 +100,14 @@ pub(crate) struct Input {
     pub event: Event,
     pub focus: u32,
     pub active: u32,
+    pub released: u32,
     pub hover: u32,
     pub x: f32,
     pub y: f32,
     pressed_x: f32,
     pressed_y: f32,
     pressed_at: u32,
-    dragged: bool,
+    pub dragged: bool,
     click: u32,
 }
 
@@ -115,6 +120,7 @@ impl Input {
             event: Event::at(PAINT, -1.0, -1.0),
             focus: 0,
             active: 0,
+            released: 0,
             hover: 0,
             x: -1.0,
             y: -1.0,
@@ -148,6 +154,7 @@ impl Input {
     pub fn begin(&mut self, event: Event) {
         self.event = event;
         self.click = 0;
+        self.released = 0;
         if event.kind <= WHEEL {
             self.x = event.x;
             self.y = event.y;
@@ -192,6 +199,7 @@ impl Input {
         if event.kind == UP {
             // egui 0.38 defaults to six points of travel and a 0.8 second hold.
             let expired = event.time_ms.wrapping_sub(self.pressed_at) > 800;
+            self.released = self.active;
             self.click = rules::release(self.active, self.hover, self.dragged || expired);
             self.active = 0;
         }

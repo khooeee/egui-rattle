@@ -43,7 +43,7 @@ impl Ui {
         if r.held && event.kind == DOWN {
             self.drag_origin = event.x - bar.x;
         }
-        let request = if r.held && event.kind == MOVE {
+        let request = if (r.held && event.kind == MOVE) || self.input.released == r.id {
             (event.x - row.x - self.drag_origin).max(0.0) as u32
         } else {
             match self.key(r) {

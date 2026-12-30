@@ -30,6 +30,7 @@ static id<MTLTexture> render(int width, int height, int scale, void (^draw)(void
     id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
     [painter begin:encoder size:CGSizeMake(width,height) pixels:CGSizeMake(w,h)];
     draw();
+    if (width==160) assert(painter.uploads==1);
     [painter end];
     [encoder endEncoding];
     id<MTLTexture> frame = EGCopyFrame(out, commands);
@@ -60,12 +61,21 @@ static void composition(void) {
 }
 
 void eg_test_metal(void *state, Frame frame) {
-    @autoreleasepool { composition(); }
+    @autoreleasepool {
+        composition();
+        extern uint32_t eg_font(uint32_t, const uint8_t *, size_t);
+        NSData *data = [NSData dataWithContentsOfFile:@"/System/Library/Fonts/Supplemental/Arial.ttf"];
+        if (data.length) {
+            assert(eg_font(2, data.bytes, data.length));
+            assert(!eg_font(2, data.bytes, data.length));
+            printf("Loaded a custom font from memory\n");
+        }
+    }
     for (int scale=1; scale<=2; scale++) {
         @autoreleasepool {
             int w=160*scale, h=64*scale;
             id<MTLTexture> out = render(160, 64, scale, ^{
-                EGEvent e = {Paint, Left, 12.5, 7.25, -3.5, 1, 1023, 2, 3, 4, 5};
+                EGEvent e = {Paint, 71, Left, 12.5, 7.25, -3.5, 1, 1023, 2, 3, 4, 5};
                 frame(state, e, 160, 64, "Rattle", 6);
             });
             uint8_t pixels[128][320][4];
@@ -73,6 +83,9 @@ void eg_test_metal(void *state, Frame frame) {
             assert(!pixels[0][0][3] && !pixels[16*scale][24*scale][3]);
             assert(pixels[16*scale][16*scale][2] == 255);
             assert(pixels[48*scale][16*scale][1] == 255);
+            assert(pixels[46*scale][40*scale][1] == 255);
+            assert(pixels[48*scale][70*scale][0] == 255);
+            assert(pixels[48*scale][106*scale][2] == 255);
             int ink=0, partial=0;
             for (int y=0; y<32*scale; y++) for (int x=0; x<w; x++) {
                 int a = pixels[y][x][3];

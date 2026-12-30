@@ -1,0 +1,94 @@
+// Adapted from egui_demo_lib 0.38.1 painting.rs, MIT. See LICENSE-egui.
+use egui::input::{DOWN, MOVE};
+use egui::{LINE, Rect, Ui};
+
+pub struct Painting {
+    pub lines: Vec<Vec<[f32; 2]>>,
+    pub width: u32,
+    color: u32,
+}
+
+impl Painting {
+    pub fn new() -> Self {
+        Self { lines: Vec::new(), width: 4, color: 0 }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, preview: bool) {
+        if !preview {
+            ui.horizontal(30.0, |ui| {
+                if ui.button("Clear").clicked() {
+                    self.lines.clear();
+                    ui.repaint_viewport(1);
+                }
+                if ui.button("Undo").clicked() {
+                    self.lines.pop();
+                    ui.repaint_viewport(1);
+                }
+                let prev = self.color;
+                ui.menu_button("Ink", 140.0, 126.0, |ui| {
+                    for (i, name) in ["Jade", "Blue", "Coral"].iter().enumerate() {
+                        if ui.selectable_value(&mut self.color, i as u32, name).clicked() {
+                            ui.close_popup();
+                        }
+                    }
+                });
+                let r = ui.slider(&mut self.width, 16, " pt");
+                self.width = self.width.max(1);
+                ui.accessible_label(r, "Brush width");
+                if r.changed() || prev != self.color {
+                    ui.repaint_viewport(1);
+                }
+            });
+        }
+        let r = ui.allocate(ui.available_width(), ui.available_height());
+        ui.canvas.fill(r, 10.0, 0x10151f);
+        ui.canvas.stroke(r, 10.0, LINE, 1.0);
+        let paper = r.inset(4.0);
+        if paper.w <= 0.0 || paper.h <= 0.0 {
+            return;
+        }
+        let ink = [0x19c864, 0x5092ff, 0xf56f61][self.color as usize];
+        if !preview {
+            let response = ui.interact(paper);
+            let e = ui.event();
+            if response.held && e.kind == DOWN {
+                self.lines.push(Vec::new());
+            }
+            if (response.held && (e.kind == DOWN || e.kind == MOVE)) || ui.drag_stopped(response) {
+                if let Some(path) = self.lines.last_mut() {
+                    let p = [
+                        ((e.x - paper.x) / paper.w).clamp(0.0, 1.0),
+                        ((e.y - paper.y) / paper.h).clamp(0.0, 1.0),
+                    ];
+                    if path.last() != Some(&p) {
+                        path.push(p);
+                        ui.repaint_viewport(1);
+                    }
+                }
+            }
+        }
+        ui.panel(paper, |ui| {
+            if self.lines.is_empty() {
+                let prompt = if preview {
+                    "Draw in the gallery to update this window."
+                } else {
+                    "Drag here to paint."
+                };
+                let hint = Rect::new(paper.x + 16.0, paper.y + 8.0, paper.w - 32.0, 30.0);
+                ui.canvas.text(hint, prompt, 14.0, false, egui::MUTED);
+            }
+            for line in &self.lines {
+                let mut last = None;
+                for p in line {
+                    let pos = [paper.x + p[0] * paper.w, paper.y + p[1] * paper.h];
+                    if let Some(prev) = last {
+                        ui.canvas.line(prev, pos, self.width as f32, ink);
+                    } else {
+                        ui.canvas.circle(pos, self.width as f32 / 2.0, ink);
+                    }
+                    last = Some(pos);
+                }
+            }
+        });
+    }
+}

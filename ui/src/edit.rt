@@ -91,6 +91,12 @@ impl Ui {
                 r.focused = false;
             }
         }
+        self.describe(
+            r,
+            if multi { crate::access::TEXT_AREA } else { crate::access::TEXT_FIELD },
+            hint,
+            text,
+        );
         self.canvas.fill(rect, 7.0, 0x10151f);
         self.outline(r);
         let clip = self.canvas.clip;

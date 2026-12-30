@@ -7,7 +7,6 @@
 @property (nonatomic, strong) id<MTLCommandQueue> queue;
 @property (nonatomic, strong) NSMutableArray<void (^)(void)> *pending;
 @property (nonatomic, strong) NSTrackingArea *tracking;
-@property (nonatomic, copy) NSString *snapshotPath;
 @end
 
 @implementation EGView
@@ -17,6 +16,8 @@
         self.queue = [device newCommandQueue];
         self.painter = [[EGPainter alloc] initWithDevice:device];
         if (!self.painter || !self.queue) return nil;
+        self.accessibilityElement = NO;
+        self.accessibilityRole = NSAccessibilityGroupRole;
         self.pending = [NSMutableArray array];
         self.composition = [EGComposition new];
         self.pointer = CGPointMake(-1, -1);
@@ -27,6 +28,20 @@
         self.delegate = self;
     }
     return self;
+}
+
+- (id)accessibilityFocusedUIElement {
+    for (NSAccessibilityElement *element in self.accessibilityChildren) {
+        if (element.isAccessibilityFocused) return element;
+    }
+    return [super accessibilityFocusedUIElement];
+}
+
+- (id)accessibilityHitTest:(NSPoint)point {
+    for (NSAccessibilityElement *element in self.accessibilityChildren.reverseObjectEnumerator) {
+        if (NSPointInRect(point, element.accessibilityFrame)) return element;
+    }
+    return [super accessibilityHitTest:point];
 }
 
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -43,6 +58,7 @@
 // AppKit can deliver several events before the next drawable. Preserve their
 // order and call Rattle on the main thread, outside AppKit event dispatch.
 - (void)send:(EGEvent)event text:(NSString *)text {
+    event.viewport = self.viewport;
     __weak EGView *weakView = self;
     [self.pending addObject:^{
         EGView *view = weakView;
@@ -137,7 +153,7 @@
     id<MTLCommandBuffer> commands = [self.queue commandBuffer];
     id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
     [self.painter begin:encoder size:view.bounds.size pixels:view.drawableSize];
-    EGEvent paint = {.kind=Paint, .x=self.pointer.x, .y=self.pointer.y};
+    EGEvent paint = {.kind=Paint, .viewport=self.viewport, .x=self.pointer.x, .y=self.pointer.y};
     self.frameFn(self.state, paint, self.bounds.size.width, self.bounds.size.height, "", 0);
     [self.painter end];
     [encoder endEncoding];
@@ -155,7 +171,7 @@
         exit(0);
     }
 }
-- (void)windowWillClose:(NSNotification *)note { [NSApp stop:nil]; }
+- (void)windowWillClose:(NSNotification *)note { EGWindowClosed(self.viewport); }
 @end
 
 void eg_open(const uint8_t *bytes, size_t len) {
@@ -171,75 +187,9 @@ uint32_t eg_time(void) {
     return (uint32_t)((uint64_t)(CACurrentMediaTime()*1000.0));
 }
 
-void eg_repaint(void) {
-    // Draws caused by input and animation can interleave. Keep at most one
-    // scheduled wakeup for the single main-thread window.
-    static BOOL scheduled;
-    if (scheduled || !NSApp.keyWindow) return;
-    scheduled = YES;
-    __weak NSView *view = NSApp.keyWindow.contentView;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC/30), dispatch_get_main_queue(), ^{
-        scheduled = NO;
-        [view setNeedsDisplay:YES];
-    });
-}
-
 void eg_copy(const uint8_t *bytes, size_t len) {
     NSString *s = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
     if (!s) return;
     [NSPasteboard.generalPasteboard clearContents];
     [NSPasteboard.generalPasteboard setString:s forType:NSPasteboardTypeString];
-}
-
-int32_t eg_run(void *state, Frame frame, const uint8_t *bytes, size_t len) {
-    @autoreleasepool {
-        NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
-        BOOL snapshot = args.count > 1 && [args[1] isEqual:@"--snapshot"];
-        if (snapshot && (args.count != 3 || !args[2].length)) {
-            fprintf(stderr, "Usage: gallery --snapshot output.png\n");
-            return 2;
-        }
-        id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
-        if (!gpu) return 1;
-        [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        NSString *title = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
-        if (!title.length) title = @"egui-rattle";
-        NSMenu *bar = [NSMenu new];
-        NSMenuItem *item = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
-        item.submenu = [NSMenu new];
-        [item.submenu addItemWithTitle:[@"Quit " stringByAppendingString:title] action:@selector(terminate:) keyEquivalent:@"q"];
-        NSApp.mainMenu = bar;
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 740, 800)
-            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                      NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
-            backing:NSBackingStoreBuffered defer:NO];
-        window.title = title;
-        window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-        window.releasedWhenClosed = NO;
-        window.contentMinSize = NSMakeSize(480, 360);
-        EGView *view = [[EGView alloc] initWithFrame:window.contentView.bounds device:gpu];
-        if (!view) return 2;
-        if (snapshot) {
-            // Read only our first Metal frame, even when the desktop is unavailable.
-            view.snapshotPath = args[2];
-            view.framebufferOnly = NO;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                fprintf(stderr, "Timed out waiting for the app drawable\n");
-                exit(1);
-            });
-        }
-        view.state = state;
-        view.frameFn = frame;
-        window.contentView = view;
-        window.delegate = view;
-        [window center];
-        [window makeKeyAndOrderFront:nil];
-        [window makeFirstResponder:view];
-        [NSApp activate];
-        [NSApp run];
-        view.frameFn = NULL;
-        view.state = NULL;
-        return 0;
-    }
 }

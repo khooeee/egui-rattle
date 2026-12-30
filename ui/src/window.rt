@@ -1,4 +1,4 @@
-use crate::input::{DOWN, MOVE};
+use crate::input::{DOWN, MOVE, UP};
 use crate::overlay::fit;
 use crate::{ACCENT, BASE, FG, LINE, Rect, Ui};
 
@@ -35,7 +35,10 @@ impl Window {
         let screen = ui.screen();
         let event = ui.event();
         let r = &mut self.rect;
-        if self.handle != 0 && self.handle == ui.input.active && event.kind == MOVE {
+        if self.handle != 0
+            && ((self.handle == ui.input.active && event.kind == MOVE)
+                || (self.handle == ui.input.released && event.kind == UP))
+        {
             if self.resize {
                 r.w = (event.x - self.dx).min(screen.x + screen.w - r.x);
                 r.h = (event.y - self.dy).min(screen.y + screen.h - r.y);
@@ -61,6 +64,7 @@ impl Window {
             let drag = ui.interact(title_bar);
             let close = ui.interact(Rect::new(r.x + r.w - 34.0, r.y, 34.0, 34.0));
             let grip = ui.interact(Rect::new(r.x + r.w - 18.0, r.y + r.h - 18.0, 18.0, 18.0));
+            ui.describe(close, crate::access::BUTTON, &format!("Close {}", title), "");
             if close.clicked() {
                 self.open = false;
                 return;

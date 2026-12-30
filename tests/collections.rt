@@ -1,0 +1,76 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, Rect, Ui};
+
+pub fn run() {
+    let mut ui = Ui::new(width);
+    let mut tab = 0;
+    let mut open = true;
+    let mut previous = 0;
+    for k in [0, TAB, END, LEFT] {
+        let mut e = Event::at(if k == 0 { PAINT } else { KEY }, 0.0, 0.0);
+        e.key = k;
+        ui.begin(screen(), e, "");
+        ui.tabs(&mut tab, &["One", "Two", "Three"]);
+        if k == END {
+            assert_eq!(tab, 2);
+        }
+        if k == LEFT {
+            assert_eq!(tab, 1);
+        }
+        open = !open;
+        ui.tree_node("Parent", &mut open, |ui| {
+            let mut nested = true;
+            ui.tree_node("Child", &mut nested, |ui| assert_eq!(ui.button("Leaf").rect.x, 32.0));
+        });
+        let next = ui.button("After").id;
+        if previous != 0 {
+            assert_eq!(next, previous);
+        }
+        previous = next;
+        ui.end();
+    }
+    let mut offset = 3600.0;
+    for first in [100, 101] {
+        let mut e = Event::at(if first == 100 { PAINT } else { WHEEL }, 60.0, 45.0);
+        e.delta = 36.0;
+        ui.begin(screen(), e, "");
+        let mut ids = Vec::new();
+        ui.table(&["Name", "Score"], 100000, 104.0, &mut offset, |ui, row, col| {
+            assert!(row >= first && row < first + 2);
+            ids.push(ui.button(if col == 0 { "Item" } else { "0" }).id);
+        });
+        assert_eq!(ids.len(), 4);
+        if first == 100 {
+            previous = ids[2];
+        } else {
+            assert_eq!(ids[0], previous);
+        }
+        ui.end();
+    }
+    for (kind, x) in [
+        (PAINT, 15.0),
+        (DOWN, 15.0),
+        (MOVE, 170.0),
+        (UP, 170.0),
+        (DOWN, 15.0),
+        (MOVE, 170.0),
+        (BLUR, 170.0),
+        (UP, 170.0),
+    ] {
+        ui.begin(screen(), Event::at(kind, x, 15.0), "");
+        let dest = Rect::new(150.0, 0.0, 90.0, 42.0);
+        let got = ui.drop_target(dest);
+        assert_eq!(ui.drop_target(dest), None);
+        let src = ui.button("Move");
+        ui.drag_source(src, 42);
+        if kind == UP && previous != 0 {
+            assert_eq!(got, Some(42));
+            previous = 0;
+        } else {
+            assert_eq!(got, None);
+        }
+        ui.end();
+    }
+    println!("Virtual table, nesting, tabs and drag-and-drop passed");
+}

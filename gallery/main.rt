@@ -2,9 +2,14 @@
 
 fn main() -> u8 {
     let mut gallery = demo::Gallery::new();
+    gallery.demos.light = egui_mac::load("gallery.theme").as_deref() == Some("light");
     egui_mac::run("egui-rattle", |ui| {
+        let was_light = gallery.demos.light;
         gallery.show(ui, ui.screen(), ui.time_ms);
-        if gallery.animate {
+        if gallery.demos.light != was_light {
+            egui_mac::save("gallery.theme", if gallery.demos.light { "light" } else { "dark" });
+        }
+        if gallery.animate && ui.event().viewport == 0 {
             ui.request_repaint();
         }
         ui.url.push_str(&gallery.link);

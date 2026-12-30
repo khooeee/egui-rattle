@@ -1,0 +1,51 @@
+use crate::Ui;
+
+pub enum ViewportCommand {
+    Open(u32, String),
+    Close(u32),
+    Repaint(u32),
+}
+
+impl Ui {
+    pub fn open_viewport(&mut self, id: u32, title: &str) {
+        if id != 0 {
+            self.viewports.push(ViewportCommand::Open(id, String::from(title)));
+        }
+    }
+    pub fn close_viewport(&mut self, id: u32) {
+        self.viewports.push(ViewportCommand::Close(id));
+    }
+    pub fn repaint_viewport(&mut self, id: u32) {
+        self.viewports.push(ViewportCommand::Repaint(id));
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Theme {
+    Dark,
+    Light,
+}
+
+impl Theme {
+    // Only translate the built-in palette. Image pixels keep their original colors.
+    pub(crate) fn color(self, c: u32) -> u32 {
+        if self == Theme::Dark {
+            return c;
+        }
+        match c {
+            0x10151e => 0xf3f6fa,
+            0x10151f | 0x161e2a | 0x181f2b => 0xffffff,
+            0x1b2431 => 0xf5f8fc,
+            0x212a39 | 0x36465c => 0xe6ebf3,
+            0x204942 | 0x215c57 | 0x226b63 | 0x285475 => 0xb0eee1,
+            0x355064 => 0xcce0ef,
+            0x354052 => 0xb5c2d1,
+            0xe6ecf6 => 0x15253c,
+            0x9caac1 => 0x485a72,
+            0x7ae4cd => 0x006453,
+            0x94caff => 0x164f98,
+            0x083932 | 0x0d3a34 => 0xffffff,
+            _ => c,
+        }
+    }
+}

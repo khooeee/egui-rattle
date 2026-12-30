@@ -6,6 +6,7 @@ typedef struct {
     vector_float2 viewport;
     float radius, border;
     uint32_t kind;
+    vector_float4 segment;
 } Params;
 
 // One strip per primitive. The fragment shader uses point-space distances
@@ -13,7 +14,7 @@ typedef struct {
 static NSString *const shader =
 @"#include <metal_stdlib>\n"
 "using namespace metal;\n"
-"struct Params { float4 rect, color; float2 viewport; float radius, border; uint kind; };\n"
+"struct Params { float4 rect, color; float2 viewport; float radius, border; uint kind; float4 segment; };\n"
 "struct V { float4 pos [[position]]; float2 uv; };\n"
 "vertex V eg_vertex(uint i [[vertex_id]], constant Params &p [[buffer(0)]]) {\n"
 "  float2 uv = float2(i & 1, i >> 1);\n"
@@ -26,6 +27,13 @@ static NSString *const shader =
 "  float4 c = p.color;\n"
 "  if (p.kind == 2) c *= tex.sample(s, v.uv);\n"
 "  else if (p.kind == 1) c.a *= tex.sample(s, v.uv).r;\n"
+"  else if (p.kind == 3) {\n"
+"    float2 v0 = p.segment.xy, line = p.segment.zw - v0;\n"
+"    float2 delta = p.rect.xy + v.uv * p.rect.zw - v0;\n"
+"    float t = saturate(dot(delta,line) / max(dot(line,line), 0.00001));\n"
+"    float d = length(delta - t * line) - p.radius;\n"
+"    c.a *= saturate(0.5 - d / max(fwidth(d), 0.001));\n"
+"  }\n"
 "  else {\n"
 "    float2 h = p.rect.zw * 0.5;\n"
 "    float r = min(p.radius, min(h.x,h.y));\n"
@@ -43,13 +51,15 @@ static NSString *const shader =
 - (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight;
 @end
 
-// A single window encodes synchronously on the main thread.
+// Mac views encode in sequence on the main thread.
 static __weak EGPainter *active;
 @implementation EGPainter {
     id<MTLRenderPipelineState> _pipeline;
     id<MTLRenderCommandEncoder> _encoder;
     id<MTLTexture> _white;
     EGText *_text;
+    NSCache<NSArray *, id<MTLTexture>> *_images;
+    NSUInteger _uploads;
     CGSize _size, _pixels;
     CGFloat _scale;
 }
@@ -70,6 +80,8 @@ static __weak EGPainter *active;
     _pipeline = [device newRenderPipelineStateWithDescriptor:pd error:&error];
     if (!_pipeline) { NSLog(@"%@", error); return nil; }
     _text = [[EGText alloc] initWithDevice:device];
+    _images = [NSCache new];
+    _images.totalCostLimit = 32 * 1024 * 1024;
     MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
         width:1 height:1 mipmapped:NO];
     td.storageMode = MTLStorageModeShared;
@@ -89,6 +101,9 @@ static __weak EGPainter *active;
 - (void)end { active = nil; _encoder = nil; }
 
 - (void)draw:(EGDraw)d kind:(uint32_t)kind texture:(id<MTLTexture>)texture {
+    [self draw:d kind:kind texture:texture segment:(vector_float4){0,0,0,0}];
+}
+- (void)draw:(EGDraw)d kind:(uint32_t)kind texture:(id<MTLTexture>)texture segment:(vector_float4)segment {
     if (d.rect.w <= 0 || d.rect.h <= 0 || d.alpha <= 0) return;
     double sx = _scale, sy = _pixels.height / _size.height;
     double x = MAX(0, round(d.clip.x*sx)), y = MAX(0, round(d.clip.y*sy));
@@ -99,7 +114,7 @@ static __weak EGPainter *active;
     Params p = {
         {d.rect.x, d.rect.y, d.rect.w, d.rect.h},
         {(d.color >> 16 & 255)/255.f, (d.color >> 8 & 255)/255.f, (d.color & 255)/255.f, d.alpha},
-        {_size.width, _size.height}, d.radius, d.border, kind
+        {_size.width, _size.height}, d.radius, d.border, kind, segment
     };
     [_encoder setVertexBytes:&p length:sizeof p atIndex:0];
     [_encoder setFragmentBytes:&p length:sizeof p atIndex:0];
@@ -116,16 +131,30 @@ static __weak EGPainter *active;
     [self draw:d kind:1 texture:texture];
 }
 - (void)image:(EGDraw)d pixels:(const uint8_t *)rgba width:(uint32_t)w height:(uint32_t)h {
+    NSUInteger length = (NSUInteger)w * h * 4;
+    // Borrow only for lookup. The cache's keys own a stable snapshot.
+    NSData *pixels = [NSData dataWithBytesNoCopy:(void *)rgba length:length freeWhenDone:NO];
+    id<MTLTexture> existing = [_images objectForKey:@[@(w),@(h),pixels]];
+    if (existing) { [self draw:d kind:2 texture:existing]; return; }
     MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
         width:w height:h mipmapped:NO];
     td.storageMode = MTLStorageModeShared;
     id<MTLTexture> texture = [_encoder.device newTextureWithDescriptor:td];
     if (!texture) return;
     [texture replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:rgba bytesPerRow:4*w];
+    _uploads++;
+    if (length <= _images.totalCostLimit) {
+        NSData *key = [NSData dataWithBytes:rgba length:length];
+        [_images setObject:texture forKey:@[@(w),@(h),key] cost:length*2];
+    }
     [self draw:d kind:2 texture:texture];
 }
+- (NSUInteger)uploads { return _uploads; }
 @end
 
+void eg_line(EGDraw d, const float *p) {
+    [active draw:d kind:3 texture:nil segment:(vector_float4){p[0],p[1],p[2],p[3]}];
+}
 void eg_rect(EGDraw d) { [active draw:d kind:0 texture:nil]; }
 void eg_text(EGDraw d, const uint8_t *bytes, size_t n, float size, uint32_t weight) {
     NSString *s = [[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding];

@@ -10,7 +10,7 @@ unsafe extern "C" {
 // Exercise the window's C callback signature and the actual drawing bridge
 // against an offscreen texture. AppKit never creates a window here.
 extern "C" fn paint(state: *mut u32, e: Event, w: f32, h: f32, data: *const u8, n: usize) {
-    assert!(e.kind == PAINT && e.key == LEFT && e.modifiers == 1 && e.time_ms == 1023);
+    assert!(e.kind == PAINT && e.viewport == 71 && e.key == LEFT && e.modifiers == 1 && e.time_ms == 1023);
     assert!(e.x == 12.5 && e.y == 7.25 && e.delta == -3.5);
     assert!(e.replace_at == 2 && e.replace_len == 3 && e.mark_at == 4 && e.mark_len == 5);
     assert!(w == 160.0 && h == 64.0);
@@ -24,7 +24,22 @@ extern "C" fn paint(state: *mut u32, e: Event, w: f32, h: f32, data: *const u8, 
     canvas.clip = Rect::new(0.0, 0.0, w, h);
     canvas.text(Rect::new(32.0, 0.0, 128.0, 32.0), label, 16.0, true, 0xffffff);
     canvas.image(Rect::new(0.0, 32.0, 32.0, 32.0), 1, 1, vec![0, 255, 0, 255]);
+    assert!(egui::Texture::new(3, 2, vec![0; 4]).is_none());
+    let green = egui::Texture::new(1, 1, vec![0, 255, 0, 255]).unwrap();
+    canvas.texture(Rect::new(36.0, 40.0, 12.0, 12.0), &green);
+    canvas.polyline(&[[50.0, 38.0], [70.0, 48.0], [90.0, 38.0]], 5.0, 0x0000ff);
+    canvas.circle([106.0, 48.0], 6.0, 0xff0000);
+    let mut ui = egui::Ui::new(metal::width);
+    ui.styled_measure = Some(metal::styled_width);
+    ui.begin(Rect::new(116.0, 32.0, 44.0, 32.0), Event::at(PAINT, 0.0, 0.0), "");
+    let mut custom = egui::Span::new("A", 14.0, 0xffffff);
+    custom.face = 2;
+    let mut code = egui::Span::new("b", 14.0, 0xffffff);
+    code.face = 1;
+    code.italic = true;
+    ui.rich_label(&[custom, code]);
     metal::render(&canvas);
+    metal::render(&ui.canvas);
     unsafe {
         *state += 1;
     }

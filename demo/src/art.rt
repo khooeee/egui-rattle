@@ -1,6 +1,6 @@
 use egui::{ACCENT, Rect, Ui};
 
-pub fn mark(ui: &mut Ui, r: Rect) {
+pub fn logo() -> egui::Texture {
     // A small RGBA texture shared by the image and image button examples.
     let mut data = Vec::new();
     for y in 0..64 {
@@ -12,8 +12,12 @@ pub fn mark(ui: &mut Ui, r: Rect) {
             data.extend_from_slice(&c);
         }
     }
+    egui::Texture::new(64, 64, data).unwrap()
+}
+
+pub fn mark(ui: &mut Ui, r: Rect, logo: &egui::Texture) {
     ui.canvas.fill(r, r.w * 0.22, 0x23443f);
-    ui.canvas.image(r, 64, 64, data);
+    ui.canvas.texture(r, logo);
 }
 
 pub fn spinner(ui: &mut Ui, r: Rect, tick: u32) {
