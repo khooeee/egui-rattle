@@ -1,0 +1,214 @@
+use crate::{Rect, Ui};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Direction {
+    LeftToRight,
+    RightToLeft,
+    TopDown,
+    BottomUp,
+}
+
+impl Direction {
+    pub fn horizontal(self) -> bool {
+        matches!(self, Self::LeftToRight | Self::RightToLeft)
+    }
+}
+
+// How a region hands out space. Alignment runs from 0 to 1 across the main
+// direction. Line is the starting row height or column width when wrapping.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Layout {
+    pub direction: Direction,
+    pub wrap: bool,
+    pub align: f32,
+    pub justify: bool,
+    pub gap: f32,
+    pub line: f32,
+}
+
+impl Layout {
+    pub fn new(direction: Direction) -> Self {
+        Self { direction, wrap: false, align: 0.0, justify: false, gap: 8.0, line: 30.0 }
+    }
+    pub fn down() -> Self {
+        Self::new(Direction::TopDown)
+    }
+    pub fn row() -> Self {
+        Self { align: 0.5, ..Self::new(Direction::LeftToRight) }
+    }
+    pub fn wrapped() -> Self {
+        Self { wrap: true, ..Self::row() }
+    }
+    pub fn aligned(self, align: f32) -> Self {
+        Self { align, ..self }
+    }
+    pub fn gap(self, gap: f32) -> Self {
+        Self { gap, ..self }
+    }
+    pub fn line(self, line: f32) -> Self {
+        Self { line, ..self }
+    }
+}
+
+// The next free position inside a region, and everything placed so far.
+#[derive(Clone, Copy)]
+pub(crate) struct Flow {
+    pub rules: Layout,
+    pub region: Rect,
+    pub x: f32,
+    pub y: f32,
+    line: f32,
+    pub used: Option<Rect>,
+}
+
+impl Flow {
+    pub fn new(region: Rect, rules: Layout) -> Self {
+        let x = if rules.direction == Direction::RightToLeft { region.x + region.w } else { region.x };
+        let y = if rules.direction == Direction::BottomUp { region.y + region.h } else { region.y };
+        Self { rules, region, x, y, line: rules.line, used: None }
+    }
+
+    pub fn width(&self) -> f32 {
+        let space = match self.rules.direction {
+            Direction::RightToLeft => self.x - self.region.x,
+            Direction::LeftToRight => self.region.x + self.region.w - self.x,
+            _ if self.rules.wrap => self.line,
+            _ => self.region.x + self.region.w - self.x,
+        };
+        space.max(0.0)
+    }
+
+    pub fn height(&self) -> f32 {
+        let space = match self.rules.direction {
+            Direction::BottomUp => self.y - self.region.y,
+            _ => self.region.y + self.region.h - self.y,
+        };
+        space.max(0.0)
+    }
+
+    pub fn wrap_line(&mut self) {
+        let step = self.line + self.rules.gap;
+        self.line = self.rules.line;
+        if self.rules.direction.horizontal() {
+            self.y += step;
+            self.x = Self::new(self.region, self.rules).x;
+        } else {
+            self.x += step;
+            self.y = Self::new(self.region, self.rules).y;
+        }
+    }
+
+    pub fn place(&mut self, width: f32, height: f32) -> Rect {
+        let s = self.rules;
+        let gap = s.gap;
+        let rect = if s.direction.horizontal() {
+            let started = self.x != Self::new(self.region, s).x;
+            if s.wrap && started && width > self.width() {
+                self.wrap_line();
+            }
+            let w = width.min(self.width());
+            let cross = if s.wrap { self.line } else { self.region.h };
+            let h = if s.justify { height.max(cross) } else { height };
+            let y = self.y + (cross - h).max(0.0) * s.align;
+            self.line = self.line.max(h);
+            if s.direction == Direction::RightToLeft {
+                self.x -= w;
+                let rect = Rect::new(self.x, y, w, h);
+                self.x -= gap;
+                rect
+            } else {
+                let rect = Rect::new(self.x, y, w, h);
+                self.x += w + gap;
+                rect
+            }
+        } else {
+            let started = self.y != Self::new(self.region, s).y;
+            if s.wrap && started && height > self.height() {
+                self.wrap_line();
+            }
+            let space = self.width();
+            let w = if s.justify { space } else { width.min(space) };
+            let x = self.x + (space - w) * s.align;
+            if s.wrap {
+                self.line = self.line.max(w);
+            }
+            if s.direction == Direction::BottomUp {
+                self.y -= height;
+                let rect = Rect::new(x, self.y, w, height);
+                self.y -= gap;
+                rect
+            } else {
+                let rect = Rect::new(x, self.y, w, height);
+                self.y += height + gap;
+                rect
+            }
+        };
+        self.cover(rect);
+        rect
+    }
+
+    pub fn cover(&mut self, rect: Rect) {
+        self.used = Some(match self.used {
+            Some(before) => before.union(rect),
+            None => rect,
+        });
+    }
+}
+
+impl Ui {
+    // Lay out the body in the remaining space, then take only what it used.
+    // Returns the space covered by the body.
+    pub fn arrange(&mut self, layout: Layout, body: impl FnOnce(&mut Ui)) -> Rect {
+        let region = self.remaining();
+        let used = self.scope(region, layout, body);
+        self.allocate(used.w, used.h);
+        used
+    }
+
+    // Everything the parent layout has not handed out yet.
+    pub fn remaining(&self) -> Rect {
+        let (w, h) = (self.available_width(), self.available_height());
+        let f = &self.layout;
+        let x = if f.rules.direction == Direction::RightToLeft { f.x - w } else { f.x };
+        let y = if f.rules.direction == Direction::BottomUp { f.y - h } else { f.y };
+        Rect::new(x, y, w, h)
+    }
+
+    pub fn space(&mut self, amount: f32) {
+        let step = amount - self.layout.rules.gap;
+        match self.layout.rules.direction {
+            Direction::LeftToRight => self.layout.x += amount,
+            Direction::RightToLeft => self.layout.x -= amount,
+            Direction::TopDown => self.layout.y += step.max(-self.layout.rules.gap),
+            Direction::BottomUp => self.layout.y -= step,
+        }
+    }
+
+    pub fn centered(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
+        self.arrange(Layout::down().aligned(0.5), body)
+    }
+
+    // Break sentences and controls across as many rows as they need.
+    pub fn wrapped(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
+        self.arrange(Layout::wrapped(), body)
+    }
+
+    pub fn row(&mut self, body: impl FnOnce(&mut Ui)) -> Rect {
+        let region = self.remaining();
+        let used = self.scope(Rect { h: 30.0, ..region }, Layout::row(), body);
+        self.allocate(used.w, used.h);
+        used
+    }
+
+    // Disable a group without changing the state of its parent.
+    pub fn enabled_if(&mut self, enabled: bool, body: impl FnOnce(&mut Ui)) {
+        let (before, opacity) = (self.enabled, self.canvas.opacity);
+        self.enabled = before && enabled;
+        if before && !enabled {
+            self.canvas.opacity *= 0.44;
+        }
+        body(self);
+        self.enabled = before;
+        self.canvas.opacity = opacity;
+    }
+}

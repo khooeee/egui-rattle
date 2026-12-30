@@ -52,7 +52,11 @@ impl Ui {
             held: false,
             focused: false,
             changed: false,
+            over: false,
+            highlighted: false,
             clicked: false,
+            clicks: 0,
+            secondary: false,
         };
         self.describe(r, STATIC_TEXT, text, text);
     }

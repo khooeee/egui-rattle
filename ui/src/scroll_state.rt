@@ -1,16 +1,19 @@
 use crate::input::*;
 use crate::{Rect, Ui};
 
-struct Target {
+pub(crate) struct Target {
     layer: u32,
     id: u32,
-    area: Rect,
+    pub area: Rect,
+    // Whether the area can still move up, down, left or right.
     up: bool,
     down: bool,
+    left: bool,
+    right: bool,
 }
 
 pub(crate) struct Wheel {
-    targets: Vec<Target>,
+    pub targets: Vec<Target>,
     owner: u32,
 }
 
@@ -24,11 +27,14 @@ impl Wheel {
     pub fn begin(&mut self, e: Event, layer: u32) {
         self.owner = 0;
         if e.kind == WHEEL {
+            let sideways = e.delta_x.abs() > e.delta.abs();
             for t in self.targets.iter().rev() {
-                if t.layer == layer
-                    && t.area.contains(e.x, e.y)
-                    && ((e.delta < 0.0 && t.up) || (e.delta >= 0.0 && t.down))
-                {
+                let moves = if sideways {
+                    (e.delta_x < 0.0 && t.left) || (e.delta_x > 0.0 && t.right)
+                } else {
+                    (e.delta < 0.0 && t.up) || (e.delta >= 0.0 && t.down)
+                };
+                if t.layer == layer && t.area.contains(e.x, e.y) && moves {
                     self.owner = t.id;
                     break;
                 }
@@ -44,9 +50,19 @@ impl Ui {
     }
 
     pub(crate) fn scroll_target(&mut self, id: u32, area: Rect, up: bool, down: bool) {
-        if self.enabled && (up || down) {
+        self.scroll_targets(id, area, [up, down], [false, false]);
+    }
+
+    pub(crate) fn scroll_targets(
+        &mut self,
+        id: u32,
+        area: Rect,
+        [up, down]: [bool; 2],
+        [left, right]: [bool; 2],
+    ) {
+        if self.enabled && (up || down || left || right) {
             let area = area.intersect(self.canvas.clip);
-            self.wheel.targets.push(Target { layer: self.input.layer, id, area, up, down });
+            self.wheel.targets.push(Target { layer: self.input.layer, id, area, up, down, left, right });
         }
     }
 }

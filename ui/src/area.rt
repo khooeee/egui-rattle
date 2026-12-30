@@ -1,0 +1,227 @@
+use crate::input::*;
+use crate::{ACCENT, LINE, Layout, MUTED, Rect, Response, Ui};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Bars {
+    WhenNeeded,
+    Always,
+    Hidden,
+}
+
+// Scrolls content of any size in both directions. Keep it in app state, or
+// use ui.scrolled to let the UI remember the position.
+#[derive(Clone, Copy)]
+pub struct ScrollArea {
+    pub offset: [f32; 2],
+    // Lay out the content at least this wide. Zero fits it to the view.
+    pub wide: f32,
+    pub vertical: bool,
+    pub bars: Bars,
+    pub follow_end: bool,
+    pub enabled: bool,
+    pub content: [f32; 2],
+    pub view: [f32; 2],
+    grab: f32,
+    at_end: bool,
+}
+
+pub(crate) struct ScrollRequest {
+    rect: Rect,
+    align: Option<f32>,
+}
+
+const BAR: f32 = 12.0;
+
+impl ScrollArea {
+    pub fn new() -> Self {
+        Self {
+            offset: [0.0; 2],
+            wide: 0.0,
+            vertical: true,
+            bars: Bars::WhenNeeded,
+            follow_end: false,
+            enabled: true,
+            content: [0.0; 2],
+            view: [0.0; 2],
+            grab: 0.0,
+            at_end: true,
+        }
+    }
+
+    pub fn wide(width: f32) -> Self {
+        Self { wide: width, ..Self::new() }
+    }
+
+    pub fn limit(&self, axis: usize) -> f32 {
+        if axis == 1 && !self.vertical {
+            return 0.0;
+        }
+        (self.content[axis] - self.view[axis]).max(0.0)
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, area: Rect, body: impl FnOnce(&mut Ui)) {
+        let show_bar = |overflow: bool| match self.bars {
+            Bars::Always => true,
+            Bars::Hidden => false,
+            Bars::WhenNeeded => overflow,
+        };
+        let below = show_bar(self.wide > area.w + 0.5);
+        let beside =
+            self.vertical && show_bar(self.content[1] > area.h - if below { BAR } else { 0.0 } + 0.5);
+        self.view = [
+            (area.w - if beside { BAR + 2.0 } else { 0.0 }).max(0.0),
+            (area.h - if below { BAR } else { 0.0 }).max(0.0),
+        ];
+        let view = Rect::new(area.x, area.y, self.view[0], self.view[1]);
+        if self.follow_end && self.at_end {
+            self.offset[1] = self.limit(1);
+        }
+        let event = ui.event();
+        let seed = ui.next_id();
+        ui.with_id(seed, 0x5c01, |ui| {
+            let v = if beside { Rect::new(area.x + area.w - BAR, area.y, BAR, view.h) } else { EMPTY };
+            let h = if below { Rect::new(area.x, area.y + area.h - BAR, view.w, BAR) } else { EMPTY };
+            let bars = [ui.interact(h), ui.interact(v)];
+            if self.enabled && ui.scroll_wheel(seed, area) {
+                self.offset[0] += event.delta_x;
+                self.offset[1] += event.delta;
+            }
+            for axis in 0..2 {
+                self.drag(ui, bars[axis], axis);
+                self.offset[axis] = self.offset[axis].clamp(0.0, self.limit(axis));
+            }
+            let can = |axis: usize| [self.offset[axis] > 0.0, self.offset[axis] < self.limit(axis)];
+            if self.enabled {
+                ui.scroll_targets(seed, area, can(1), can(0));
+            }
+            let clip = ui.canvas.clip;
+            let reach = std::mem::replace(&mut ui.reach, true);
+            let outer = ui.scroll_request.take();
+            ui.canvas.clip = clip.intersect(view);
+            let width = self.wide.max(view.w);
+            let origin = [view.x - self.offset[0], view.y - self.offset[1]];
+            let height = if self.vertical { 1.0e6 } else { view.h };
+            let region = Rect::new(origin[0], origin[1], width, height);
+            let used = ui.scope(region, Layout::down(), body);
+            ui.reach = reach;
+            ui.canvas.clip = clip;
+            let size = [
+                if self.wide > 0.0 { width } else { used.x + used.w - origin[0] },
+                used.y + used.h - origin[1],
+            ];
+            if (size[1] - self.content[1]).abs() > 0.5 || (size[0] - self.content[0]).abs() > 0.5 {
+                ui.request_repaint();
+            }
+            self.content = size;
+            if let Some(r) = ui.scroll_request.take() {
+                self.reveal(ui, view, r);
+            }
+            ui.scroll_request = outer;
+            for axis in 0..2 {
+                self.paint(ui, bars[axis], axis);
+            }
+        });
+        self.at_end = self.offset[1] >= self.limit(1) - 0.5;
+    }
+
+    fn reveal(&mut self, ui: &mut Ui, view: Rect, r: ScrollRequest) {
+        let before = self.offset;
+        let start = [r.rect.x - view.x, r.rect.y - view.y];
+        let size = [r.rect.w, r.rect.h];
+        for axis in 0..2 {
+            let space = self.view[axis] - size[axis];
+            let shift = match r.align {
+                Some(align) if axis == 1 => start[axis] - space * align,
+                // Without an alignment, move only as far as needed.
+                _ if start[axis] < 0.0 => start[axis] - 6.0,
+                _ if start[axis] > space => start[axis] - space.max(0.0) + 6.0,
+                _ => 0.0,
+            };
+            self.offset[axis] = (self.offset[axis] + shift).clamp(0.0, self.limit(axis));
+        }
+        if before != self.offset {
+            ui.request_repaint();
+        }
+    }
+
+    fn thumb(&self, axis: usize) -> (f32, f32) {
+        let track = self.view[axis];
+        let length = (track * track / self.content[axis].max(1.0)).max(28.0).min(track);
+        let at = if self.limit(axis) > 0.0 { self.offset[axis] / self.limit(axis) } else { 0.0 };
+        (at * (track - length), length)
+    }
+
+    fn drag(&mut self, ui: &mut Ui, r: Response, axis: usize) {
+        let limit = self.limit(axis);
+        if limit <= 0.0 || r.rect.w <= 0.0 {
+            return;
+        }
+        let event = ui.event();
+        let (at, length) = self.thumb(axis);
+        let local = if axis == 0 { event.x - r.rect.x } else { event.y - r.rect.y };
+        if r.held && event.kind == DOWN {
+            self.grab = if local >= at && local <= at + length { local - at } else { length * 0.5 };
+        }
+        if ui.dragging(r) {
+            self.offset[axis] = (local - self.grab) / (self.view[axis] - length).max(1.0) * limit;
+        }
+        match ui.key(r) {
+            PAGE_UP => self.offset[axis] -= self.view[axis],
+            PAGE_DOWN => self.offset[axis] += self.view[axis],
+            UP_KEY | LEFT => self.offset[axis] -= 24.0,
+            DOWN_KEY | RIGHT => self.offset[axis] += 24.0,
+            HOME => self.offset[axis] = 0.0,
+            END => self.offset[axis] = limit,
+            _ => {}
+        }
+        let name = if axis == 0 { "Horizontal scroll position" } else { "Scroll position" };
+        let value = format!("{:.0}%", self.offset[axis].clamp(0.0, limit) * 100.0 / limit);
+        ui.describe(r, crate::access::SLIDER, name, &value);
+    }
+
+    fn paint(&self, ui: &mut Ui, r: Response, axis: usize) {
+        if r.rect.w <= 0.0 || (self.limit(axis) <= 0.0 && self.bars != Bars::Always) {
+            return;
+        }
+        let (at, length) = self.thumb(axis);
+        let color = if r.held || r.focused {
+            ACCENT
+        } else if r.hovered {
+            MUTED
+        } else {
+            LINE
+        };
+        let thumb = if axis == 0 {
+            Rect::new(r.rect.x + at, r.rect.y + 5.0, length, 5.0)
+        } else {
+            Rect::new(r.rect.x + 5.0, r.rect.y + at, 5.0, length)
+        };
+        ui.canvas.fill(thumb, 2.5, color);
+    }
+}
+
+const EMPTY: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+
+impl Ui {
+    // Fill the remaining space with a vertical scroll area whose position is
+    // remembered while it stays among the most recently shown areas.
+    pub fn scrolled(&mut self, body: impl FnOnce(&mut Ui)) {
+        let seed = self.next_id();
+        let area = self.remaining();
+        let mut state = self.memory.take_area(seed).unwrap_or(ScrollArea::new());
+        self.with_id(seed, 0xa3e, |ui| state.show(ui, area, body));
+        self.memory.save_area(seed, state);
+        self.allocate(area.w, area.h);
+    }
+
+    // Ask the surrounding scroll area to show this rectangle. Alignment runs
+    // from 0 at the top to 1 at the bottom.
+    pub fn scroll_to(&mut self, rect: Rect, align: Option<f32>) {
+        self.scroll_request = Some(ScrollRequest { rect, align });
+        self.request_repaint();
+    }
+
+    pub fn cursor_rect(&self) -> Rect {
+        Rect { h: 0.0, ..self.remaining() }
+    }
+}

@@ -40,11 +40,13 @@ pub struct Span<'a> {
     pub bold: bool,
     pub italic: bool,
     pub face: u32,
+    // Paint a code background behind inline text.
+    pub code: bool,
 }
 
 impl<'a> Span<'a> {
     pub fn new(text: &'a str, size: f32, color: u32) -> Self {
-        Self { text, size, color, bold: false, italic: false, face: 0 }
+        Self { text, size, color, bold: false, italic: false, face: 0, code: false }
     }
     pub fn style(&self) -> u32 {
         (self.face << 2) | (self.italic as u32) << 1 | self.bold as u32

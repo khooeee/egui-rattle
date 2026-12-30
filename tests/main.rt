@@ -2,6 +2,7 @@
 use egui::input::*;
 use egui::{Event, Rect, Ui};
 
+mod arrange;
 mod collections;
 mod demos;
 mod desktop;
@@ -140,6 +141,7 @@ fn trace() {
 fn main() {
     trace();
     unicode::run();
+    arrange::run();
     collections::run();
     demos::run();
     desktop::run();

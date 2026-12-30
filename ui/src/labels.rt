@@ -1,0 +1,110 @@
+use crate::{ACCENT, BASE, FG, Frame, MUTED, Rect, Response, Span, TextLayout, Ui};
+
+pub const MONO: u32 = 4;
+
+impl Ui {
+    pub fn heading(&mut self, text: &str) -> Rect {
+        self.text_block(text, &TextLayout { style: 1, ..TextLayout::new(19.0, FG) })
+    }
+
+    // Wrapped body text. A plain label stays on one line.
+    pub fn paragraph(&mut self, text: &str) -> Rect {
+        self.text_block(text, &TextLayout::body())
+    }
+
+    pub fn weak(&mut self, text: &str) -> Rect {
+        self.text_block(text, &TextLayout::new(13.0, MUTED))
+    }
+
+    pub fn strong(&mut self, text: &str) -> Rect {
+        self.text_block(text, &TextLayout { style: 1, ..TextLayout::body() })
+    }
+
+    pub fn code(&mut self, text: &str) -> Rect {
+        Frame::code().show(self, |ui| {
+            ui.text_block(text, &TextLayout { style: MONO, ..TextLayout::new(13.0, FG) });
+        })
+    }
+
+    // One line that shortens to fit. Returns whether anything was cut.
+    pub fn truncated(&mut self, text: &str) -> (Rect, bool) {
+        let width = self.available_width();
+        let full = self.measure(text, 14.0, false);
+        let rect = self.allocate(full + 3.0, 20.0);
+        self.describe_text(rect, text);
+        self.elided(text, Rect::new(rect.x, rect.y, rect.w.min(width), rect.h), &TextLayout::body());
+        (rect, full > width)
+    }
+
+    // A label that reports hovering, for tooltips and highlights.
+    pub fn hover_label(&mut self, text: &str) -> Response {
+        let lines = self.text_rows(text, self.available_width(), &TextLayout::body());
+        let mut w = 0.0f32;
+        for line in &lines {
+            w = w.max(line.2);
+        }
+        let start = self.remaining();
+        let height = lines.len() as f32 * TextLayout::body().height();
+        let r = self.sense(Rect::new(start.x, start.y, w + 3.0, height));
+        let color = if r.highlighted { ACCENT } else { FG };
+        let rect = self.text_block(text, &TextLayout { color, ..TextLayout::body() });
+        Response { rect, ..r }
+    }
+
+    // Continue a sentence from the current position in a wrapped row.
+    pub fn inline(&mut self, span: &Span<'_>) {
+        let style = span.style();
+        let mut rest = span.text;
+        while !rest.is_empty() {
+            let space = self.available_width();
+            let full = self.available_line();
+            let mut end = 0;
+            let mut width = 0.0;
+            for (i, _) in rest.match_indices(' ').chain([(rest.len(), "")]) {
+                let w = self.style_width(&rest[..i], span.size, style);
+                if w > space && (end > 0 || space < full) {
+                    break;
+                }
+                end = (i + 1).min(rest.len());
+                width = self.style_width(&rest[..end], span.size, style);
+                if w > space {
+                    break;
+                }
+            }
+            if end == 0 {
+                self.layout.wrap_line();
+                continue;
+            }
+            let part = &rest[..end];
+            let height = (span.size * 1.45).ceil();
+            let rect = self.allocate(width.min(space), height);
+            self.describe_text(rect, part);
+            let area = Rect::new(rect.x, rect.y, rect.w + 3.0, rect.h);
+            if span.code {
+                self.canvas.fill(rect, 3.0, BASE);
+            }
+            self.canvas.styled_text(area, part, span.size, style, span.color);
+            rest = &rest[end..];
+        }
+    }
+
+    // Plain words, `code` and *emphasis* in one flowing paragraph.
+    pub fn prose(&mut self, text: &str) -> Rect {
+        self.arrange(crate::Layout::wrapped().gap(0.0).line(21.0), |ui| {
+            for (i, part) in text.split('`').enumerate() {
+                if i % 2 == 1 {
+                    let code = Span { face: 1, code: true, ..Span::new(part, 13.0, FG) };
+                    ui.inline(&code);
+                    continue;
+                }
+                for (j, piece) in part.split('*').enumerate() {
+                    ui.inline(&Span { bold: j % 2 == 1, ..Span::new(piece, 14.0, FG) });
+                }
+            }
+        })
+    }
+
+    fn available_line(&self) -> f32 {
+        self.layout.region.w
+    }
+}

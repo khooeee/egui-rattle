@@ -1,0 +1,180 @@
+use crate::rows::{Row, Rows};
+use crate::{FG, Rect, Ui};
+
+// Text laid out over several lines. Alignment runs from 0 to 1.
+#[derive(Clone, Copy, PartialEq)]
+pub struct TextLayout {
+    pub size: f32,
+    pub style: u32,
+    pub color: u32,
+    pub max_rows: usize,
+    pub anywhere: bool,
+    pub overflow: Option<char>,
+    pub spacing: f32,
+    // Zero picks a comfortable height for the font size.
+    pub line_height: f32,
+    pub align: f32,
+    pub justify: bool,
+}
+
+impl TextLayout {
+    pub fn new(size: f32, color: u32) -> Self {
+        Self {
+            size,
+            style: 0,
+            color,
+            max_rows: usize::MAX,
+            anywhere: false,
+            overflow: Some('…'),
+            spacing: 0.0,
+            line_height: 0.0,
+            align: 0.0,
+            justify: false,
+        }
+    }
+    pub fn body() -> Self {
+        Self::new(14.0, FG)
+    }
+    pub fn height(&self) -> f32 {
+        if self.line_height > 0.0 { self.line_height } else { (self.size * 1.45).ceil() }
+    }
+}
+
+// A wrapped paragraph is measured once and reused while it stays on screen.
+pub(crate) struct Galley {
+    text: String,
+    width: f32,
+    size: f32,
+    style: u32,
+    anywhere: bool,
+    spacing: f32,
+    pub lines: Vec<(usize, usize, f32)>,
+    pub fresh: bool,
+}
+
+impl Ui {
+    // Each entry holds a byte range and its width.
+    pub fn text_rows(&mut self, text: &str, width: f32, t: &TextLayout) -> Vec<(usize, usize, f32)> {
+        let width = width.max(1.0);
+        for g in self.galleys.iter_mut() {
+            if g.width == width
+                && g.size == t.size
+                && g.style == t.style
+                && g.anywhere == t.anywhere
+                && g.spacing == t.spacing
+                && g.text == text
+            {
+                g.fresh = true;
+                return g.lines.clone();
+            }
+        }
+        let mut rows = Rows::new(text);
+        rows.size = t.size;
+        rows.anywhere = t.anywhere;
+        rows.spacing = t.spacing;
+        rows.layout(self, text, width, t.style, false);
+        let lines: Vec<(usize, usize, f32)> = rows
+            .lines
+            .iter()
+            .map(|r: &Row| {
+                let end = r.start + text[r.start..r.end].trim_end().len();
+                (r.start, end, rows.width_of(self, text, r.start, end))
+            })
+            .collect();
+        self.galleys.push(Galley {
+            text: String::from(text),
+            width,
+            size: t.size,
+            style: t.style,
+            anywhere: t.anywhere,
+            spacing: t.spacing,
+            lines: lines.clone(),
+            fresh: true,
+        });
+        lines
+    }
+
+    pub fn text_block(&mut self, text: &str, t: &TextLayout) -> Rect {
+        let width = self.available_width();
+        let lines = self.text_rows(text, width, t);
+        let rows = lines.len().min(t.max_rows);
+        let mut widest = 0.0f32;
+        for line in &lines[..rows] {
+            widest = widest.max(line.2);
+        }
+        let filled = t.align > 0.0 || t.justify || rows < lines.len();
+        let space = if filled { width } else { widest + 3.0 };
+        let rect = self.allocate(space, rows as f32 * t.height());
+        self.describe_text(rect, text);
+        for i in 0..rows {
+            let y = rect.y + i as f32 * t.height();
+            let clip = self.canvas.clip;
+            if y > clip.y + clip.h || y + t.height() < clip.y {
+                continue;
+            }
+            let (start, end, wide) = lines[i];
+            let last = i + 1 == lines.len() || text[end..lines[i + 1].0].contains('\n');
+            let line = Rect::new(rect.x, y, rect.w, t.height());
+            if i + 1 == rows && rows < lines.len() {
+                let rest = text[start..].lines().next().unwrap_or("");
+                self.elided(rest, line, t);
+            } else if t.justify && !last {
+                self.justified(&text[start..end], wide, line, t);
+            } else {
+                let x = rect.x + (rect.w - wide).max(0.0) * t.align;
+                self.text_line(&text[start..end], Rect::new(x, y, wide + 3.0, t.height()), t);
+            }
+        }
+        rect
+    }
+
+    // Shorten one line until the overflow mark fits behind it.
+    pub fn elided(&mut self, text: &str, line: Rect, t: &TextLayout) {
+        let measure = |ui: &Ui, s: &str| {
+            let n = if t.spacing > 0.0 { crate::text::graphemes(s).len() as f32 - 1.0 } else { 0.0 };
+            ui.style_width(s, t.size, t.style) + n * t.spacing
+        };
+        let mut shown = String::from(text);
+        if measure(self, text) > line.w {
+            let stops = crate::text::graphemes(text);
+            let mark = t.overflow.map(String::from).unwrap_or(String::new());
+            let (mut lo, mut hi) = (0, stops.len() - 1);
+            while lo < hi {
+                let mid = (lo + hi + 1) / 2;
+                let candidate = format!("{}{}", &text[..stops[mid]], mark);
+                if measure(self, &candidate) <= line.w { lo = mid } else { hi = mid - 1 }
+            }
+            shown = format!("{}{}", text[..stops[lo]].trim_end(), mark);
+        }
+        let x = line.x + (line.w - measure(self, &shown)).max(0.0) * t.align;
+        self.text_line(&shown, Rect::new(x, line.y, line.x + line.w - x + 3.0, line.h), t);
+    }
+
+    fn justified(&mut self, text: &str, width: f32, line: Rect, t: &TextLayout) {
+        let words: Vec<&str> = text.split(' ').collect();
+        let extra = (line.w - width).max(0.0) / (words.len().max(2) - 1) as f32;
+        let mut x = line.x;
+        for word in words {
+            let piece = format!("{} ", word);
+            let w = self.style_width(&piece, t.size, t.style)
+                + t.spacing * (crate::text::graphemes(&piece).len() - 1) as f32;
+            self.text_line(word, Rect::new(x, line.y, w + 3.0, line.h), t);
+            x += w + extra;
+        }
+    }
+
+    fn text_line(&mut self, text: &str, rect: Rect, t: &TextLayout) {
+        if t.spacing == 0.0 {
+            self.canvas.styled_text(rect, text, t.size, t.style, t.color);
+            return;
+        }
+        let stops = crate::text::graphemes(text);
+        let mut x = rect.x;
+        for i in 1..stops.len() {
+            let glyph = &text[stops[i - 1]..stops[i]];
+            let w = self.style_width(glyph, t.size, t.style);
+            self.canvas.styled_text(Rect::new(x, rect.y, w + 3.0, rect.h), glyph, t.size, t.style, t.color);
+            x += w + t.spacing;
+        }
+    }
+}

@@ -50,7 +50,8 @@ impl Pad {
 }
 
 fn clusters() {
-    let mut p = Pad::new("a\u{301}🇳🇿👩🏽\u{200d}💻👨\u{200d}👩\u{200d}👧\u{200d}👦", 48, TextEdit::singleline());
+    let mut p =
+        Pad::new("a\u{301}🇳🇿👩🏽\u{200d}💻👨\u{200d}👩\u{200d}👧\u{200d}👦", 48, TextEdit::singleline());
     p.key(BACKSPACE, 0);
     assert_eq!(p.text, "a\u{301}🇳🇿👩🏽\u{200d}💻");
     p.key(LEFT, 0);
