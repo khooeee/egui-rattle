@@ -19,7 +19,8 @@ case "$target" in
     gallery)    source=gallery/main.rt; bridge=$window ;;
     test-metal) source=tests/paint.rt;  bridge=tests/paint.m ;;
     tests)      source=tests/main.rt;   bridge='' ;;
-    *) echo 'Usage: scripts/build [gallery|tests|test-metal|app path/to/main.rt]' >&2; exit 1 ;;
+    bench)      source=bench/main.rt;   bridge=bench/bench.m ;;
+    *) echo 'Usage: scripts/build [gallery|tests|test-metal|bench|app path/to/main.rt]' >&2; exit 1 ;;
 esac
 if ! command -v rattle-mac >/dev/null; then
     echo 'Install Rattle MPE with brew install punnerud/rattle/rattle-mpe' >&2
@@ -53,7 +54,7 @@ fi
 if [[ -n "$bridge" ]]; then
     cat >> "$manifest" <<CRATES
 metal ../mac/metal.rt core std egui
-native c:../mac/Painter.m ../mac/Text.m ../mac/Snapshot.m ../mac/Composition.m ../mac/Images.m ../mac/Glyphs.m ../$bridge $cflags
+native c:../mac/Painter.m ../mac/Text.m ../mac/Fonts.m ../mac/Cache.m ../mac/Snapshot.m ../mac/Composition.m ../mac/Images.m ../mac/Glyphs.m ../$bridge $cflags
 CRATES
     deps+=' metal'
     CC+=' -fobjc-arc -framework AppKit -framework Metal -framework MetalKit'

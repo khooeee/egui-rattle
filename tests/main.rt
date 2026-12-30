@@ -16,6 +16,7 @@ mod graphics;
 mod host;
 mod interactions;
 mod layout;
+mod long_text;
 mod navigation;
 mod numbers;
 mod overlays;
@@ -170,6 +171,7 @@ fn main() {
     interactions::run();
     host::run();
     layout::run();
+    long_text::run();
     flexible::run();
     scrolling::run();
     tables::run();

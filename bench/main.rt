@@ -1,0 +1,140 @@
+#![dialect(Rust)]
+// Time whole frames with Core Text measurement and Metal encoding. Run with
+// scripts/bench.
+use demo::{App, find};
+use egui::input::*;
+use egui::{Canvas, DataTable, Event, Rect, TextEdit, Ui};
+
+unsafe extern "C" {
+    safe fn eg_seconds() -> f64;
+    safe fn eg_footprint() -> f64;
+    fn eg_bench_render(
+        canvas: *const Canvas,
+        paint: extern "C" fn(*const Canvas),
+        w: u32,
+        h: u32,
+        frames: u32,
+    ) -> f64;
+}
+
+extern "C" fn render(canvas: *const Canvas) {
+    metal::render(unsafe { &*canvas });
+}
+
+fn screen() -> Rect {
+    Rect::new(0.0, 0.0, 1024.0, 760.0)
+}
+
+fn new_ui() -> Ui {
+    let mut ui = Ui::new(metal::width);
+    ui.styled_measure = Some(metal::styled_width);
+    ui.host = metal::host(2.0);
+    ui
+}
+
+// The middle of the sorted samples ignores the first frame and stray pauses.
+fn report(name: &str, mut samples: Vec<f64>) {
+    samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let n = samples.len();
+    println!("{:<34} {:>9.3} ms   worst {:>9.3} ms", name, samples[n / 2] * 1000.0, samples[n - 1] * 1000.0);
+}
+
+fn time(frames: usize, mut frame: impl FnMut(usize)) -> Vec<f64> {
+    (0..frames)
+        .map(|i| {
+            let start = eg_seconds();
+            frame(i);
+            eg_seconds() - start
+        })
+        .collect()
+}
+
+fn page(name: &str) {
+    let mut ui = new_ui();
+    let mut app = App::new();
+    app.open(find(name), false);
+    let mut frame = |ui: &mut Ui| {
+        ui.begin(screen(), Event::at(PAINT, 300.0, 300.0), "");
+        app.show(ui);
+        ui.end();
+    };
+    for _ in 0..4 {
+        frame(&mut ui);
+    }
+    report(&format!("{} layout", name), time(100, |_| frame(&mut ui)));
+    let ms = unsafe { eg_bench_render(&ui.canvas, render, 1024, 760, 100) };
+    println!("{:<34} {:>9.3} ms   {} shapes", format!("{} encode", name), ms, ui.canvas.shapes.len());
+}
+
+fn editor(lines: usize, wrap: bool) {
+    let mut ui = new_ui();
+    let mut text = String::new();
+    for i in 0..lines {
+        text.push_str(&format!("Line {} has a few ordinary words and a number, {}.\n", i, i * 37));
+    }
+    let mut options = TextEdit::multiline(600.0);
+    options.wrap = wrap;
+    let mut frame = |ui: &mut Ui, e: Event, s: &str| {
+        ui.begin(screen(), e, s);
+        ui.text_edit(&mut text, "", options);
+        ui.end();
+    };
+    let name = format!("{} lines{}", lines, if wrap { ", wrapped" } else { "" });
+    report(&format!("Open {}", name), time(1, |_| frame(&mut ui, Event::at(PAINT, 0.0, 0.0), "")));
+    frame(&mut ui, Event::at(DOWN, 200.0, 200.0), "");
+    frame(&mut ui, Event::at(UP, 200.0, 200.0), "");
+    report(&format!("Idle {}", name), time(20, |_| frame(&mut ui, Event::at(PAINT, 0.0, 0.0), "")));
+    report(&format!("Type {}", name), time(20, |_| frame(&mut ui, Event::at(TEXT, 0.0, 0.0), "x")));
+}
+
+fn table(rows: usize) {
+    let mut ui = new_ui();
+    let mut table = DataTable::new(vec![egui::Column::new(120.0); 5]);
+    let style = egui::TableStyle::new(rows);
+    let mut frame = |ui: &mut Ui, i: usize| {
+        let mut e = Event::at(WHEEL, 200.0, 300.0);
+        e.delta = 40.0 + i as f32;
+        ui.begin(screen(), e, "");
+        table.show(ui, screen(), &style, |ui, row, c| match row {
+            Some(r) => ui.label(&format!("Cell {}, {}", r, c)),
+            None => ui.label("Heading"),
+        });
+        ui.end();
+    };
+    report(&format!("Scroll a {}-row table", rows), time(100, |i| frame(&mut ui, i)));
+}
+
+fn labels(count: usize) {
+    let mut ui = new_ui();
+    report(
+        &format!("Scroll {} paragraphs", count),
+        time(30, |i| {
+            let mut e = Event::at(WHEEL, 200.0, 300.0);
+            e.delta = 30.0 + i as f32;
+            ui.begin(screen(), e, "");
+            ui.scrolled(|ui| {
+                for n in 0..count {
+                    ui.paragraph(&format!(
+                        "Paragraph {} wraps across the width of the window when it has to.",
+                        n
+                    ));
+                }
+            });
+            ui.end();
+        }),
+    );
+}
+
+fn main() {
+    for name in ["Widget Gallery", "Table", "Font Book", "Misc Demos", "Text Edit", "Dancing Strings"] {
+        page(name);
+    }
+    table(100_000);
+    labels(200);
+    labels(2000);
+    for wrap in [false, true] {
+        editor(1000, wrap);
+        editor(20_000, wrap);
+    }
+    println!("{:<34} {:>9.1} MB", "Memory footprint", eg_footprint());
+}

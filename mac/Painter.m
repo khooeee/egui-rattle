@@ -65,7 +65,7 @@ static NSString *const shader =
 
 @interface EGPainter ()
 - (void)draw:(EGDraw)d kind:(uint32_t)kind texture:(id<MTLTexture>)texture;
-- (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn;
+- (void)text:(const uint8_t *)s length:(size_t)n draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn;
 @end
 
 // Mac views encode in sequence on the main thread.
@@ -159,9 +159,9 @@ static __weak EGPainter *active;
                         indexBuffer:indices indexBufferOffset:0];
     [_encoder setRenderPipelineState:_pipeline];
 }
-- (void)text:(NSString *)s draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn {
+- (void)text:(const uint8_t *)s length:(size_t)n draw:(EGDraw)d size:(float)size weight:(uint32_t)weight turn:(const float *)turn {
     CGFloat zoom = d.zoom > 0 ? d.zoom : 1;
-    id<MTLTexture> texture = [_text textureFor:s size:size weight:weight scale:_scale*zoom color:d.color];
+    id<MTLTexture> texture = [_text textureFor:s length:n size:size weight:weight scale:_scale*zoom color:d.color];
     if (!texture) return;
     CGFloat x = (d.rect.x - 2*zoom) * _scale, y = (d.rect.y + d.rect.h/2) * _scale - texture.height/2.;
     // Snap upright text to whole pixels. A rotated line has no pixel grid.
@@ -199,12 +199,10 @@ void eg_line(EGDraw d, const float *p) {
 }
 void eg_rect(EGDraw d) { [active draw:d kind:0 texture:nil]; }
 void eg_text(EGDraw d, const uint8_t *bytes, size_t n, float size, uint32_t weight) {
-    NSString *s = [[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding];
-    if (s.length) [active text:s draw:d size:size weight:weight turn:NULL];
+    if (n) [active text:bytes length:n draw:d size:size weight:weight turn:NULL];
 }
 void eg_rotated(EGDraw d, const uint8_t *bytes, size_t n, float size, uint32_t weight, const float *turn) {
-    NSString *s = [[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding];
-    if (s.length) [active text:s draw:d size:size weight:weight turn:turn];
+    if (n) [active text:bytes length:n draw:d size:size weight:weight turn:turn];
 }
 void eg_shadow(EGDraw d) { [active draw:d kind:6 texture:nil]; }
 void eg_mesh(EGDraw d, const EGVertex *v, size_t n, const uint32_t *indices, size_t count) {

@@ -28,6 +28,7 @@ pub struct Ui {
     pub(crate) layout: Flow,
     pub(crate) memory: crate::memory::Memory,
     pub(crate) galleys: Vec<crate::galley::Galley>,
+    pub(crate) next_galley: usize,
     pub(crate) next: u32,
     pub(crate) group: u32,
     pub(crate) seen: Option<Vec<(u32, Rect)>>,
@@ -78,6 +79,7 @@ impl Ui {
             layout: Flow::new(empty, Layout::down()),
             memory: crate::memory::Memory::new(),
             galleys: Vec::new(),
+            next_galley: 0,
             wheel: crate::scroll_state::Wheel::new(),
             scroll_request: None,
             reach: false,
@@ -89,7 +91,7 @@ impl Ui {
             next: 1,
             group: 1,
             seen: None,
-            host: crate::Host { scale: 1.0, glyphs: None, char_name: None, decode: None },
+            host: crate::Host { scale: 1.0, offsets: None, glyphs: None, char_name: None, decode: None },
             commands: Vec::new(),
             screenshot: None,
             files_over: Vec::new(),
@@ -127,6 +129,7 @@ impl Ui {
         self.memory.begin();
         // Forget paragraphs that the previous frame did not draw.
         self.galleys.retain(|g| g.fresh);
+        self.next_galley = 0;
         for g in self.galleys.iter_mut() {
             g.fresh = false;
         }

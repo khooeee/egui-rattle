@@ -1,7 +1,7 @@
 use crate::TextEdit;
 use crate::ime::byte_at;
 use crate::input::*;
-use crate::rows::Rows;
+use crate::rows::{Around, Rows};
 
 // Store the edited range, not a copy of the entire document per keystroke.
 struct Change {
@@ -84,11 +84,16 @@ impl Editor {
             anchor: self.anchor,
         });
         self.redo.clear();
-        text.replace_range(a..b, insert);
-        self.last.replace_range(a..b, insert);
-        self.rows = Rows::new(text);
+        self.swap(text, a, b, insert);
         self.place(self.rows.ceil(a + insert.len()), false);
         true
+    }
+
+    fn swap(&mut self, text: &mut String, a: usize, b: usize, insert: &str) {
+        let around = Around::new(text, a, b);
+        text.replace_range(a..b, insert);
+        self.last.replace_range(a..b, insert);
+        self.rows.edited(text, around, b - a, insert.len());
     }
 
     fn history(&mut self, text: &mut String, redo: bool) -> bool {
@@ -97,9 +102,7 @@ impl Editor {
             let (old, new) =
                 if redo { (&change.before, &change.after) } else { (&change.after, &change.before) };
             let end = change.at + old.len();
-            text.replace_range(change.at..end, new);
-            self.last.replace_range(change.at..end, new);
-            self.rows = Rows::new(text);
+            self.swap(text, change.at, end, new);
             if redo {
                 self.place(self.rows.ceil(change.at + new.len()), false);
                 self.undo.push(change);

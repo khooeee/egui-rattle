@@ -17,13 +17,16 @@ typedef struct { float x, y; uint8_t color[4]; } EGVertex;
 - (void)end;
 @end
 
-// The caller releases the font.
+// The caller releases fonts and lines.
+@class NSColor;
 CTFontRef EGFont(CGFloat size, uint32_t style);
+CTLineRef EGLine(const uint8_t *bytes, size_t length, CGFloat size, uint32_t style, NSColor *color);
+uint32_t EGStyle(uint32_t style);
 
 @interface EGText : NSObject
 - (instancetype)initWithDevice:(id<MTLDevice>)device;
 // Emoji have colors of their own, so a line with any of them gets an RGBA
 // texture with the text color drawn in. Other text only stores coverage.
-- (id<MTLTexture>)textureFor:(NSString *)text size:(CGFloat)size weight:(uint32_t)weight scale:(CGFloat)scale
-                       color:(uint32_t)color;
+- (id<MTLTexture>)textureFor:(const uint8_t *)bytes length:(size_t)length size:(float)size
+                      weight:(uint32_t)weight scale:(float)scale color:(uint32_t)color;
 @end

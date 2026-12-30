@@ -8,6 +8,8 @@ pub struct Host {
     // Physical pixels per point.
     pub scale: f32,
     // Characters with a glyph in a style's own font.
+    // Shape a line once and return the position of every byte, plus the end.
+    pub offsets: Option<fn(&str, f32, u32) -> Vec<f32>>,
     pub glyphs: Option<fn(u32) -> Vec<char>>,
     pub char_name: Option<fn(char) -> String>,
     // Decode an image file, including SVG, at a pixel size. Zero keeps the

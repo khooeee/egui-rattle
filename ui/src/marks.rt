@@ -1,0 +1,74 @@
+// Sorted text boundaries that survive editing. Everything from one point on
+// carries a pending shift, so typing in one place never rewrites the rest of
+// a long document.
+pub(crate) struct Marks {
+    list: Vec<usize>,
+    // Entries from here on are off by the shift, which may wrap around.
+    from: usize,
+    shift: usize,
+}
+
+impl Marks {
+    pub fn new(list: Vec<usize>) -> Self {
+        let from = list.len();
+        Self { list, from, shift: 0 }
+    }
+
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    pub fn at(&self, i: usize) -> usize {
+        let raw = self.list[i];
+        if i < self.from { raw } else { raw.wrapping_add(self.shift) }
+    }
+
+    // The number of boundaries before a byte.
+    pub fn below(&self, byte: usize) -> usize {
+        let mut lo = 0;
+        let mut hi = self.list.len();
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if self.at(mid) < byte {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    }
+
+    fn settle(&mut self, at: usize) {
+        if self.shift == 0 {
+            self.from = at;
+        }
+        while self.from < at {
+            self.list[self.from] = self.list[self.from].wrapping_add(self.shift);
+            self.from += 1;
+        }
+        while self.from > at {
+            self.from -= 1;
+            self.list[self.from] = self.list[self.from].wrapping_sub(self.shift);
+        }
+    }
+
+    // Swap the boundaries from start to end for those of a new segment, which
+    // are relative to start. What follows moves so that end becomes grown.
+    pub fn patch(&mut self, start: usize, end: usize, part: &[usize], grown: usize) {
+        let first = self.below(start);
+        let last = self.below(end + 1);
+        self.settle(last);
+        self.shift = self.shift.wrapping_add(grown).wrapping_sub(end);
+        let old = self.list.len();
+        let next = first + part.len();
+        if next > last {
+            self.list.resize(old + next - last, 0);
+        }
+        self.list.copy_within(last..old, next);
+        self.list.truncate(old + next - last);
+        for (i, x) in part.iter().enumerate() {
+            self.list[first + i] = start + *x;
+        }
+        self.from = next;
+    }
+}
