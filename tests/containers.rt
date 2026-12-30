@@ -1,0 +1,236 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, Popup, Rect, RectAlign, Scene, Shape, Ui, Window};
+
+fn text(ui: &Ui, label: &str) -> bool {
+    ui.canvas.shapes.iter().any(|s| match s {
+        Shape::Text(d, s, _, _) | Shape::Styled(d, s, _, _) => s == label && d.alpha > 0.0,
+        _ => false,
+    })
+}
+
+fn placement() {
+    let parent = Rect::new(100.0, 100.0, 40.0, 20.0);
+    let below = RectAlign::BOTTOM_START.place(parent, [60.0, 30.0], 4.0);
+    assert_eq!((below.x, below.y), (100.0, 124.0));
+    let left = RectAlign::LEFT_END.place(parent, [60.0, 30.0], 4.0);
+    assert_eq!((left.x, left.y), (36.0, 90.0));
+    // Flip above when there is no room below.
+    let above = RectAlign::BOTTOM_START.fit(parent, [60.0, 30.0], 4.0, Rect::new(0.0, 0.0, 400.0, 130.0));
+    assert_eq!((above.x, above.y), (100.0, 66.0));
+}
+
+struct State {
+    ui: Ui,
+    first: bool,
+    second: bool,
+    leaf: u32,
+    below: u32,
+}
+
+impl State {
+    fn new() -> Self {
+        Self { ui: Ui::new(width), first: false, second: false, leaf: 0, below: 0 }
+    }
+    fn send(&mut self, kind: u32, x: f32, y: f32, key: u32) {
+        let mut e = Event::at(kind, x, y);
+        e.key = key;
+        let ui = &mut self.ui;
+        ui.begin(screen(), e, "");
+        let menu = ui.button("Menu");
+        if ui.button("Below").clicked() {
+            self.below += 1;
+        }
+        Popup::menu().show(ui, menu, |ui| {
+            ui.menu_item("Plain");
+            ui.submenu("More", Popup::menu(), |ui| {
+                if ui.menu_item("Leaf").clicked() {
+                    self.leaf += 1;
+                }
+            });
+        });
+        if self.first {
+            let shut = ui.modal(901, 200.0, |ui| {
+                let r = ui.button("Choose");
+                Popup::new().show(ui, r, |ui| {
+                    ui.menu_item("Inside");
+                });
+            });
+            self.first &= !shut;
+        }
+        if self.second {
+            let shut = ui.modal(902, 120.0, |ui| ui.label("Top"));
+            self.second &= !shut;
+        }
+        ui.end();
+    }
+    fn paint(&mut self) {
+        for _ in 0..3 {
+            let [x, y] = self.ui.pointer();
+            self.send(PAINT, x, y, 0);
+        }
+    }
+    fn click(&mut self, label: &str) {
+        let r = self.ui.accessibility.iter().find(|n| n.label == label).map(|n| n.rect);
+        let [x, y] = r.expect(label).center();
+        for kind in [MOVE, DOWN, UP] {
+            self.send(kind, x, y, 0);
+        }
+        self.paint();
+    }
+}
+
+fn menus() {
+    let mut s = State::new();
+    s.paint();
+    s.click("Menu");
+    assert!(text(&s.ui, "Plain") && !text(&s.ui, "Leaf"));
+    // Hovering opens the submenu. Its click closes the whole chain.
+    s.click("More");
+    assert!(text(&s.ui, "Leaf") && text(&s.ui, "Plain"));
+    s.click("Leaf");
+    assert_eq!(s.leaf, 1);
+    assert!(!text(&s.ui, "Plain"));
+    s.click("Menu");
+    s.click("Plain");
+    assert!(!text(&s.ui, "Plain"));
+    s.click("Menu");
+    s.send(DOWN, 390.0, 290.0, 0);
+    s.send(UP, 390.0, 290.0, 0);
+    assert!(!text(&s.ui, "Plain"));
+}
+
+fn modals() {
+    let mut s = State::new();
+    s.first = true;
+    s.paint();
+    // The backdrop covers everything, including the focus order.
+    let below = Rect::new(0.0, 38.0, 20.0, 30.0).center();
+    s.send(DOWN, below[0], below[1], 0);
+    s.send(UP, below[0], below[1], 0);
+    assert_eq!(s.below, 0);
+    assert!(!s.first);
+    s.first = true;
+    s.paint();
+    assert!(!s.ui.accessibility.iter().any(|n| n.label == "Below"));
+    // Escape closes the menu inside the dialog, then the dialog.
+    s.click("Choose");
+    assert!(text(&s.ui, "Inside"));
+    s.send(KEY, 0.0, 0.0, ESCAPE);
+    s.paint();
+    assert!(s.first && !text(&s.ui, "Inside"));
+    s.second = true;
+    s.paint();
+    s.send(KEY, 0.0, 0.0, ESCAPE);
+    s.paint();
+    assert!(s.first && !s.second);
+    s.send(KEY, 0.0, 0.0, ESCAPE);
+    assert!(!s.first);
+}
+
+fn windows() {
+    let mut ui = Ui::new(width);
+    let mut w = Window::new(5, Rect::new(50.0, 40.0, 200.0, 150.0));
+    w.collapsible = true;
+    let mut send = |w: &mut Window, kind, x, y| {
+        ui.begin(screen(), Event::at(kind, x, y), "");
+        w.show(&mut ui, "W", |ui| ui.label("Body"));
+        ui.end();
+        text(&ui, "Body")
+    };
+    send(&mut w, PAINT, 0.0, 0.0);
+    // Dragging the left edge keeps the right edge in place.
+    send(&mut w, DOWN, 51.0, 110.0);
+    send(&mut w, MOVE, 31.0, 110.0);
+    send(&mut w, UP, 31.0, 110.0);
+    assert_eq!((w.rect.x, w.rect.w), (30.0, 220.0));
+    for kind in [DOWN, UP] {
+        send(&mut w, kind, 44.0, 56.0);
+    }
+    assert!(w.collapsed && !send(&mut w, PAINT, 0.0, 0.0));
+    w.collapsed = false;
+    w.anchor = Some(([1.0, 1.0], [-10.0, -20.0]));
+    assert!(send(&mut w, PAINT, 0.0, 0.0));
+    assert_eq!((w.rect.x, w.rect.y), (170.0, 130.0));
+}
+
+fn scenes() {
+    let mut ui = Ui::new(width);
+    let mut scene = Scene::new();
+    let area = Rect::new(100.0, 50.0, 200.0, 200.0);
+    let mut clicks = 0;
+    let mut send = |scene: &mut Scene, e: Event| {
+        ui.begin(screen(), e, "");
+        scene.show(&mut ui, area, |ui| {
+            if ui.button("Go").clicked() {
+                clicks += 1;
+            }
+            ui.allocate(380.0, 100.0);
+        });
+        ui.end();
+        ui.accessibility[0].rect
+    };
+    send(&mut scene, Event::at(PAINT, 0.0, 0.0));
+    let mut go = send(&mut scene, Event::at(PAINT, 0.0, 0.0));
+    assert!((scene.zoom - 200.0 / 380.0 * 0.96).abs() < 0.001);
+    assert!((go.h - 30.0 * scene.zoom).abs() < 0.01 && go.x > 100.0);
+    for kind in [DOWN, UP] {
+        send(&mut scene, Event::at(kind, go.center()[0], go.center()[1]));
+    }
+    // Zooming keeps the point under the pointer still.
+    let mut zoom = Event::at(ZOOM, go.x, go.y);
+    zoom.delta = 1.5;
+    send(&mut scene, zoom);
+    let near = send(&mut scene, Event::at(PAINT, 0.0, 0.0));
+    assert!((near.x - go.x).abs() < 0.01 && (near.w / go.w - 1.5).abs() < 0.01);
+    go = near;
+    send(&mut scene, Event::at(DOWN, 290.0, 240.0));
+    send(&mut scene, Event::at(MOVE, 280.0, 236.0));
+    let moved = send(&mut scene, Event::at(UP, 280.0, 236.0));
+    // The left edge leaves the view, so compare the right one.
+    let right = (moved.x + moved.w) - (go.x + go.w);
+    assert!((right + 10.0).abs() < 0.01 && (moved.y - go.y + 4.0).abs() < 0.01);
+    assert_eq!(clicks, 1);
+}
+
+fn hints() {
+    let mut ui = Ui::new(width);
+    let mut send = |kind, x, y, time| {
+        let mut e = Event::at(kind, x, y);
+        e.time_ms = time;
+        ui.begin(screen(), e, "");
+        ui.enabled = false;
+        let r = ui.button("Off");
+        ui.enabled = true;
+        ui.tooltip_disabled(r, |ui| ui.label("Unavailable"));
+        let r = ui.button("Link holder");
+        ui.tooltip_ui(r, |ui| {
+            let link = ui.link("Follow");
+            ui.tooltip(link, "Nested");
+        });
+        ui.end();
+        (text(&ui, "Unavailable"), text(&ui, "Follow"), text(&ui, "Nested"))
+    };
+    send(PAINT, 15.0, 10.0, 0);
+    send(PAINT, 15.0, 10.0, 500);
+    assert!(send(PAINT, 15.0, 10.0, 510).0);
+    send(MOVE, 15.0, 50.0, 600);
+    send(PAINT, 15.0, 50.0, 1100);
+    assert!(send(PAINT, 15.0, 50.0, 1110).1);
+    // The tooltip stays while the pointer is inside, and has its own hint.
+    assert!(send(MOVE, 15.0, 90.0, 1120).1);
+    send(PAINT, 15.0, 90.0, 1600);
+    let (_, open, nested) = send(PAINT, 15.0, 90.0, 1610);
+    assert!(open && nested);
+    assert_eq!(send(WHEEL, 15.0, 90.0, 1620), (false, false, false));
+}
+
+pub fn run() {
+    placement();
+    menus();
+    modals();
+    windows();
+    scenes();
+    hints();
+    println!("Placement, submenus, modals, window options, scenes and nested tooltips passed");
+}

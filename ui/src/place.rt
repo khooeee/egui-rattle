@@ -1,0 +1,80 @@
+use crate::Rect;
+use crate::overlay::fit;
+
+// Joins a point on the parent to a point on the floating child. Zero is the
+// left or top edge, 0.5 the middle and 1 the right or bottom edge.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RectAlign {
+    pub parent: [f32; 2],
+    pub child: [f32; 2],
+}
+
+const fn join(px: f32, py: f32, cx: f32, cy: f32) -> RectAlign {
+    RectAlign { parent: [px, py], child: [cx, cy] }
+}
+
+impl RectAlign {
+    pub const TOP_START: Self = join(0.0, 0.0, 0.0, 1.0);
+    pub const TOP: Self = join(0.5, 0.0, 0.5, 1.0);
+    pub const TOP_END: Self = join(1.0, 0.0, 1.0, 1.0);
+    pub const RIGHT_START: Self = join(1.0, 0.0, 0.0, 0.0);
+    pub const RIGHT: Self = join(1.0, 0.5, 0.0, 0.5);
+    pub const RIGHT_END: Self = join(1.0, 1.0, 0.0, 1.0);
+    pub const BOTTOM_START: Self = join(0.0, 1.0, 0.0, 0.0);
+    pub const BOTTOM: Self = join(0.5, 1.0, 0.5, 0.0);
+    pub const BOTTOM_END: Self = join(1.0, 1.0, 1.0, 0.0);
+    pub const LEFT_START: Self = join(0.0, 0.0, 1.0, 0.0);
+    pub const LEFT: Self = join(0.0, 0.5, 1.0, 0.5);
+    pub const LEFT_END: Self = join(0.0, 1.0, 1.0, 1.0);
+
+    pub const PRESETS: [(Self, &'static str); 12] = [
+        (Self::TOP_START, "TOP_START"),
+        (Self::TOP, "TOP"),
+        (Self::TOP_END, "TOP_END"),
+        (Self::RIGHT_START, "RIGHT_START"),
+        (Self::RIGHT, "RIGHT"),
+        (Self::RIGHT_END, "RIGHT_END"),
+        (Self::BOTTOM_START, "BOTTOM_START"),
+        (Self::BOTTOM, "BOTTOM"),
+        (Self::BOTTOM_END, "BOTTOM_END"),
+        (Self::LEFT_START, "LEFT_START"),
+        (Self::LEFT, "LEFT"),
+        (Self::LEFT_END, "LEFT_END"),
+    ];
+
+    fn flipped(self, x: bool, y: bool) -> Self {
+        let turn = |p: [f32; 2]| [if x { 1.0 - p[0] } else { p[0] }, if y { 1.0 - p[1] } else { p[1] }];
+        Self { parent: turn(self.parent), child: turn(self.child) }
+    }
+
+    pub fn place(self, parent: Rect, size: [f32; 2], gap: f32) -> Rect {
+        let along = |start: f32, length: f32, own: f32, p: f32, c: f32| {
+            // Push away from the parent only where the two edges touch.
+            let push = if (p - c).abs() == 1.0 { (p - c) * gap } else { 0.0 };
+            start + length * p - own * c + push
+        };
+        Rect::new(
+            along(parent.x, parent.w, size[0], self.parent[0], self.child[0]),
+            along(parent.y, parent.h, size[1], self.parent[1], self.child[1]),
+            size[0],
+            size[1],
+        )
+    }
+
+    // Prefer this side, then the mirrored ones, then any preset that fits.
+    pub fn fit(self, parent: Rect, size: [f32; 2], gap: f32, screen: Rect) -> Rect {
+        let flips = [(false, false), (false, true), (true, false), (true, true)];
+        let sides = flips.iter().map(|f| self.flipped(f.0, f.1));
+        for side in sides.chain(Self::PRESETS.iter().map(|p| p.0)) {
+            let r = side.place(parent, size, gap);
+            let inside = r.x >= screen.x
+                && r.y >= screen.y
+                && r.x + r.w <= screen.x + screen.w
+                && r.y + r.h <= screen.y + screen.h;
+            if inside {
+                return r;
+            }
+        }
+        fit(self.place(parent, size, gap), screen)
+    }
+}

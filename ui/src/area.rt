@@ -16,6 +16,8 @@ pub struct ScrollArea {
     // Lay out the content at least this wide. Zero fits it to the view.
     pub wide: f32,
     pub vertical: bool,
+    // Let content that does not wrap run past the right edge.
+    pub horizontal: bool,
     pub bars: Bars,
     pub follow_end: bool,
     pub enabled: bool,
@@ -38,6 +40,7 @@ impl ScrollArea {
             offset: [0.0; 2],
             wide: 0.0,
             vertical: true,
+            horizontal: false,
             bars: Bars::WhenNeeded,
             follow_end: false,
             enabled: true,
@@ -53,7 +56,8 @@ impl ScrollArea {
     }
 
     pub fn limit(&self, axis: usize) -> f32 {
-        if axis == 1 && !self.vertical {
+        let on = if axis == 1 { self.vertical } else { self.horizontal || self.wide > 0.0 };
+        if !on {
             return 0.0;
         }
         (self.content[axis] - self.view[axis]).max(0.0)
@@ -65,7 +69,8 @@ impl ScrollArea {
             Bars::Hidden => false,
             Bars::WhenNeeded => overflow,
         };
-        let below = show_bar(self.wide > area.w + 0.5);
+        let below =
+            show_bar(self.wide.max(if self.horizontal { self.content[0] } else { 0.0 }) > area.w + 0.5);
         let beside =
             self.vertical && show_bar(self.content[1] > area.h - if below { BAR } else { 0.0 } + 0.5);
         self.view = [
@@ -102,7 +107,9 @@ impl ScrollArea {
             let origin = [view.x - self.offset[0], view.y - self.offset[1]];
             let height = if self.vertical { 1.0e6 } else { view.h };
             let region = Rect::new(origin[0], origin[1], width, height);
+            let overflow = std::mem::replace(&mut ui.layout.overflow, self.horizontal);
             let used = ui.scope(region, Layout::down(), body);
+            ui.layout.overflow = overflow;
             ui.reach = reach;
             ui.canvas.clip = clip;
             let size = [

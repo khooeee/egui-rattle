@@ -115,6 +115,9 @@ impl Ui {
     pub fn screen(&self) -> Rect {
         self.screen
     }
+    pub(crate) fn set_screen(&mut self, screen: Rect) {
+        self.screen = screen;
+    }
     pub fn request_repaint(&mut self) {
         self.repaint = true;
     }
@@ -214,7 +217,11 @@ impl Ui {
         let enabled = self.enabled;
         let opacity = self.canvas.opacity;
         self.layout = Flow::new(region, rules);
-        self.canvas.clip = clip.intersect(region);
+        self.layout.soft = layout.soft;
+        self.layout.overflow = layout.overflow;
+        if !layout.overflow {
+            self.canvas.clip = clip.intersect(region);
+        }
         content(self);
         let used = self.layout.used.unwrap_or(Rect::new(region.x, region.y, 0.0, 0.0));
         self.layout = layout;

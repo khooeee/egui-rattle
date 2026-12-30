@@ -3,7 +3,7 @@ use crate::{ACCENT, BASE, FG, LINE, Rect, Response, Ui};
 
 impl Ui {
     pub fn separator(&mut self) {
-        let rect = self.allocate(self.available_width(), 1.0);
+        let rect = self.stretch(1.0);
         self.canvas.fill(rect, 0.0, LINE);
     }
 

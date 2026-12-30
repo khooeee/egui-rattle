@@ -39,6 +39,12 @@ impl Memory {
         self.areas.push((id, area));
     }
 
+    pub fn set_size(&mut self, id: u32, size: Rect) {
+        if let Some(s) = self.sizes.iter_mut().find(|s| s.0 == id) {
+            s.1 = size;
+        }
+    }
+
     pub fn is_highlighted(&self, id: u32) -> bool {
         self.highlighted.contains(&id)
     }

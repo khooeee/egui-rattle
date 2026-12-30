@@ -58,6 +58,11 @@ pub(crate) struct Flow {
     pub x: f32,
     pub y: f32,
     line: f32,
+    // The right edge that full-width items reach inside a box that hugs its
+    // content. They do not widen the box themselves.
+    pub soft: f32,
+    // Let items run past the region instead of clamping their width.
+    pub overflow: bool,
     pub used: Option<Rect>,
 }
 
@@ -65,7 +70,7 @@ impl Flow {
     pub fn new(region: Rect, rules: Layout) -> Self {
         let x = if rules.direction == Direction::RightToLeft { region.x + region.w } else { region.x };
         let y = if rules.direction == Direction::BottomUp { region.y + region.h } else { region.y };
-        Self { rules, region, x, y, line: rules.line, used: None }
+        Self { rules, region, x, y, line: rules.line, soft: f32::INFINITY, overflow: false, used: None }
     }
 
     pub fn width(&self) -> f32 {
@@ -106,7 +111,7 @@ impl Flow {
             if s.wrap && started && width > self.width() {
                 self.wrap_line();
             }
-            let w = width.min(self.width());
+            let w = if self.overflow { width } else { width.min(self.width()) };
             let cross = if s.wrap { self.line } else { self.region.h };
             let h = if s.justify { height.max(cross) } else { height };
             let y = self.y + (cross - h).max(0.0) * s.align;
@@ -127,8 +132,15 @@ impl Flow {
                 self.wrap_line();
             }
             let space = self.width();
-            let w = if s.justify { space } else { width.min(space) };
-            let x = self.x + (space - w) * s.align;
+            let full = space.min((self.soft - self.x).max(width));
+            let w = if s.justify {
+                full
+            } else if self.overflow {
+                width
+            } else {
+                width.min(space)
+            };
+            let x = self.x + (space - w).max(0.0) * s.align;
             if s.wrap {
                 self.line = self.line.max(w);
             }
@@ -143,7 +155,9 @@ impl Flow {
                 rect
             }
         };
-        self.cover(rect);
+        // Justified items keep reporting their natural width.
+        let natural = if s.direction.horizontal() || !s.justify { rect.w } else { width.min(rect.w) };
+        self.cover(Rect { w: natural, ..rect });
         rect
     }
 
@@ -172,6 +186,16 @@ impl Ui {
         let x = if f.rules.direction == Direction::RightToLeft { f.x - w } else { f.x };
         let y = if f.rules.direction == Direction::BottomUp { f.y - h } else { f.y };
         Rect::new(x, y, w, h)
+    }
+
+    // A full-width strip that does not widen a box hugging its content.
+    pub fn stretch(&mut self, height: f32) -> Rect {
+        let w = self.available_width().min((self.layout.soft - self.layout.x).max(0.0));
+        let used = self.layout.used;
+        let rect = self.allocate(w, height);
+        self.layout.used = used;
+        self.layout.cover(Rect { w: 0.0, ..rect });
+        rect
     }
 
     pub fn space(&mut self, amount: f32) {
