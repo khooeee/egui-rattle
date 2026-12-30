@@ -18,7 +18,11 @@
 - (void)setAccessibilityFocused:(BOOL)focused {
     if (focused && !self.focused) [self sendAction:0];
 }
-- (BOOL)accessibilityPerformPress { return [self sendAction:1]; }
+- (BOOL)accessibilityPerformPress {
+    BOOL editing = [self.accessibilityRole isEqual:NSAccessibilityTextFieldRole] ||
+                   [self.accessibilityRole isEqual:NSAccessibilityTextAreaRole];
+    return [self sendAction:editing ? 0 : 1];
+}
 - (BOOL)accessibilityPerformIncrement { return [self sendAction:2]; }
 - (BOOL)accessibilityPerformDecrement { return [self sendAction:3]; }
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {

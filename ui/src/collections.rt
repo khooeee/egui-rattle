@@ -67,13 +67,9 @@ impl Ui {
         let row_width = (area.w - 14.0).max(0.0);
         let w = row_width / titles.len() as f32;
         for (i, title) in titles.iter().enumerate() {
-            self.canvas.text(
-                Rect::new(head.x + i as f32 * w + 6.0, head.y, w - 8.0, head.h),
-                title,
-                13.0,
-                true,
-                FG,
-            );
+            let header = Rect::new(head.x + i as f32 * w + 6.0, head.y, w - 8.0, head.h);
+            self.describe_text(header, title);
+            self.canvas.text(header, title, 13.0, true, FG);
         }
         let body = Rect::new(area.x, area.y + 32.0, area.w, height - 32.0);
         self.scroll_area(body, rows.saturating_mul(36), offset, |ui| {
