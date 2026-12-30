@@ -1,22 +1,23 @@
 # egui 0.38.1 on Rattle MPE
 
-The reference is [egui 0.38.1](https://github.com/emilk/egui/tree/4c9460b644b27168d16fdadf646f4390aab2250f), including its [demo registry](https://github.com/emilk/egui/blob/0.38.1/crates/egui_demo_lib/src/demo/demo_app_windows.rs). The comparison targets the behavior of Mac apps written in Rattle. The public API, styling and GPU backend differ. Counts of screens are not percentages of API compatibility.
+The reference is [egui 0.38.1](https://github.com/emilk/egui/tree/4c9460b644b27168d16fdadf646f4390aab2250f), including its [demo registry](https://github.com/emilk/egui/blob/0.38.1/crates/egui_demo_lib/src/demo/demo_app_windows.rs). The port aims for the same behavior in Mac apps written in Rattle. Names, styling and the renderer differ. The [API map](docs/API.md) goes through all 251 of egui’s modules and gives the reason for each part left out.
 
 ## What the port covers
 
-The gallery has interactive adaptations of all 30 registered demos and 11 diagnostics. **About** and the Mac **Files** page sit outside those counts. From the sidebar, use **Filter** to find a page, then follow **egui’s source** to compare it with the original. Command-click to open another tab and drag it to an edge to split the view.
+The gallery has all 30 registered demos and 11 diagnostics. **About**, **Appearance**, **More Widgets** and **Files** are its own. Use **Filter** to find a page, then follow **egui’s source** to compare it with the original.
 
 | Area | Behavior in the port | Automated checks |
 | --- | --- | --- |
-| Input | Focus, capture, repeated clicks, modifier keys, file and gesture events, cursor changes | [Widgets](tests/widgets.rt), [host events](tests/host.rt) and [input traces](scripts/compare) |
-| Text | Unicode 17 graphemes and words, wrapped selection, marked input, password masking, completion and undo | [Boundary cases](tests/unicode.rt), [navigation](tests/navigation.rt) and [editing](tests/edit.rt) |
+| Input | Focus, capture, repeated clicks, modifier keys, shortcuts, file and gesture events, cursor changes | [Widgets](tests/widgets.rt), [keyboard](tests/keyboard.rt), [host events](tests/host.rt) and [egui’s own results](tests/parity_keys.rt) |
+| Text | Unicode 17 graphemes and words, wrapped selection, marked input, password masking, completion, undo, and selecting text in labels | [Boundary cases](tests/unicode.rt), [navigation](tests/navigation.rt), [editing](tests/edit.rt), [long documents](tests/long_text.rt) and [labels](tests/picking.rt) |
 | Layout | Aligned and wrapping rows, frames, measured grids, weighted strips, resizable panels, docking and nested scrolling | [Layout](tests/arrange.rt), [panels](tests/flexible.rt), [docking](tests/docking.rt) and [scrolling](tests/scrolling.rt) |
 | Containers | Modal capture, nested menus, tooltip placement, floating and native windows, pan and zoom | [Containers](tests/containers.rt), [overlays](tests/overlays.rt) and [viewports](tests/demos.rt) |
-| Widgets | Numeric mapping and rounding, color selection, custom controls, state history and tables with mixed row heights | [Tables](tests/tables.rt), [page interactions](tests/interactions.rt) and [slider comparisons](tests/reference/src/main.rs) |
-| Graphics | Curves, gradients, bands, shadows, styled and rotated text, image loading and SVG | [Geometry](tests/graphics.rt), [Metal primitives](tests/paint.rt) and [gallery renders](tests/snapshots.rt) |
-| Mac integration | Open and save sheets, Finder drops, clipboard, frame capture, accessible ranges and row relationships | [Event routing](tests/host.rt), [desktop](tests/desktop.rt) and [native checks](tests/paint.m) |
+| Widgets | Numeric mapping and rounding, number bases, color selection, collapsing sections, state history and tables with mixed row heights | [Tables](tests/tables.rt), [numbers](tests/numbers.rt), [extras](tests/extras.rt) and [page interactions](tests/interactions.rt) |
+| Graphics | Curves, gradients, bands, shadows, styled and rotated text, SVG, pictures and animated pictures | [Geometry](tests/graphics.rt), [Metal primitives](tests/paint.rt), [pixels](tests/pixels.rt) and [gallery renders](tests/snapshots.rt) |
+| Look | Dark, light, system and custom themes, sizes, spacing and zoom | [Styles](tests/style.rt) and [gallery renders](tests/snapshots.rt) |
+| Mac integration | Window options, open and save sheets, Finder drops, clipboard, screenshots, input methods and grouped accessibility | [The real host](tests/native), [accessibility](tests/access.rt) and [desktop](tests/desktop.rt) |
 
-Run `scripts/audit /path/to/egui` against the pinned checkout to check both inventories, page names and source links. The [gallery tests](tests/gallery.rt) visit every page at two window sizes. The [reference comparison](scripts/compare) checks 42 input events and 387 slider intervals. The remaining tests check the Rattle implementation against explicit expectations.
+`scripts/audit path/to/egui` checks both inventories, the page names, the source links and the API map. `scripts/compare` runs egui itself and compares 3,087 results. `scripts/test-native` runs the gallery in the real Mac host with its window hidden and sends random input to every page.
 
 ## Demo inventory
 
@@ -71,6 +72,27 @@ Run `scripts/audit /path/to/egui` against the pinned checkout to check both inve
 
 ## Differences from egui
 
-The gallery uses dockable tabs and the Mac renderer uses Core Text, system fonts and Metal. Fonts, line breaks, sizes and colors can differ from the Rust demos. The code editor uses a small built-in highlighter. The SVG test uses a local asset. Multi Touch uses AppKit trackpad gestures in place of individual finger coordinates.
+**Follows the Mac instead**
 
-The Mac bridge exposes a flat list of visible controls with links between rows and their controls. Custom drawing still needs app-specific accessibility descriptions. Automated events cover the bridge protocol. VoiceOver navigation, file sheets, Finder drops, physical gestures and input-method candidate placement still need hands-on checks. The [proofs](rules/src/lib.rt) cover individual rules for interaction and layout.
+- Core Text draws the text with the system fonts, so line breaks and sizes differ.
+- Option-arrows and Option-Delete stop where they do in a Mac text view. egui also stops at dots and between separators.
+- Option-Up and Option-Down move to the edge of a paragraph. In egui they move by a row.
+- Command-Delete with text selected deletes the selection. egui also deletes up to the edge of the line.
+- A click has to land on a control. egui also accepts one up to five points away.
+- A drag starts after six points of movement, however long the button is held.
+- Trackpad momentum comes from macOS. Content stops at its edges without bouncing.
+
+**Different in the gallery**
+
+- Pages open in dockable tabs instead of floating windows.
+- Multi Touch uses trackpad gestures. Macs don’t report single fingers to egui either.
+- The code editor has a small Rust highlighter, and the SVG test uses a drawing of its own.
+
+**Left out**
+
+- Loading pictures by address, plugins, style classes, embedded native views, Metal callbacks, letter spacing and font variations, window fades, and anything for touch screens, Windows, Linux or the web. The [API map](docs/API.md) has the full list.
+
+**Not checked yet**
+
+- Using the gallery with VoiceOver by ear, a physical trackpad and the candidate window of an input method. The hidden test sends the same events, but nobody has tried them by hand.
+- A drawing of your own needs `ui.describe` before VoiceOver can read it.
