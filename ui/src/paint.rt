@@ -58,7 +58,7 @@ pub struct Draw {
 
 pub enum Shape {
     Box(Draw),
-    Texture(Draw, crate::Texture),
+    Texture(Draw, crate::Texture, crate::Placement),
     Styled(Draw, String, f32, u32),
     Line(Draw, [f32; 4]),
     Text(Draw, String, f32, bool),

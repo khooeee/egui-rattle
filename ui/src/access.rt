@@ -12,6 +12,7 @@ pub const POPUP_BUTTON: u32 = 9;
 pub const TAB: u32 = 10;
 pub const IMAGE: u32 = 11;
 pub const ROW: u32 = 12;
+pub const PROGRESS: u32 = 13;
 
 pub struct Node {
     pub id: u32,
@@ -23,6 +24,8 @@ pub struct Node {
     pub focused: bool,
     pub label: String,
     pub value: String,
+    // Whether a section, menu or tree row shows its content.
+    pub expanded: Option<bool>,
     pub(crate) layer: u32,
 }
 
@@ -41,6 +44,7 @@ impl Ui {
             focused: r.focused,
             label: String::from(label),
             value: String::from(value),
+            expanded: None,
             layer: self.input.layer,
         });
     }
@@ -48,6 +52,12 @@ impl Ui {
     pub fn accessible_label(&mut self, r: Response, label: &str) {
         if let Some(node) = self.accessibility.iter_mut().rev().find(|n| n.id == r.id) {
             node.label = String::from(label);
+        }
+    }
+
+    pub(crate) fn access_expanded(&mut self, id: u32, open: bool) {
+        if let Some(node) = self.accessibility.iter_mut().rev().find(|n| n.id == id) {
+            node.expanded = Some(open);
         }
     }
 

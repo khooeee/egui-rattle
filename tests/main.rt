@@ -10,6 +10,7 @@ mod demos;
 mod desktop;
 mod docking;
 mod edit;
+mod extras;
 mod flexible;
 mod gallery;
 mod graphics;
@@ -174,6 +175,7 @@ fn main() {
     keyboard::run();
     layout::run();
     long_text::run();
+    extras::run();
     flexible::run();
     scrolling::run();
     tables::run();

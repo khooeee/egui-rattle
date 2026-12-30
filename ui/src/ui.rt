@@ -19,6 +19,8 @@ pub struct Ui {
     pub time_ms: u32,
     pub url: String,
     pub repaint: bool,
+    // How long built-in animations take. Zero turns them off.
+    pub animation_ms: u32,
     // A grid is still measuring its cells. Defer presentation until the next frame.
     pub measuring: bool,
     // Milliseconds until the next frame, unless input arrives first.
@@ -72,6 +74,7 @@ impl Ui {
             time_ms: 0,
             url: String::new(),
             repaint: false,
+            animation_ms: 83,
             measuring: false,
             repaint_after: None,
             input: Input::new(),
@@ -276,25 +279,11 @@ impl Ui {
         self.canvas.text(rect, text, 14.0, false, FG);
     }
 
-    pub fn button(&mut self, text: &str) -> Response {
-        let w = self.measure(text, 14.0, true) + 28.0;
-        let rect = self.allocate(w, 30.0);
-        let response = self.interact(rect);
-        self.describe(response, crate::access::BUTTON, text, "");
-        let bg = if response.held {
-            0x215c57
-        } else if response.lit() {
-            0x355064
-        } else {
-            BASE
-        };
-        self.canvas.fill(rect, 7.0, bg);
-        self.outline(response);
-        self.canvas.text(Rect::new(rect.x + 14.0, rect.y, rect.w - 16.0, rect.h), text, 14.0, true, FG);
-        response
+    pub(crate) fn outline(&mut self, r: Response) {
+        self.outline_radius(r, 7.0);
     }
 
-    pub(crate) fn outline(&mut self, r: Response) {
+    pub(crate) fn outline_radius(&mut self, r: Response, radius: f32) {
         let color = if r.focused {
             ACCENT
         } else if r.lit() {
@@ -302,6 +291,6 @@ impl Ui {
         } else {
             LINE
         };
-        self.canvas.stroke(r.rect, 7.0, color, 1.0);
+        self.canvas.stroke(r.rect, radius, color, 1.0);
     }
 }

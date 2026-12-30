@@ -67,7 +67,7 @@ fn run_scale(scale: f32) {
         if page.name == "SVG Test" {
             let mut images = 0;
             for shape in &b.ui.canvas.shapes {
-                if let egui::Shape::Texture(_, image) = shape {
+                if let egui::Shape::Texture(_, image, _) = shape {
                     assert_eq!(image.width(), (if images == 0 { 32.0 } else { 256.0 } * scale) as u32);
                     images += 1;
                 }

@@ -108,7 +108,7 @@ impl Canvas {
     pub fn tinted(&mut self, rect: Rect, texture: &Texture, color: u32) {
         let mut d = self.draw(rect, 0xffffff, 0.0, 0.0);
         d.color = color;
-        self.shapes.push(Shape::Texture(d, texture.clone()));
+        self.shapes.push(Shape::Texture(d, texture.clone(), crate::Placement::WHOLE));
     }
 
     pub fn circle(&mut self, p: [f32; 2], r: f32, color: u32) {

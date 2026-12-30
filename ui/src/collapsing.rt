@@ -1,0 +1,133 @@
+use crate::input::{LEFT, RIGHT};
+use crate::{ACCENT, FG, Layout, Rect, Response, Rgba, Stroke, TextLayout, Ui};
+
+// A header that hides its content. The UI remembers whether it is open for
+// as long as the window lives.
+#[derive(Clone, Copy)]
+pub struct Collapsing<'a> {
+    pub title: &'a str,
+    pub default_open: bool,
+    // Overrides the remembered state for this frame.
+    pub open: Option<bool>,
+    pub enabled: bool,
+    pub indent: bool,
+}
+
+impl<'a> Collapsing<'a> {
+    pub fn new(title: &'a str) -> Self {
+        Self { title, default_open: false, open: None, enabled: true, indent: true }
+    }
+
+    pub fn open() -> Self {
+        Self { default_open: true, ..Self::new("") }
+    }
+
+    pub fn show(&self, ui: &mut Ui, body: impl FnOnce(&mut Ui)) -> Response {
+        self.header(
+            ui,
+            |ui, openness| {
+                let text = TextLayout { style: 1, ..TextLayout::body() };
+                let width = ui.style_width(self.title, text.size, text.style) + 24.0;
+                let rect = ui.allocate(width, 28.0);
+                let r = ui.interact(rect);
+                ui.canvas.triangle([rect.x + 8.0, rect.y + 14.0], openness, r.lit() || r.focused);
+                let label = Rect::new(rect.x + 21.0, rect.y, rect.w - 21.0, rect.h);
+                ui.canvas.text(label, self.title, 14.0, true, FG);
+                if r.focused {
+                    ui.canvas.stroke(rect, 5.0, ACCENT, 1.0);
+                }
+                r
+            },
+            body,
+        )
+    }
+
+    // Draw any header. It gets how far the section is open, from 0 to 1, and
+    // returns the response that opens and closes it.
+    pub fn header(
+        &self,
+        ui: &mut Ui,
+        header: impl FnOnce(&mut Ui, f32) -> Response,
+        body: impl FnOnce(&mut Ui),
+    ) -> Response {
+        let id = ui.next_id() ^ 0x40c0_11a5;
+        let mut open = self.open.or(ui.is_expanded(id)).unwrap_or(self.default_open);
+        let before = open;
+        let openness = ui.animate_bool(id, open);
+        let slot = ui.accessibility.len();
+        let mut out = None;
+        ui.enabled_if(self.enabled, |ui| out = Some(header(ui, openness)));
+        let mut r = out.unwrap_or(Response::blank(ui.remaining()));
+        if r.clicked() {
+            open = !open;
+        }
+        match ui.sideways_key(r) {
+            LEFT => open = false,
+            RIGHT => open = true,
+            _ => {}
+        }
+        r.changed = open != before;
+        if r.changed || self.open.is_some() {
+            ui.set_expanded(id, open);
+        }
+        if ui.accessibility.len() == slot {
+            ui.describe(r, crate::access::BUTTON, self.title, "");
+        }
+        ui.access_expanded(r.id, open);
+        if openness > 0.0 {
+            self.body(ui, id, openness, body);
+        }
+        r
+    }
+
+    fn body(&self, ui: &mut Ui, id: u32, openness: f32, body: impl FnOnce(&mut Ui)) {
+        let indent = if self.indent { 20.0 } else { 0.0 };
+        let mut region = ui.remaining();
+        region.x += indent;
+        region.w -= indent;
+        let clip = ui.canvas.clip;
+        // While it moves, reveal part of the content from the top.
+        if openness < 1.0 {
+            let full = ui.recall(id).map_or(0.0, |r| r.h);
+            ui.canvas.clip = clip.intersect(Rect { h: full * openness, ..region });
+        }
+        let mut used = region;
+        ui.with_id(id, 0x72, |ui| used = ui.scope(region, Layout::down(), body));
+        ui.canvas.clip = clip;
+        let known = Rect::new(0.0, 0.0, used.w, used.h);
+        ui.remember(id, known);
+        ui.allocate(used.w + indent, used.h * openness);
+        if self.indent && used.h > 0.0 {
+            let x = region.x - indent + 7.5;
+            let end = region.y + used.h * openness;
+            ui.canvas.line([x, region.y], [x, end], 1.0, crate::LINE);
+        }
+    }
+}
+
+impl crate::Canvas {
+    // Points right when closed and down when open.
+    fn triangle(&mut self, center: [f32; 2], openness: f32, lit: bool) {
+        let [x, y] = center;
+        let mut points = [[x - 3.0, y - 4.5], [x + 4.5, y], [x - 3.0, y + 4.5]];
+        crate::curve::rotate(&mut points, center, openness * std::f32::consts::FRAC_PI_2);
+        let color = self.rgba(if lit { ACCENT } else { FG });
+        self.path(&points, true, color, Stroke::new(0.0, Rgba::CLEAR));
+    }
+}
+
+impl Ui {
+    pub fn collapsing(&mut self, title: &str, body: impl FnOnce(&mut Ui)) -> Response {
+        Collapsing::new(title).show(self, body)
+    }
+
+    pub(crate) fn is_expanded(&self, id: u32) -> Option<bool> {
+        self.memory.expanded.iter().find(|e| e.0 == id).map(|e| e.1)
+    }
+
+    pub(crate) fn set_expanded(&mut self, id: u32, open: bool) {
+        self.memory.expanded.retain(|e| e.0 != id);
+        self.memory.expanded.push((id, open));
+        self.request_repaint();
+    }
+}

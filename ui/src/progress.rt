@@ -1,0 +1,62 @@
+use crate::{BASE, FG, Rect, Response, Ui};
+
+#[derive(Clone, Copy)]
+pub struct ProgressBar<'a> {
+    // From 0 to 1.
+    pub fraction: f32,
+    // Zero fills the available width.
+    pub width: f32,
+    pub height: f32,
+    // Empty text shows the percentage, None shows nothing.
+    pub text: Option<&'a str>,
+    pub fill: u32,
+    pub radius: f32,
+    // Move a highlight across the bar until it is full.
+    pub animate: bool,
+}
+
+impl<'a> ProgressBar<'a> {
+    pub fn new(fraction: f32) -> Self {
+        Self {
+            fraction: fraction.max(0.0).min(1.0),
+            width: 0.0,
+            height: 24.0,
+            text: Some(""),
+            fill: 0x226b63,
+            radius: 6.0,
+            animate: false,
+        }
+    }
+
+    pub fn show(&self, ui: &mut Ui) -> Response {
+        let width = if self.width > 0.0 { self.width } else { ui.available_width() };
+        let rect = ui.allocate(width, self.height);
+        let r = ui.interact(rect);
+        let percent = format!("{}%", (self.fraction * 100.0 + 0.5) as u32);
+        ui.describe(r, crate::access::PROGRESS, self.text.unwrap_or(""), &percent);
+        ui.canvas.fill(rect, self.radius, BASE);
+        let filled = Rect { w: rect.w * self.fraction, ..rect };
+        ui.canvas.fill(filled, self.radius, self.fill);
+        if self.animate && self.fraction < 1.0 {
+            ui.request_repaint();
+            let t = (ui.time_ms % 1500) as f32 / 1500.0;
+            let band = (filled.w * 0.25).min(60.0);
+            let x = filled.x - band + t * (filled.w + band);
+            let shine = Rect::new(x, rect.y, band, rect.h).intersect(filled);
+            let fade = 0.25 * (t * std::f32::consts::PI).sin();
+            ui.canvas.faded(fade, |c| c.fill(shine, self.radius, 0xffffff));
+        }
+        if let Some(text) = self.text {
+            let shown = if text.is_empty() { percent.as_str() } else { text };
+            let size = (self.height * 0.5).clamp(9.0, 14.0);
+            ui.canvas.text(Rect { x: rect.x + 9.0, w: rect.w - 9.0, ..rect }, shown, size, true, FG);
+        }
+        r
+    }
+}
+
+impl Ui {
+    pub fn progress_bar(&mut self, fraction: f32) -> Response {
+        ProgressBar::new(fraction).show(self)
+    }
+}

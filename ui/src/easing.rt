@@ -1,0 +1,70 @@
+use std::f32::consts::{FRAC_PI_2, PI};
+
+// The curves behind egui 0.38.1's easing functions, MIT. See LICENSE-egui.
+// Each one gives all three directions, and maps 0 to 0 and 1 to 1.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Curve {
+    Linear,
+    Quadratic,
+    Cubic,
+    Sine,
+    Circular,
+    Exponential,
+    // Pulls back a little before it moves.
+    Back,
+    Bounce,
+}
+
+impl Curve {
+    pub const ALL: [Curve; 8] = [
+        Self::Linear,
+        Self::Quadratic,
+        Self::Cubic,
+        Self::Sine,
+        Self::Circular,
+        Self::Exponential,
+        Self::Back,
+        Self::Bounce,
+    ];
+
+    // Slow at first, then fast.
+    pub fn ease_in(self, t: f32) -> f32 {
+        match self {
+            Self::Linear => t,
+            Self::Quadratic => t * t,
+            Self::Cubic => t * t * t,
+            Self::Sine => ((t - 1.0) * FRAC_PI_2).sin() + 1.0,
+            Self::Circular => 1.0 - (1.0 - t * t).max(0.0).sqrt(),
+            Self::Exponential => {
+                if t == 0.0 {
+                    0.0
+                } else {
+                    2.0f32.powf(10.0 * (t - 1.0))
+                }
+            }
+            Self::Back => t * t * t - t * (t * PI).sin(),
+            Self::Bounce => 1.0 - bounce(1.0 - t),
+        }
+    }
+
+    // Fast at first, then slow.
+    pub fn ease_out(self, t: f32) -> f32 {
+        1.0 - self.ease_in(1.0 - t)
+    }
+
+    pub fn ease_in_out(self, t: f32) -> f32 {
+        if t < 0.5 { 0.5 * self.ease_in(2.0 * t) } else { 1.0 - 0.5 * self.ease_in(2.0 - 2.0 * t) }
+    }
+}
+
+fn bounce(t: f32) -> f32 {
+    if t < 4.0 / 11.0 {
+        121.0 / 16.0 * t * t
+    } else if t < 8.0 / 11.0 {
+        363.0 / 40.0 * t * t - 99.0 / 10.0 * t + 17.0 / 5.0
+    } else if t < 0.9 {
+        4356.0 / 361.0 * t * t - 35442.0 / 1805.0 * t + 16061.0 / 1805.0
+    } else {
+        54.0 / 5.0 * t * t - 513.0 / 25.0 * t + 268.0 / 25.0
+    }
+}

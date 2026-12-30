@@ -1,0 +1,63 @@
+use crate::Ui;
+
+// A value on its way to a target. It starts over from wherever it is.
+pub(crate) struct Animation {
+    id: u32,
+    from: f32,
+    to: f32,
+    start: u32,
+    length: f32,
+    pub seen: bool,
+}
+
+impl Animation {
+    fn progress(&self, now: u32) -> f32 {
+        if self.length <= 0.0 { 1.0 } else { (now.wrapping_sub(self.start) as f32 / self.length).min(1.0) }
+    }
+
+    fn value(&self, now: u32) -> f32 {
+        let t = self.progress(now);
+        if t >= 1.0 { self.to } else { self.from + (self.to - self.from) * t }
+    }
+}
+
+impl Ui {
+    // Runs from 0 to 1 as the flag turns on, and back as it turns off. The
+    // first call for an ID, and the first after a pause, jumps to the end.
+    pub fn animate_bool(&mut self, id: u32, on: bool) -> f32 {
+        let ms = self.animation_ms;
+        self.animate_bool_with(id, on, ms, |t| t)
+    }
+
+    pub fn animate_bool_with(&mut self, id: u32, on: bool, ms: u32, easing: impl Fn(f32) -> f32) -> f32 {
+        let t = self.animate(id, on as u32 as f32, ms, true);
+        if on { easing(t) } else { 1.0 - easing(1.0 - t) }
+    }
+
+    // Follow a number. A new target takes the whole duration again.
+    pub fn animate_value(&mut self, id: u32, target: f32, ms: u32) -> f32 {
+        self.animate(id, target, ms, false)
+    }
+
+    // A steady animation takes less time when it has less far to go.
+    fn animate(&mut self, id: u32, to: f32, ms: u32, steady: bool) -> f32 {
+        let now = self.time_ms;
+        let list = &mut self.memory.animations;
+        let Some(a) = list.iter_mut().find(|a| a.id == id) else {
+            list.push(Animation { id, from: to, to, start: now, length: 0.0, seen: true });
+            return to;
+        };
+        a.seen = true;
+        if a.to != to {
+            let from = a.value(now);
+            let share = if steady { (to - from).abs() } else { 1.0 };
+            *a = Animation { id, from, to, start: now, length: ms as f32 * share, seen: true };
+        }
+        let value = a.value(now);
+        let moving = a.progress(now) < 1.0;
+        if moving {
+            self.request_repaint();
+        }
+        value
+    }
+}

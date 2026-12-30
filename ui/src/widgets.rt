@@ -1,7 +1,14 @@
 use crate::{ACCENT, BASE, FG, LINE, Rect, Response, Ui};
 
 impl Ui {
+    // A line across the layout, so it is vertical inside a row.
     pub fn separator(&mut self) {
+        if self.layout.rules.direction.horizontal() {
+            let height = if self.layout.rules.wrap { 30.0 } else { self.layout.region.h };
+            let rect = self.allocate(1.0, height);
+            self.canvas.fill(rect, 0.0, LINE);
+            return;
+        }
         let rect = self.stretch(1.0);
         self.canvas.fill(rect, 0.0, LINE);
     }
@@ -113,19 +120,6 @@ impl Ui {
         }
         let x = if *value { rect.x + 23.0 } else { rect.x + 3.0 };
         self.canvas.fill(Rect::new(x, rect.y + 6.0, 18.0, 18.0), 9.0, if *value { 0x0d3a34 } else { FG });
-        r
-    }
-
-    pub fn progress_bar(&mut self, fraction: f32) -> Response {
-        let rect = self.allocate(self.available_width(), 24.0);
-        let r = self.interact(rect);
-        let p = fraction.max(0.0).min(1.0);
-        self.canvas.fill(rect, 6.0, BASE);
-        let mut filled = rect;
-        filled.w *= p;
-        self.canvas.fill(filled, 6.0, 0x226b63);
-        let label = format!("{}%", (p * 100.0 + 0.5) as u32);
-        self.canvas.text(Rect::new(rect.x + 9.0, rect.y, rect.w - 9.0, rect.h), &label, 12.0, true, FG);
         r
     }
 }

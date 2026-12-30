@@ -124,8 +124,8 @@ impl Ui {
 
 impl crate::Canvas {
     pub fn styled_text(&mut self, rect: Rect, s: &str, size: f32, style: u32, color: u32) {
-        if style == 0 {
-            self.text(rect, s, size, false, color);
+        if style < 2 {
+            self.text(rect, s, size, style == 1, color);
         } else {
             let mut draw = self.draw(rect, color, 0.0, 0.0);
             draw.clip = draw.clip.intersect(rect);

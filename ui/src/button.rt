@@ -1,0 +1,157 @@
+use crate::{ACCENT, BASE, FG, MUTED, Rect, Response, Rgba, Stroke, TextLayout, Texture, Ui};
+
+// Everything a button can show. A plain ui.button(text) uses the defaults.
+#[derive(Clone, Copy)]
+pub struct Button<'a> {
+    pub text: &'a str,
+    pub image: Option<&'a Texture>,
+    // The height of the image, which keeps its proportions.
+    pub image_size: f32,
+    // Draw the image in the text color, for one-color icons.
+    pub image_tint: bool,
+    // Dimmed text at the right edge, such as a shortcut.
+    pub tail: &'a str,
+    pub small: bool,
+    pub frame: bool,
+    // Show the frame only under the pointer.
+    pub quiet: bool,
+    pub fill: Option<Rgba>,
+    pub stroke: Option<Stroke>,
+    pub radius: f32,
+    pub min_size: [f32; 2],
+    pub selected: bool,
+    // Break long text over several lines instead of shortening it.
+    pub wrap: bool,
+}
+
+impl<'a> Button<'a> {
+    pub fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            image: None,
+            image_size: 20.0,
+            image_tint: false,
+            tail: "",
+            small: false,
+            frame: true,
+            quiet: false,
+            fill: None,
+            stroke: None,
+            radius: 7.0,
+            min_size: [0.0; 2],
+            selected: false,
+            wrap: false,
+        }
+    }
+
+    pub fn image(image: &'a Texture, text: &'a str) -> Self {
+        Self { image: Some(image), ..Self::new(text) }
+    }
+
+    pub fn show(&self, ui: &mut Ui) -> Response {
+        let side = if self.small { 6.0 } else { 14.0 };
+        let font = if self.small { 12.0 } else { 14.0 };
+        let layout = TextLayout { style: 1, ..TextLayout::new(font, FG) };
+        let icon = self.image.map_or(0.0, |i| self.image_size * i.width() as f32 / i.height() as f32);
+        let gap = if icon > 0.0 && !self.text.is_empty() { 8.0 } else { 0.0 };
+        let tail = if self.tail.is_empty() { 0.0 } else { ui.measure(self.tail, 13.0, false) + 14.0 };
+        let around = side * 2.0 + icon + gap + tail;
+        let mut lines = Vec::new();
+        let mut words = ui.measure(self.text, font, true);
+        if self.wrap {
+            lines = ui.text_rows(self.text, ui.available_width() - around, &layout);
+            words = lines.iter().fold(0.0, |w, l| l.2.max(w));
+        }
+        let least = if self.small { 22.0 } else { 30.0 };
+        let tall = if lines.len() > 1 { lines.len() as f32 * layout.height() + 10.0 } else { least };
+        let height = tall.max(if icon > 0.0 { self.image_size + 6.0 } else { 0.0 }).max(self.min_size[1]);
+        let rect = ui.allocate((words + around).max(self.min_size[0]), height);
+        let r = ui.interact(rect);
+        let state = if self.selected { "1" } else { "" };
+        ui.describe(r, crate::access::BUTTON, self.text, state);
+        self.background(ui, r);
+
+        // Text and image sit together in the middle of a wide button.
+        let x = rect.x + side + ((rect.w - around - words) * 0.5).max(0.0);
+        let color = if self.selected { ACCENT } else { self.fill.map_or(FG, |f| f.contrast()) };
+        if let Some(image) = self.image {
+            let at = Rect::new(x, rect.y + (rect.h - self.image_size) * 0.5, icon, self.image_size);
+            ui.canvas.tinted(
+                at,
+                image,
+                if self.image_tint { ui.canvas.theme.color(color) } else { 0xffffff },
+            );
+        }
+        let left = x + icon + gap;
+        let area = Rect::new(left, rect.y, rect.x + rect.w - tail - left - side + 12.0, rect.h);
+        let layout = TextLayout { color, ..layout };
+        if lines.len() > 1 {
+            for (i, line) in lines.iter().enumerate() {
+                let y = rect.y + 5.0 + i as f32 * layout.height();
+                let row = Rect::new(left, y, area.w, layout.height());
+                ui.canvas.text(row, &self.text[line.0..line.1], font, true, color);
+            }
+        } else {
+            ui.elided(self.text, area, &layout);
+        }
+        if tail > 0.0 {
+            let end = Rect::new(rect.x + rect.w - side - tail + 14.0, rect.y, tail, rect.h);
+            ui.canvas.text(end, self.tail, 13.0, false, MUTED);
+        }
+        r
+    }
+
+    fn background(&self, ui: &mut Ui, r: Response) {
+        let active = r.lit() || r.held || r.focused;
+        if !self.selected && (!self.frame || self.quiet && !active) {
+            if r.focused {
+                ui.canvas.stroke(r.rect, self.radius, ACCENT, 1.0);
+            }
+            return;
+        }
+        match self.fill {
+            Some(fill) => {
+                let fade = if r.held {
+                    0.7
+                } else if r.lit() {
+                    0.85
+                } else {
+                    1.0
+                };
+                ui.canvas.faded(fill.alpha() * fade, |c| c.fill(r.rect, self.radius, fill.hex()));
+            }
+            None => {
+                let color = if self.selected {
+                    0x204942
+                } else if r.held {
+                    0x215c57
+                } else if r.lit() {
+                    0x355064
+                } else {
+                    BASE
+                };
+                ui.canvas.fill(r.rect, self.radius, color);
+            }
+        }
+        match self.stroke {
+            Some(s) if !r.focused => {
+                ui.canvas.faded(s.color.alpha(), |c| c.stroke(r.rect, self.radius, s.color.hex(), s.width))
+            }
+            _ => ui.outline_radius(r, self.radius),
+        }
+    }
+}
+
+impl Ui {
+    pub fn button(&mut self, text: &str) -> Response {
+        Button::new(text).show(self)
+    }
+
+    pub fn small_button(&mut self, text: &str) -> Response {
+        Button { small: true, ..Button::new(text) }.show(self)
+    }
+
+    pub fn image_button(&mut self, image: &Texture, text: &str) -> Response {
+        Button::image(image, text).show(self)
+    }
+}
