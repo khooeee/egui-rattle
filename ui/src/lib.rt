@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 
+pub mod access;
 mod collections;
 mod desktop;
 pub use desktop::{Theme, ViewportCommand};

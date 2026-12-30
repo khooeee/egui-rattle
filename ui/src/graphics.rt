@@ -53,6 +53,7 @@ impl<'a> Span<'a> {
 
 impl Ui {
     pub fn rich_label(&mut self, spans: &[Span<'_>]) -> Rect {
+        let mut label = String::new();
         let mut widths = Vec::new();
         let mut w = 0.0;
         let mut h = 30.0f32;
@@ -61,11 +62,13 @@ impl Ui {
                 Some(f) => f(span.text, span.size, span.style()),
                 None => self.measure(span.text, span.size, span.bold),
             };
+            label.push_str(span.text);
             widths.push(width);
             w += width;
             h = h.max(span.size * 1.5);
         }
         let rect = self.allocate(w + 3.0, h);
+        self.describe_text(rect, &label);
         let clip = self.canvas.clip;
         self.canvas.clip = clip.intersect(rect);
         let mut x = rect.x;

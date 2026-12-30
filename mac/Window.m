@@ -16,6 +16,8 @@
         self.queue = [device newCommandQueue];
         self.painter = [[EGPainter alloc] initWithDevice:device];
         if (!self.painter || !self.queue) return nil;
+        self.accessibilityElement = NO;
+        self.accessibilityRole = NSAccessibilityGroupRole;
         self.pending = [NSMutableArray array];
         self.composition = [EGComposition new];
         self.pointer = CGPointMake(-1, -1);
@@ -26,6 +28,13 @@
         self.delegate = self;
     }
     return self;
+}
+
+- (id)accessibilityHitTest:(NSPoint)point {
+    for (NSAccessibilityElement *element in self.accessibilityChildren.reverseObjectEnumerator) {
+        if (NSPointInRect(point, element.accessibilityFrame)) return element;
+    }
+    return [super accessibilityHitTest:point];
 }
 
 - (BOOL)acceptsFirstResponder { return YES; }

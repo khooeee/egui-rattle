@@ -3,7 +3,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 
 target=${1:-gallery}
-window='mac/Window.m ../mac/TextInput.m ../mac/Host.m ../mac/Preferences.m'
+window='mac/Window.m ../mac/TextInput.m ../mac/Accessibility.m ../mac/Host.m ../mac/Preferences.m'
 case "$target" in
     app)
         if [[ $# != 2 || ! -f "$2" || "$2" != *.rt ]]; then

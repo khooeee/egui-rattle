@@ -9,7 +9,7 @@ typedef struct {
     uint32_t replace_at, replace_len, mark_at, mark_len;
 } EGEvent;
 
-enum { Paint, Move, Down, Up, Wheel, Key, Text, Blur, Mark, ViewportClosed };
+enum { Paint, Move, Down, Up, Wheel, Key, Text, Blur, Mark, ViewportClosed, Access };
 enum { Backspace = 1, Delete, Left, Right, Home, End, Tab, Enter, Escape,
        SelectAll, Copy, Cut, UpKey, DownKey, SpaceKey, UndoKey, RedoKey };
 typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
@@ -21,6 +21,9 @@ typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 @property (nonatomic) uint32_t viewport;
 @property (nonatomic) BOOL scheduled;
 @property (nonatomic, copy) NSString *snapshotPath;
+@property (nonatomic, strong) NSDictionary *controls;
+@property (nonatomic, strong) NSMutableDictionary *nextControls;
+@property (nonatomic, strong) NSMutableArray *nextChildren;
 @property (nonatomic) CGPoint pointer;
 @property (nonatomic, strong) EGComposition *composition;
 @property (nonatomic) uint32_t editorID;

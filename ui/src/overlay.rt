@@ -69,6 +69,24 @@ impl Ui {
                 self.input.hits.retain(|hit| hit.layer == POPUP);
             }
         }
+        // Accessibility actions go through the same keyboard path as a
+        // focused control. Ignore stale requests after dismissal or scrolling.
+        if event.kind == crate::input::ACCESS {
+            let id = event.key;
+            let live = self.input.hits.iter().any(|h| h.id == id && (o.popup == 0 || h.layer == POPUP));
+            event.kind = KEY;
+            event.key = 0;
+            if live && id != 0 {
+                self.input.focus = id;
+                event.key = match event.modifiers {
+                    1 => crate::input::ENTER,
+                    2 => crate::input::RIGHT,
+                    3 => crate::input::LEFT,
+                    _ => 0,
+                };
+            }
+            event.modifiers = 0;
+        }
         let hover = self.input.hover;
         self.input.begin(event);
         if event.kind == DOWN || (self.input.active == 0 && self.input.released == 0) {
@@ -125,6 +143,16 @@ impl Ui {
         let layers = &mut o.layers;
         o.stack.retain(|id| layers.iter().any(|l| l.id == *id));
         let stack = &o.stack;
+        if o.popup != 0 {
+            self.accessibility.retain(|n| n.layer == POPUP);
+        }
+        self.accessibility.sort_by_key(|n| {
+            if n.layer == 0 {
+                0
+            } else {
+                1 + stack.iter().position(|id| *id == n.layer).unwrap_or(stack.len())
+            }
+        });
         layers.sort_by_key(|l| {
             if l.id == TIP {
                 stack.len() + 1

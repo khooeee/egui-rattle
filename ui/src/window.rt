@@ -64,6 +64,7 @@ impl Window {
             let drag = ui.interact(title_bar);
             let close = ui.interact(Rect::new(r.x + r.w - 34.0, r.y, 34.0, 34.0));
             let grip = ui.interact(Rect::new(r.x + r.w - 18.0, r.y + r.h - 18.0, 18.0, 18.0));
+            ui.describe(close, crate::access::BUTTON, &format!("Close {}", title), "");
             if close.clicked() {
                 self.open = false;
                 return;

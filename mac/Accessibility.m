@@ -1,0 +1,91 @@
+#import "Window.h"
+#import "Painter.h"
+
+@interface EGControl : NSAccessibilityElement
+@property (nonatomic, weak) EGView *view;
+@property (nonatomic) uint32_t widget;
+@property (nonatomic) BOOL focused;
+@end
+
+@implementation EGControl
+- (BOOL)sendAction:(uint32_t)action {
+    if (!self.widget || !self.view || !self.accessibilityEnabled) return NO;
+    [self.view.window makeFirstResponder:self.view];
+    [self.view send:(EGEvent){.kind=Access, .key=self.widget, .modifiers=action} text:nil];
+    return YES;
+}
+- (BOOL)isAccessibilityFocused { return self.focused; }
+- (void)setAccessibilityFocused:(BOOL)focused {
+    if (focused && !self.focused) [self sendAction:0];
+}
+- (BOOL)accessibilityPerformPress { return [self sendAction:1]; }
+- (BOOL)accessibilityPerformIncrement { return [self sendAction:2]; }
+- (BOOL)accessibilityPerformDecrement { return [self sendAction:3]; }
+- (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
+    if (selector == @selector(accessibilityPerformIncrement) ||
+        selector == @selector(accessibilityPerformDecrement))
+        return [self.accessibilityRole isEqual:NSAccessibilitySliderRole];
+    if (selector == @selector(accessibilityPerformPress)) return self.widget != 0;
+    return [super isAccessibilitySelectorAllowed:selector];
+}
+@end
+
+static NSAccessibilityRole roleName(uint32_t kind) {
+    switch (kind) {
+        case 2: return NSAccessibilityCheckBoxRole;
+        case 3: return NSAccessibilityTextFieldRole;
+        case 4: return NSAccessibilitySliderRole;
+        case 5: return NSAccessibilityLinkRole;
+        case 6: return NSAccessibilityRadioButtonRole;
+        case 7: return NSAccessibilityTextAreaRole;
+        case 8: return NSAccessibilityStaticTextRole;
+        default: return NSAccessibilityButtonRole;
+    }
+}
+
+// Keep existing objects alive across repaints for VoiceOver's navigation cursor.
+void eg_access_begin(uint32_t identifier) {
+    EGView *view = EGViewport(identifier);
+    view.nextControls = [NSMutableDictionary dictionary];
+    view.nextChildren = [NSMutableArray array];
+}
+
+void eg_access(uint32_t identifier, uint32_t widget, uint32_t kind, uint32_t flags,
+               EGRect rect, const uint8_t *label, size_t n, const uint8_t *value, size_t m) {
+    EGView *view = EGViewport(identifier);
+    NSNumber *key = widget ? @(widget) : @(UINT32_MAX + (uint64_t)view.nextChildren.count + 1);
+    EGControl *control = view.controls[key];
+    if (!control || ![control.accessibilityRole isEqual:roleName(kind)]) {
+        control = [EGControl new];
+        control.view = view;
+        control.widget = widget;
+        control.accessibilityParent = view;
+        control.accessibilityRole = roleName(kind);
+        control.accessibilityElement = YES;
+    }
+    control.accessibilityFrameInParentSpace =
+        NSMakeRect(rect.x, NSHeight(view.bounds)-rect.y-rect.h, rect.w, rect.h);
+    control.accessibilityLabel = [[NSString alloc] initWithBytes:label length:n encoding:NSUTF8StringEncoding];
+    control.accessibilityEnabled = (flags & 1) != 0;
+    NSString *text = [[NSString alloc] initWithBytes:value length:m encoding:NSUTF8StringEncoding];
+    id val = (kind == 2 || kind == 6) ? (id)@(text.boolValue) : text;
+    BOOL changed = control.accessibilityValue && ![control.accessibilityValue isEqual:val];
+    control.accessibilityValue = val;
+    BOOL focused = (flags & 2) != 0;
+    BOOL gained = focused && !control.focused;
+    control.focused = focused;
+    view.nextControls[key] = control;
+    [view.nextChildren addObject:control];
+    if (gained) NSAccessibilityPostNotification(control, NSAccessibilityFocusedUIElementChangedNotification);
+    if (changed) NSAccessibilityPostNotification(control, NSAccessibilityValueChangedNotification);
+}
+
+void eg_access_end(uint32_t identifier) {
+    EGView *view = EGViewport(identifier);
+    BOOL changed = ![view.accessibilityChildren isEqualToArray:view.nextChildren];
+    view.controls = view.nextControls;
+    view.accessibilityChildren = view.nextChildren;
+    view.nextControls = nil;
+    view.nextChildren = nil;
+    if (changed) NSAccessibilityPostNotification(view, NSAccessibilityLayoutChangedNotification);
+}

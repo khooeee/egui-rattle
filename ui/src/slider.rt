@@ -63,6 +63,7 @@ impl Ui {
         }
         self.knob(b, y, r);
         let text = if range { format!("{} – {}", low, high) } else { format!("{}{}", high, suffix) };
+        self.describe(r, crate::access::SLIDER, if range { "Range" } else { "Slider" }, &text);
         let x = start + width + 16.0;
         let label = Rect::new(x, rect.y + 2.0, rect.x + rect.w - x, 26.0);
         self.canvas.fill(label, 5.0, BASE);
@@ -90,6 +91,7 @@ impl Ui {
             *value = rules::bound((self.drag_origin + self.input.x + 0.5).max(0.0) as u32, limit);
         }
         r.changed = old != *value;
+        self.describe(r, crate::access::SLIDER, "Value", &format!("{}", value));
         self.canvas.fill(rect, 7.0, BASE);
         self.outline(r);
         self.canvas.text(

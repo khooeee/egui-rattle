@@ -1,0 +1,45 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, FG, Shape, Theme, Ui, ViewportCommand};
+
+pub fn run() {
+    let mut ui = Ui::new(width);
+    let mut value = 1;
+    let mut checked = false;
+    for (kind, key, action) in [(PAINT, 0, 0), (ACCESS, 1, 1), (ACCESS, 2, 2), (ACCESS, 3, 0)] {
+        let mut e = Event::at(kind, 1.0, 1.0);
+        e.key = key;
+        e.viewport = 7;
+        e.modifiers = action;
+        ui.begin(screen(), e, "");
+        ui.checkbox(&mut checked, "Visible");
+        let r = ui.slider(&mut value, 10, "%");
+        ui.accessible_label(r, "Opacity");
+        ui.button("Confirm");
+        ui.end();
+        assert_eq!(ui.accessibility.len(), 3);
+        assert_eq!(ui.accessibility[1].label.as_str(), "Opacity");
+        assert_eq!(ui.event().viewport, 7);
+        if key != 0 {
+            assert!(ui.accessibility[(key - 1) as usize].focused);
+        }
+    }
+    assert!(checked);
+    assert_eq!(value, 2);
+    ui.open_viewport(0, "root");
+    ui.open_viewport(12, "child");
+    ui.close_viewport(12);
+    assert_eq!(ui.viewports.len(), 2);
+    assert!(matches!(ui.viewports[0], ViewportCommand::Open(12, _)));
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    assert!(ui.viewports.is_empty());
+    ui.canvas.theme = Theme::Light;
+    ui.label("Contrast");
+    if let Shape::Text(d, _, _, _) = &ui.canvas.shapes[0] {
+        assert_ne!(d.color, FG);
+    } else {
+        panic!("missing label");
+    }
+    ui.end();
+    println!("Theme, viewport commands and accessible actions passed");
+}
