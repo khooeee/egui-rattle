@@ -13,7 +13,7 @@ impl Input {
         let mut next = if backwards { n - 1 } else { 0 };
         for i in 0..n {
             if self.hits[i].id == self.focus {
-                next = if backwards { (i + n - 1) % n } else { (i + 1) % n };
+                next = rules::cycle(i, n, backwards);
                 break;
             }
         }

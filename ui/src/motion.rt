@@ -58,7 +58,7 @@ impl Editor {
                 let x = self.target_x.unwrap_or_else(|| {
                     self.rows.shift(ui, text, line) + self.rows.width_of(ui, text, line.start, self.cursor)
                 });
-                let target = if up { n.saturating_sub(count) } else { n.saturating_add(count).min(last) };
+                let target = rules::travel(n, count, last, up);
                 let row = self.rows.lines[target];
                 self.place(self.rows.at_x(ui, text, row, x - self.rows.shift(ui, text, row)), extend);
                 self.previous = self.cursor == row.end;

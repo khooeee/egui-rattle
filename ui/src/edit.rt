@@ -79,7 +79,7 @@ impl<'a> TextEdit<'a> {
         if self.limit == usize::MAX {
             return insert;
         }
-        let room = self.limit.saturating_sub(before.chars().count());
+        let room = rules::fitting(self.limit, before.chars().count(), insert.chars().count());
         insert.char_indices().nth(room).map_or(insert, |(i, _)| &insert[..i])
     }
 

@@ -91,8 +91,7 @@ impl Ui {
         state.choice = state.choice.min(n - 1);
         let mut accept = None;
         match state.key {
-            UP_KEY => state.choice = (state.choice + n - 1) % n,
-            DOWN_KEY => state.choice = (state.choice + 1) % n,
+            UP_KEY | DOWN_KEY => state.choice = rules::cycle(state.choice, n, state.key == UP_KEY),
             ENTER | TAB => accept = Some(state.choice),
             ESCAPE => {
                 state.closed = Some(word);
