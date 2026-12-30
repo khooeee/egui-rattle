@@ -45,3 +45,41 @@ pub fn scroll_limit(content: u32, viewport: u32) -> u32
 {
     if viewport < content { content - viewport } else { 0 }
 }
+
+// Use a shared minimum when both panes can fit it. When space runs
+// short, give each pane as close to half the space as possible.
+#[total]
+pub fn split(span: u32, request: u32, minimum: u32) -> (u32, u32)
+    ensures total_width { result.0 + result.1 ≡ span }
+    ensures minimums { minimum + minimum ≤ span → (minimum ≤ result.0) × (minimum ≤ result.1) }
+    ensures kept { minimum ≤ request → request + minimum ≤ span → result.0 ≡ request }
+{
+    let left = if minimum > span || minimum > span - minimum {
+        span / 2
+    } else if request < minimum {
+        minimum
+    } else if request > span - minimum {
+        span - minimum
+    } else {
+        request
+    };
+    (left, span - left)
+}
+
+#[total]
+pub fn origin(request: u32, extent: u32, viewport: u32) -> u32
+    ensures fits { extent ≤ viewport → result + extent ≤ viewport }
+    ensures oversize { viewport ≤ extent → result ≡ 0 }
+    ensures kept { request + extent ≤ viewport → result ≡ request }
+{
+    bound(request, scroll_limit(viewport, extent))
+}
+
+#[total]
+pub fn selection(cursor: usize, anchor: usize) -> (usize, usize)
+    ensures ordered { result.0 ≤ result.1 }
+    ensures forward { cursor ≤ anchor → (result.0 ≡ cursor) × (result.1 ≡ anchor) }
+    ensures backward { anchor < cursor → (result.0 ≡ anchor) × (result.1 ≡ cursor) }
+{
+    if cursor <= anchor { (cursor, anchor) } else { (anchor, cursor) }
+}

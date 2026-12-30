@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+driver=${RATTLE_PROVE:-"$(brew --prefix rattle-mpe)/libexec/rattle/tools/prove/rattle-prove"}
+exec "$driver" --target aarch64-macos --prove-only --work "$PWD/.build/proofs" rules=rules,core,std

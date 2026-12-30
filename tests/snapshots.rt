@@ -28,6 +28,7 @@ impl Scene {
     fn send(&mut self, event: Event, text: &str) {
         self.ui.begin(self.screen, event, text);
         self.gallery.show(&mut self.ui, self.screen, 360);
+        self.ui.end();
     }
 
     fn click(&mut self, x: f32, y: f32) {
@@ -90,4 +91,16 @@ pub fn run() {
     s.send(Event::at(BLUR, -1.0, -1.0), "");
     s.save("reset");
     assert!(s.gallery.count == 0 && !s.gallery.checked && s.gallery.text.is_empty());
+
+    s.click(451.0, 43.0);
+    s.click(244.0, 220.0);
+    s.send(Event::at(TEXT, 0.0, 0.0), "Try the notebook\nDrag the divider to resize the list.\n");
+    let mut mark = Event::at(MARK, 0.0, 0.0);
+    mark.mark_at = 2;
+    s.send(mark, "入力");
+    assert_eq!(s.ui.ime.marked_end - s.ui.ime.marked_start, 2);
+    s.save("notebook");
+    s.send(Event::at(TEXT, 0.0, 0.0), "入力");
+    s.click(105.0, 177.0);
+    s.save("menu");
 }

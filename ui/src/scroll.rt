@@ -7,10 +7,7 @@ impl Ui {
     pub fn scroll_area(&mut self, area: Rect, content: u32, offset: &mut f32, body: impl FnOnce(&mut Ui)) {
         let limit = rules::scroll_limit(content, area.h as u32) as f32;
         let event = self.event();
-        if self.enabled
-            && area.intersect(self.canvas.clip).contains(self.input.x, self.input.y)
-            && event.kind == WHEEL
-        {
+        if self.wheel_over(area) {
             *offset += event.delta;
         }
         let track = Rect::new(area.x + area.w - 12.0, area.y, 12.0, area.h);

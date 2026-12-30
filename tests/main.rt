@@ -2,7 +2,10 @@
 use egui::input::*;
 use egui::{Event, Rect, Ui};
 
+mod edit;
 mod gallery;
+mod layout;
+mod overlays;
 mod widgets;
 
 fn width(s: &str, size: f32, _bold: bool) -> f32 {
@@ -109,8 +112,11 @@ fn trace() {
 
 fn main() {
     trace();
+    edit::run();
     widgets::run();
     gallery::run();
+    layout::run();
+    overlays::run();
     clicks();
     one_delivery();
     layout();

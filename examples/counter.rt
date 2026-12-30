@@ -1,0 +1,13 @@
+#![dialect(Rust)]
+
+fn main() -> u8 {
+    let mut count: u32 = 0;
+    egui_mac::run("Counter", |ui| {
+        ui.panel(ui.screen().inset(24.0), |ui| {
+            if ui.button("Increment").clicked() {
+                count = count.saturating_add(1);
+            }
+            ui.label(&format!("Count {}", count));
+        });
+    })
+}

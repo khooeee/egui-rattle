@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 // Port of egui_demo_lib 0.38.1's WidgetGallery. See LICENSE-egui.
 mod art;
+mod notebook;
 mod rows;
 
 use egui::input::{ESCAPE, KEY};
@@ -25,6 +26,7 @@ pub struct Gallery {
     pub link: String,
     pub animate: bool,
     clock: u32,
+    notebook: notebook::Notebook,
 }
 
 impl Gallery {
@@ -48,6 +50,7 @@ impl Gallery {
             link: String::new(),
             animate: false,
             clock: 0,
+            notebook: notebook::Notebook::new(),
         }
     }
 
@@ -81,13 +84,16 @@ impl Gallery {
             ui.canvas.text(area.inset(25.0), "Select Visible to show the widgets.", 15.0, false, MUTED);
         }
         self.footer(ui, Rect::new(x, bottom + 16.0, w, 34.0));
+        self.notebook.show(ui);
     }
 
     fn header(&mut self, ui: &mut Ui, r: Rect) {
         art::mark(ui, Rect::new(r.x, 22.0, 44.0, 44.0));
         let x = r.x + 57.0;
         ui.canvas.text(Rect::new(x, 18.0, 201.0, 30.0), "Widget gallery", 22.0, true, FG);
-        ui.canvas.text(Rect::new(x, 48.0, 200.0, 20.0), "egui-rattle   /   macOS", 13.0, false, MUTED);
+        if r.w >= 572.0 {
+            ui.canvas.text(Rect::new(x, 48.0, 200.0, 20.0), "egui-rattle   /   macOS", 13.0, false, MUTED);
+        }
         let right = r.x + r.w;
         ui.canvas.text(
             Rect::new(right - 188.0, 29.0, 78.0, 30.0),
@@ -101,6 +107,18 @@ impl Gallery {
                 self.count = self.count.saturating_add(1);
             }
         });
+        ui.set_next_id(2000);
+        let wide = r.w >= 572.0;
+        let slot =
+            if wide { Rect::new(right - 310.0, 29.0, 110.0, 30.0) } else { Rect::new(x, 45.0, 142.0, 30.0) };
+        ui.panel(slot, |ui| {
+            let notes = if wide { ui.button("Notebook") } else { ui.link("Open notebook") };
+            ui.tooltip(notes, "Open a scratchpad with four notes");
+            if notes.clicked() {
+                self.notebook.window.open = true;
+            }
+        });
+        ui.set_next_id(2);
     }
 
     fn footer(&mut self, ui: &mut Ui, r: Rect) {
@@ -120,6 +138,7 @@ impl Gallery {
         });
         ui.panel(Rect::new(r.x + r.w - 72.0, r.y, 72.0, 30.0), |ui| {
             if ui.button("Reset").clicked() {
+                ui.clear_editor_memory();
                 *self = Self::new();
             }
         });

@@ -1,0 +1,208 @@
+use crate::input::{BLUR, DOWN, ESCAPE, Event, Hit, KEY, TAB, WHEEL};
+use crate::{BASE, FG, LINE, Rect, Response, Shape, Ui};
+use std::mem;
+
+const POPUP: u32 = u32::MAX - 1;
+const TIP: u32 = u32::MAX;
+
+struct Layer {
+    id: u32,
+    shapes: Vec<Shape>,
+    hits: Vec<Hit>,
+}
+
+pub(crate) struct Overlays {
+    layers: Vec<Layer>,
+    stack: Vec<u32>,
+    popup: u32,
+    popup_rect: Rect,
+    anchor: Rect,
+    seen: bool,
+    since: u32,
+}
+
+impl Overlays {
+    pub fn new() -> Self {
+        let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
+        Self {
+            layers: Vec::new(),
+            stack: Vec::new(),
+            popup: 0,
+            popup_rect: empty,
+            anchor: empty,
+            seen: false,
+            since: 0,
+        }
+    }
+}
+
+pub(crate) fn fit(mut rect: Rect, screen: Rect) -> Rect {
+    rect.w = rect.w.min(screen.w);
+    rect.h = rect.h.min(screen.h);
+    rect.x = screen.x
+        + rules::origin((rect.x - screen.x).max(0.0) as u32, rect.w.ceil() as u32, screen.w as u32) as f32;
+    rect.y = screen.y
+        + rules::origin((rect.y - screen.y).max(0.0) as u32, rect.h.ceil() as u32, screen.h as u32) as f32;
+    rect
+}
+
+impl Ui {
+    pub(crate) fn start_input(&mut self, mut event: Event) {
+        let o = &mut self.overlays;
+        o.seen = false;
+        o.layers.clear();
+        let mut restore = 0;
+        if o.popup != 0 {
+            if event.kind == BLUR || (event.kind == KEY && event.key == ESCAPE) {
+                if event.kind != BLUR {
+                    restore = o.popup;
+                }
+                o.popup = 0;
+            } else if event.kind == DOWN
+                && !o.popup_rect.contains(event.x, event.y)
+                && !o.anchor.contains(event.x, event.y)
+            {
+                // Dismiss without pressing a control underneath the menu.
+                event.kind = BLUR;
+                o.popup = 0;
+            } else if event.kind == KEY && event.key == TAB {
+                self.input.hits.retain(|hit| hit.layer == POPUP);
+            }
+        }
+        let hover = self.input.hover;
+        self.input.begin(event);
+        if restore != 0 {
+            self.input.focus = restore;
+        }
+        if hover != self.input.hover || event.kind == DOWN {
+            o.since = self.time_ms;
+        }
+        let layer = self.input.hover_layer;
+        if event.kind == DOWN && layer > 0 && layer < POPUP {
+            o.stack.retain(|id| *id != layer);
+            o.stack.push(layer);
+        }
+    }
+
+    // Stage both drawing and hit regions. A menu opened inside a clipped
+    // child panel should still float above the rest of the window.
+    pub(crate) fn layer(&mut self, id: u32, rect: Rect, body: impl FnOnce(&mut Ui)) {
+        let clip = self.canvas.clip;
+        let shapes = mem::take(&mut self.canvas.shapes);
+        let hits = mem::take(&mut self.input.hits);
+        let old = self.input.layer;
+        self.input.layer = id;
+        self.canvas.clip = self.screen();
+        self.with_id(id, 0x13579, |ui| ui.panel(rect, body));
+        self.canvas.clip = clip;
+        self.input.layer = old;
+        self.overlays.layers.push(Layer {
+            id,
+            shapes: mem::replace(&mut self.canvas.shapes, shapes),
+            hits: mem::replace(&mut self.input.hits, hits),
+        });
+    }
+
+    pub(crate) fn floating(&mut self, id: u32, rect: Rect, body: impl FnOnce(&mut Ui)) {
+        assert!(id > 0 && id < POPUP);
+        if !self.overlays.stack.contains(&id) {
+            self.overlays.stack.push(id);
+        }
+        self.layer(id, rect, body);
+    }
+
+    pub fn end(&mut self) {
+        let o = &mut self.overlays;
+        if !o.seen {
+            o.popup = 0;
+        }
+        let layers = &mut o.layers;
+        o.stack.retain(|id| layers.iter().any(|l| l.id == *id));
+        let stack = &o.stack;
+        layers.sort_by_key(|l| {
+            if l.id == TIP {
+                stack.len() + 1
+            } else {
+                stack.iter().position(|id| *id == l.id).unwrap_or(stack.len())
+            }
+        });
+        for layer in layers.iter_mut() {
+            self.canvas.shapes.append(&mut layer.shapes);
+            self.input.hits.append(&mut layer.hits);
+        }
+        layers.clear();
+    }
+
+    pub(crate) fn wheel_over(&self, area: Rect) -> bool {
+        self.enabled
+            && self.event().kind == WHEEL
+            && self.input.hover_layer == self.input.layer
+            && (self.overlays.popup == 0 || self.input.layer == POPUP)
+            && area.intersect(self.canvas.clip).contains(self.input.x, self.input.y)
+    }
+
+    pub fn close_popup(&mut self) {
+        if self.overlays.popup != 0 {
+            self.input.focus = self.overlays.popup;
+            self.overlays.popup = 0;
+        }
+    }
+
+    pub fn menu_button(
+        &mut self,
+        label: &str,
+        width: f32,
+        height: f32,
+        body: impl FnOnce(&mut Ui),
+    ) -> Response {
+        let r = self.button(label);
+        self.popup(r, width, height, body);
+        r
+    }
+
+    pub fn popup(&mut self, anchor: Response, width: f32, height: f32, body: impl FnOnce(&mut Ui)) {
+        if anchor.clicked() {
+            if self.overlays.popup == anchor.id {
+                self.close_popup();
+            } else {
+                self.overlays.popup = anchor.id;
+                self.input.focus = 0;
+            }
+        }
+        if self.overlays.popup != anchor.id {
+            return;
+        }
+        let a = anchor.rect;
+        let screen = self.screen();
+        let mut y = a.y + a.h + 4.0;
+        if y + height > screen.y + screen.h && a.y - height - 4.0 >= screen.y {
+            y = a.y - height - 4.0;
+        }
+        let rect = fit(Rect::new(a.x, y, width, height), screen);
+        self.overlays.anchor = a;
+        self.overlays.popup_rect = rect;
+        self.overlays.seen = true;
+        self.layer(POPUP, rect, |ui| {
+            ui.input.cover(rect);
+            ui.canvas.fill(rect, 8.0, BASE);
+            ui.canvas.stroke(rect, 8.0, LINE, 1.0);
+            ui.with_id(anchor.id, 0xadc1, |ui| ui.panel(rect.inset(8.0), body));
+        });
+    }
+
+    pub fn tooltip(&mut self, r: Response, text: &str) {
+        if !r.hovered || r.held || self.overlays.popup != 0 {
+            return;
+        }
+        if self.time_ms.wrapping_sub(self.overlays.since) < 400 {
+            self.request_repaint();
+            return;
+        }
+        let width = self.measure(text, 13.0, false) + 22.0;
+        let rect = fit(Rect::new(self.input.x + 12.0, self.input.y + 16.0, width, 32.0), self.screen());
+        self.layer(TIP, rect, |ui| {
+            ui.canvas.fill(rect, 7.0, 0x36465c);
+            ui.canvas.text(Rect::new(rect.x + 10.0, rect.y, rect.w - 18.0, rect.h), text, 13.0, false, FG);
+        });
+    }
+}

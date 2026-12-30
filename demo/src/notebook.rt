@@ -1,0 +1,85 @@
+use egui::{Rect, Ui, Window};
+
+const NAMES: [&str; 4] = ["Inbox", "Ideas", "Draft", "Later"];
+
+pub(crate) struct Notebook {
+    pub window: Window,
+    width: u32,
+    selected: u32,
+    notes: [String; 4],
+}
+
+impl Notebook {
+    pub fn new() -> Self {
+        let mut window = Window::new(17, Rect::new(70.0, 120.0, 600.0, 400.0));
+        window.open = false;
+        window.min_width = 370.0;
+        window.min_height = 254.0;
+        Self {
+            window,
+            width: 128,
+            selected: 0,
+            notes: [String::new(), String::new(), String::new(), String::new()],
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let selected = &mut self.selected;
+        let notes = &mut self.notes;
+        let width = &mut self.width;
+        self.window.show(ui, "Notebook", |ui| {
+            ui.horizontal(30.0, |ui| {
+                ui.menu_button("Copy  ▾", 156.0, 84.0, |ui| {
+                    if ui.button("Current note").clicked() {
+                        ui.copied.push_str(&notes[*selected as usize]);
+                        ui.close_popup();
+                    }
+                    if ui.button("All notes").clicked() {
+                        for (i, note) in notes.iter().enumerate() {
+                            if note.is_empty() {
+                                continue;
+                            }
+                            if !ui.copied.is_empty() {
+                                ui.copied.push_str("\n\n");
+                            }
+                            ui.copied.push_str(NAMES[i]);
+                            ui.copied.push('\n');
+                            ui.copied.push_str(note);
+                        }
+                        ui.close_popup();
+                    }
+                });
+                let help = ui.button("Help");
+                ui.tooltip(help, "Keyboard shortcuts and storage");
+                ui.popup(help, 302.0, 122.0, |ui| {
+                    ui.label("⌘Z to undo, ⇧⌘Z to redo");
+                    ui.label("Drag the divider to resize the list.");
+                    ui.label("Reset or quit clears all notes.");
+                });
+                ui.label("In memory only");
+            });
+            let divider = ui.split(width, 104, ui.available_height(), |ui, pane| {
+                if pane == 0 {
+                    let columns = if ui.available_width() >= 200.0 { 2 } else { 1 };
+                    ui.grid(columns, NAMES.len(), 30.0, |ui, i| {
+                        ui.selectable_value(selected, i as u32, NAMES[i]);
+                    });
+                } else {
+                    let i = *selected as usize;
+                    let note = &mut notes[i];
+                    ui.set_next_id(5000 + *selected);
+                    ui.text_edit_multiline(note, "Write a note…", ui.available_height() - 38.0);
+                    ui.columns(2, 30.0, |ui, i| {
+                        if i == 0 {
+                            ui.label(NAMES[*selected as usize]);
+                        } else {
+                            let count = note.split_whitespace().count();
+                            ui.label(&format!("{} {}", count, if count == 1 { "word" } else { "words" }));
+                        }
+                    });
+                }
+            });
+            ui.tooltip(divider, "Drag to resize, or use the arrow keys");
+        });
+    }
+}

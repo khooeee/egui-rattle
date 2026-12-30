@@ -1,0 +1,45 @@
+use crate::Rect;
+
+// AppKit uses UTF-16 units. Keep the editor in UTF-8 and round malformed
+// offsets down to a scalar boundary, even inside a surrogate pair.
+pub(crate) fn byte_at(s: &str, units: u32) -> usize {
+    let mut count = 0;
+    for (i, c) in s.char_indices() {
+        count += if c as u32 > 0xffff { 2 } else { 1 };
+        if count > units {
+            return i;
+        }
+    }
+    s.len()
+}
+
+pub(crate) fn utf16_len(s: &str) -> u32 {
+    let mut count = 0;
+    for c in s.chars() {
+        count += if c as u32 > 0xffff { 2 } else { 1 };
+    }
+    count
+}
+
+#[repr(C)]
+pub struct TextInput {
+    pub owner: u32,
+    pub start: u32,
+    pub end: u32,
+    pub marked_start: u32,
+    pub marked_end: u32,
+    pub caret: Rect,
+}
+
+impl TextInput {
+    pub fn empty() -> Self {
+        Self {
+            owner: 0,
+            start: 0,
+            end: 0,
+            marked_start: 0,
+            marked_end: 0,
+            caret: Rect::new(0.0, 0.0, 0.0, 0.0),
+        }
+    }
+}

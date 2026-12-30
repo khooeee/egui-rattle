@@ -1,6 +1,6 @@
 #import "../mac/Painter.h"
 #import "../mac/Snapshot.h"
-#import "../mac/Window.h"
+#import "../mac/Composition.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -39,12 +39,33 @@ static id<MTLTexture> render(int width, int height, int scale, void (^draw)(void
     return frame;
 }
 
+static void composition(void) {
+    EGComposition *c = [EGComposition new];
+    c.text = @"🙂cat";
+    c.selection = NSMakeRange(5, 0);
+    NSRange none = NSMakeRange(NSNotFound, 0);
+    EGEvent e = [c update:@"n" selection:NSMakeRange(1, 0) replacing:NSMakeRange(2, 3) marked:YES];
+    assert(e.kind == Mark && e.replace_at == 3 && e.replace_len == 3);
+    assert([c.text isEqual:@"🙂n"] && NSEqualRanges(c.mark, NSMakeRange(2, 1)));
+    e = [c update:@"🙂こ" selection:NSMakeRange(2, 1) replacing:c.mark marked:YES];
+    assert(e.replace_at == 0 && e.mark_at == 2 && e.mark_len == 1);
+    assert(NSEqualRanges(c.selection, NSMakeRange(4, 1)));
+    [c cancel];
+    assert([c.text isEqual:@"🙂cat"] && c.mark.location == NSNotFound);
+    [c update:@"ねこ" selection:none replacing:none marked:YES];
+    e = [c update:@"猫" selection:none replacing:none marked:NO];
+    assert(e.kind == Text && e.replace_at == 0 && [c.text isEqual:@"🙂猫"]);
+    assert(c.selection.location == 3 && !c.mark.length);
+    printf("Native composition passed\n");
+}
+
 void eg_test_metal(void *state, Frame frame) {
+    @autoreleasepool { composition(); }
     for (int scale=1; scale<=2; scale++) {
         @autoreleasepool {
             int w=160*scale, h=64*scale;
             id<MTLTexture> out = render(160, 64, scale, ^{
-                EGEvent e = {Paint, Left, 12.5, 7.25, -3.5, 1, 1023};
+                EGEvent e = {Paint, Left, 12.5, 7.25, -3.5, 1, 1023, 2, 3, 4, 5};
                 frame(state, e, 160, 64, "Rattle", 6);
             });
             uint8_t pixels[128][320][4];

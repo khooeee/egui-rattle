@@ -23,14 +23,21 @@ impl Layout {
 
 pub struct Ui {
     pub canvas: Canvas,
+    screen: Rect,
+    pub time_ms: u32,
+    pub url: String,
+    pub repaint: bool,
     pub(crate) input: Input,
+    pub(crate) overlays: crate::overlay::Overlays,
     layout: Layout,
     next: u32,
     pub enabled: bool,
     measure: fn(&str, f32, bool) -> f32,
     pub text_input: String,
     pub copied: String,
-    pub(crate) editor: crate::edit::Editor,
+    pub(crate) editors: Vec<crate::document::Editor>,
+    pub ime: crate::TextInput,
+    pub ime_text: String,
     pub(crate) scroll_grab: f32,
     pub(crate) lower_handle: bool,
     pub(crate) drag_origin: f32,
@@ -41,7 +48,12 @@ impl Ui {
         let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
         Self {
             canvas: Canvas::new(empty),
+            screen: empty,
+            time_ms: 0,
+            url: String::new(),
+            repaint: false,
             input: Input::new(),
+            overlays: crate::overlay::Overlays::new(),
             layout: Layout::new(empty, false),
             scroll_grab: 0.0,
             lower_handle: false,
@@ -49,23 +61,38 @@ impl Ui {
             next: 1,
             enabled: true,
             measure,
-            editor: crate::edit::Editor::new(),
+            editors: Vec::new(),
+            ime: crate::TextInput::empty(),
+            ime_text: String::new(),
             copied: String::new(),
             text_input: String::new(),
         }
     }
 
     pub fn begin(&mut self, screen: Rect, event: Event, text: &str) {
-        self.input.begin(event);
+        self.screen = screen;
+        self.time_ms = event.time_ms;
+        self.url.clear();
+        self.repaint = false;
+        self.start_input(event);
         self.layout = Layout::new(screen, false);
         self.canvas.shapes.clear();
         self.canvas.clip = screen;
         self.canvas.opacity = 1.0;
         self.enabled = true;
         self.next = 1;
+        self.ime = crate::TextInput::empty();
+        self.ime_text.clear();
         self.copied.clear();
         self.text_input.clear();
         self.text_input.push_str(text);
+    }
+
+    pub fn screen(&self) -> Rect {
+        self.screen
+    }
+    pub fn request_repaint(&mut self) {
+        self.repaint = true;
     }
 
     pub fn event(&self) -> Event {
@@ -73,6 +100,10 @@ impl Ui {
     }
     pub fn measure(&self, text: &str, size: f32, bold: bool) -> f32 {
         (self.measure)(text, size, bold)
+    }
+
+    pub fn available_height(&self) -> f32 {
+        (self.layout.region.y + self.layout.region.h - self.layout.y).max(0.0)
     }
 
     pub fn available_width(&self) -> f32 {
@@ -84,9 +115,21 @@ impl Ui {
         self.next = id.max(1);
     }
 
-    pub fn interact(&mut self, rect: Rect) -> Response {
+    pub(crate) fn next_id(&mut self) -> u32 {
         let id = self.next;
         self.next = self.next.wrapping_add(1).max(1);
+        id
+    }
+
+    pub(crate) fn with_id(&mut self, seed: u32, index: u32, content: impl FnOnce(&mut Ui)) {
+        let parent = self.next;
+        self.next = (seed.wrapping_mul(0x9e3779b1) ^ index.wrapping_mul(0x85ebca77)).max(1);
+        content(self);
+        self.next = parent;
+    }
+
+    pub fn interact(&mut self, rect: Rect) -> Response {
+        let id = self.next_id();
         self.input.interact(id, rect, self.canvas.clip, self.enabled)
     }
 

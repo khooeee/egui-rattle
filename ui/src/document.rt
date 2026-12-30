@@ -1,0 +1,174 @@
+use crate::ime::byte_at;
+use crate::input::*;
+
+// Store the edited range, not a copy of the entire document per keystroke.
+struct Change {
+    at: usize,
+    before: String,
+    after: String,
+    cursor: usize,
+    anchor: usize,
+}
+
+pub(crate) struct Editor {
+    pub id: u32,
+    pub cursor: usize,
+    pub anchor: usize,
+    pub x: f32,
+    pub y: f32,
+    pub marked: String,
+    pub marked_selection: (usize, usize),
+    last: String,
+    undo: Vec<Change>,
+    redo: Vec<Change>,
+}
+
+impl Editor {
+    pub fn new(id: u32, text: &str) -> Self {
+        Self {
+            id,
+            cursor: text.len(),
+            anchor: text.len(),
+            x: 0.0,
+            y: 0.0,
+            marked: String::new(),
+            marked_selection: (0, 0),
+            last: String::from(text),
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
+    pub fn sync(&mut self, text: &str) {
+        // An app can replace the string at any time, including after Reset.
+        if self.last != text {
+            *self = Self::new(self.id, text);
+        }
+    }
+
+    pub fn place(&mut self, index: usize, extend: bool) {
+        self.cursor = index;
+        if !extend {
+            self.anchor = index;
+        }
+    }
+
+    fn replace(&mut self, text: &mut String, a: usize, b: usize, insert: &str) -> bool {
+        if &text[a..b] == insert {
+            self.place(a + insert.len(), false);
+            return false;
+        }
+        if self.undo.len() == 100 {
+            self.undo.remove(0);
+        }
+        self.undo.push(Change {
+            at: a,
+            before: String::from(&text[a..b]),
+            after: String::from(insert),
+            cursor: self.cursor,
+            anchor: self.anchor,
+        });
+        self.redo.clear();
+        text.replace_range(a..b, insert);
+        self.last.replace_range(a..b, insert);
+        self.place(a + insert.len(), false);
+        true
+    }
+
+    fn history(&mut self, text: &mut String, redo: bool) -> bool {
+        let step = if redo { self.redo.pop() } else { self.undo.pop() };
+        if let Some(change) = step {
+            let (old, new) =
+                if redo { (&change.before, &change.after) } else { (&change.after, &change.before) };
+            let end = change.at + old.len();
+            text.replace_range(change.at..end, new);
+            self.last.replace_range(change.at..end, new);
+            if redo {
+                self.place(change.at + new.len(), false);
+                self.undo.push(change);
+            } else {
+                self.cursor = change.cursor;
+                self.anchor = change.anchor;
+                self.redo.push(change);
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn edit(
+        &mut self,
+        text: &mut String,
+        event: Event,
+        input: &str,
+        multi: bool,
+        copied: &mut String,
+    ) -> bool {
+        if event.kind == MARK || event.kind == TEXT {
+            if event.replace_at != 0 {
+                let start = event.replace_at - 1;
+                self.anchor = byte_at(text, start);
+                self.cursor = byte_at(text, start.saturating_add(event.replace_len));
+            }
+            let insert: String = input
+                .replace("\r\n", "\n")
+                .replace('\r', "\n")
+                .chars()
+                .filter(|c| !c.is_control() || (multi && *c == '\n'))
+                .collect();
+            if event.kind == MARK {
+                self.marked_selection = (
+                    byte_at(&insert, event.mark_at),
+                    byte_at(&insert, event.mark_at.saturating_add(event.mark_len)),
+                );
+                self.marked = insert;
+                return false;
+            }
+            self.marked.clear();
+            if insert.is_empty() && event.replace_at == 0 {
+                return false;
+            }
+            let (a, b) = rules::selection(self.cursor, self.anchor);
+            return self.replace(text, a, b, &insert);
+        }
+        if event.kind != KEY {
+            return false;
+        }
+        self.marked.clear();
+        let (a, b) = rules::selection(self.cursor, self.anchor);
+        let extend = event.modifiers != 0;
+        let prev = text[..self.cursor].char_indices().last().map(|p| p.0).unwrap_or(0);
+        let next = self.cursor + text[self.cursor..].chars().next().map(|c| c.len_utf8()).unwrap_or(0);
+        if event.key == COPY || event.key == CUT {
+            copied.push_str(&text[a..b]);
+        }
+        match event.key {
+            UNDO | REDO => return self.history(text, event.key == REDO),
+            ENTER if multi => return self.replace(text, a, b, "\n"),
+            LEFT => self.place(if !extend && a != b { a } else { prev }, extend),
+            RIGHT => self.place(if !extend && a != b { b } else { next }, extend),
+            HOME => self.place(line_start(text, self.cursor), extend),
+            END => self.place(line_end(text, self.cursor), extend),
+            SELECT_ALL => {
+                self.anchor = 0;
+                self.cursor = text.len();
+            }
+            BACKSPACE | DELETE | CUT => {
+                let start = if a == b && event.key == BACKSPACE { prev } else { a };
+                let end = if a == b && event.key == DELETE { next } else { b };
+                return self.replace(text, start, end, "");
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
+pub(crate) fn line_start(text: &str, at: usize) -> usize {
+    text[..at].rfind('\n').map(|i| i + 1).unwrap_or(0)
+}
+
+pub(crate) fn line_end(text: &str, at: usize) -> usize {
+    text[at..].find('\n').map(|i| i + at).unwrap_or(text.len())
+}
