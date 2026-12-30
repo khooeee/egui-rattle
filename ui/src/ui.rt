@@ -28,6 +28,7 @@ pub struct Ui {
     pub url: String,
     pub repaint: bool,
     pub(crate) input: Input,
+    pub(crate) overlays: crate::overlay::Overlays,
     layout: Layout,
     next: u32,
     pub enabled: bool,
@@ -50,6 +51,7 @@ impl Ui {
             url: String::new(),
             repaint: false,
             input: Input::new(),
+            overlays: crate::overlay::Overlays::new(),
             layout: Layout::new(empty, false),
             scroll_grab: 0.0,
             lower_handle: false,
@@ -68,7 +70,7 @@ impl Ui {
         self.time_ms = event.time_ms;
         self.url.clear();
         self.repaint = false;
-        self.input.begin(event);
+        self.start_input(event);
         self.layout = Layout::new(screen, false);
         self.canvas.shapes.clear();
         self.canvas.clip = screen;

@@ -3,11 +3,14 @@
 mod edit;
 pub mod input;
 mod layout;
+mod overlay;
 mod paint;
 mod scroll;
 mod slider;
 mod ui;
 mod widgets;
+mod window;
 pub use input::{Event, Response};
 pub use paint::{Canvas, Draw, Rect, Shape};
 pub use ui::{ACCENT, BASE, FG, LINE, MUTED, Ui};
+pub use window::Window;

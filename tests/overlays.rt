@@ -1,0 +1,115 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, Rect, Shape, Ui, Window};
+
+fn menu(ui: &mut Ui, e: Event) -> (bool, bool) {
+    ui.begin(screen(), e, "");
+    let mut item = false;
+    ui.menu_button("Menu", 130.0, 50.0, |ui| {
+        if ui.button("Open").clicked() {
+            item = true;
+            ui.close_popup();
+        }
+    });
+    let below = ui.button("Underlying").clicked();
+    ui.end();
+    (item, below)
+}
+
+fn text(ui: &Ui, label: &str) -> bool {
+    ui.canvas.shapes.iter().any(|s| match s {
+        Shape::Text(_, s, _, _) => s == label,
+        _ => false,
+    })
+}
+
+fn click(ui: &mut Ui, x: f32, y: f32) -> (bool, bool) {
+    menu(ui, Event::at(DOWN, x, y));
+    menu(ui, Event::at(UP, x, y))
+}
+
+fn popups() {
+    let mut ui = Ui::new(width);
+    menu(&mut ui, Event::at(PAINT, 0.0, 0.0));
+    click(&mut ui, 15.0, 10.0);
+    assert!(text(&ui, "Open"));
+    assert_eq!(click(&mut ui, 25.0, 50.0), (true, false));
+    menu(&mut ui, Event::at(PAINT, 0.0, 0.0));
+    click(&mut ui, 15.0, 10.0);
+    click(&mut ui, 240.0, 160.0);
+    assert!(!text(&ui, "Open"));
+    click(&mut ui, 15.0, 10.0);
+    let mut key = Event::at(KEY, 0.0, 0.0);
+    key.key = ESCAPE;
+    menu(&mut ui, key);
+    assert!(!text(&ui, "Open"));
+    key.key = ENTER;
+    menu(&mut ui, key);
+    assert!(text(&ui, "Open"));
+    key.key = TAB;
+    menu(&mut ui, key);
+    key.key = ENTER;
+    assert!(menu(&mut ui, key).0);
+}
+
+fn windows() {
+    let mut ui = Ui::new(width);
+    let mut a = Window::new(1, Rect::new(0.0, 0.0, 260.0, 160.0));
+    let mut b = Window::new(2, Rect::new(100.0, 20.0, 220.0, 120.0));
+    let mut hits = 0;
+    let mut draw = |kind, x, y| {
+        ui.begin(screen(), Event::at(kind, x, y), "");
+        a.show(&mut ui, "A", |ui| {
+            if ui.button("One").clicked() {
+                hits += 1;
+            }
+        });
+        b.show(&mut ui, "B", |ui| {
+            if ui.button("Two").clicked() {
+                hits += 10;
+            }
+        });
+        ui.end();
+    };
+    draw(PAINT, 0.0, 0.0);
+    draw(DOWN, 130.0, 74.0);
+    draw(UP, 130.0, 74.0);
+    draw(DOWN, 25.0, 55.0);
+    draw(UP, 25.0, 55.0);
+    // A has been raised over B. Its empty background blocks the second button.
+    draw(DOWN, 130.0, 74.0);
+    draw(UP, 130.0, 74.0);
+    draw(DOWN, 254.0, 154.0);
+    draw(MOVE, 214.0, 124.0);
+    draw(UP, 214.0, 124.0);
+    draw(DOWN, 10.0, 10.0);
+    draw(MOVE, 500.0, 500.0);
+    draw(UP, 500.0, 500.0);
+    assert_eq!(a.rect.w, 220.0);
+    assert_eq!(a.rect.h, 130.0);
+    assert_eq!(a.rect.x, 180.0);
+    assert_eq!(a.rect.y, 170.0);
+    assert_eq!(hits, 11);
+    for k in [DOWN, UP] {
+        ui.begin(screen(), Event::at(k, 384.0, 185.0), "");
+        a.show(&mut ui, "A", |_| {});
+        ui.end();
+    }
+    assert!(!a.open);
+}
+
+pub fn run() {
+    popups();
+    windows();
+    let mut ui = Ui::new(width);
+    for time in [0, 10, 300, 420] {
+        let mut event = Event::at(PAINT, 25.0, 15.0);
+        event.time_ms = time;
+        ui.begin(screen(), event, "");
+        let r = ui.button("Help");
+        ui.tooltip(r, "More info");
+        ui.end();
+        assert_eq!(text(&ui, "More info"), time == 420);
+    }
+    println!("Menus, tooltips and windows passed");
+}

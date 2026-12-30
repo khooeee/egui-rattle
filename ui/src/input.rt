@@ -63,13 +63,16 @@ impl Response {
     }
 }
 
-struct Hit {
+pub(crate) struct Hit {
+    pub layer: u32,
     id: u32,
     rect: Rect,
 }
 
 pub(crate) struct Input {
-    hits: Vec<Hit>,
+    pub hits: Vec<Hit>,
+    pub layer: u32,
+    pub hover_layer: u32,
     pub event: Event,
     pub focus: u32,
     pub active: u32,
@@ -87,6 +90,8 @@ impl Input {
     pub fn new() -> Self {
         Self {
             hits: Vec::new(),
+            layer: 0,
+            hover_layer: 0,
             event: Event::at(PAINT, -1.0, -1.0),
             focus: 0,
             active: 0,
@@ -102,6 +107,7 @@ impl Input {
     }
 
     fn advance_focus(&mut self, backwards: bool) {
+        self.hits.retain(|hit| hit.id != 0);
         let n = self.hits.len();
         if n == 0 {
             self.focus = 0;
@@ -127,11 +133,13 @@ impl Input {
             self.y = event.y;
         }
         self.hover = 0;
+        self.hover_layer = 0;
         let mut focus_exists = false;
         let mut active_exists = false;
         for hit in &self.hits {
             if hit.rect.contains(self.x, self.y) {
                 self.hover = hit.id;
+                self.hover_layer = hit.layer;
             }
             if hit.id == self.focus {
                 focus_exists = true;
@@ -183,11 +191,17 @@ impl Input {
         self.hits.clear();
     }
 
+    // A blank part of an overlay shields the widgets beneath it without
+    // adding a stop to the keyboard focus order.
+    pub fn cover(&mut self, rect: Rect) {
+        self.hits.push(Hit { id: 0, rect, layer: self.layer });
+    }
+
     pub fn interact(&mut self, id: u32, rect: Rect, clip: Rect, enabled: bool) -> Response {
         let visible = rect.intersect(clip);
         let live = enabled && visible.w > 0.0 && visible.h > 0.0;
         if live {
-            self.hits.push(Hit { id, rect: visible });
+            self.hits.push(Hit { id, rect: visible, layer: self.layer });
         }
         let (clicked, pending) = rules::dispatch(self.click, id, live);
         self.click = pending;

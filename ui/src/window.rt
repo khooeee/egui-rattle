@@ -1,0 +1,77 @@
+use crate::input::{DOWN, MOVE};
+use crate::overlay::fit;
+use crate::{ACCENT, BASE, FG, LINE, Rect, Ui};
+
+// A floating panel inside the host window. Keep this value in app state.
+// IDs must be stable and unique among visible windows.
+pub struct Window {
+    id: u32,
+    pub open: bool,
+    pub rect: Rect,
+    handle: u32,
+    resize: bool,
+    dx: f32,
+    dy: f32,
+}
+
+impl Window {
+    pub fn new(id: u32, rect: Rect) -> Self {
+        Self { id, rect, open: true, handle: 0, resize: false, dx: 0.0, dy: 0.0 }
+    }
+
+    fn position(&mut self, ui: &Ui) {
+        let screen = ui.screen();
+        let event = ui.event();
+        let r = &mut self.rect;
+        if self.handle != 0 && self.handle == ui.input.active && event.kind == MOVE {
+            if self.resize {
+                r.w = (event.x - self.dx).min(screen.x + screen.w - r.x);
+                r.h = (event.y - self.dy).min(screen.y + screen.h - r.y);
+            } else {
+                r.x = event.x - self.dx;
+                r.y = event.y - self.dy;
+            }
+        }
+        r.w = r.w.max(156.0);
+        r.h = r.h.max(94.0);
+        *r = fit(*r, screen);
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
+        if !self.open {
+            return;
+        }
+        self.position(ui);
+        let r = self.rect;
+        ui.floating(self.id, r, |ui| {
+            ui.input.cover(r);
+            let title_bar = Rect::new(r.x, r.y, r.w - 34.0, 34.0);
+            let drag = ui.interact(title_bar);
+            let close = ui.interact(Rect::new(r.x + r.w - 34.0, r.y, 34.0, 34.0));
+            let grip = ui.interact(Rect::new(r.x + r.w - 18.0, r.y + r.h - 18.0, 18.0, 18.0));
+            if close.clicked() {
+                self.open = false;
+                return;
+            }
+            if ui.event().kind == DOWN && (drag.held || grip.held) {
+                self.resize = grip.held;
+                self.handle = if self.resize { grip.id } else { drag.id };
+                self.dx = ui.event().x - if self.resize { r.w } else { r.x };
+                self.dy = ui.event().y - if self.resize { r.h } else { r.y };
+            }
+            ui.canvas.fill(r, 10.0, 0x161e2a);
+            ui.canvas.fill(Rect::new(r.x, r.y, r.w, 34.0), 8.0, BASE);
+            ui.canvas.stroke(r, 10.0, if drag.held || grip.held { ACCENT } else { LINE }, 1.0);
+            ui.canvas.text(Rect::new(r.x + 12.0, r.y, r.w - 48.0, 34.0), title, 14.0, true, FG);
+            ui.canvas.text(
+                close.rect.inset(8.0),
+                "×",
+                18.0,
+                true,
+                if close.hovered || close.focused { ACCENT } else { FG },
+            );
+            ui.canvas.text(grip.rect, "◢", 12.0, false, if grip.hovered { ACCENT } else { LINE });
+            ui.panel(Rect::new(r.x + 12.0, r.y + 44.0, r.w - 24.0, r.h - 62.0), body);
+        });
+    }
+}
