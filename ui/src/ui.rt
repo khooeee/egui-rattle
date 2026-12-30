@@ -41,6 +41,7 @@ pub struct Ui {
     pub(crate) editors: Vec<crate::document::Editor>,
     pub ime: crate::TextInput,
     pub ime_text: String,
+    pub(crate) wheel: crate::scroll_state::Wheel,
     pub(crate) scroll_grab: f32,
     pub(crate) lower_handle: bool,
     pub(crate) drag: Option<u32>,
@@ -61,6 +62,7 @@ impl Ui {
             input: Input::new(),
             overlays: crate::overlay::Overlays::new(),
             layout: Layout::new(empty, false),
+            wheel: crate::scroll_state::Wheel::new(),
             scroll_grab: 0.0,
             lower_handle: false,
             drag_origin: 0.0,
@@ -85,6 +87,7 @@ impl Ui {
         self.url.clear();
         self.repaint = false;
         self.start_input(event);
+        self.wheel.begin(self.input.event, self.input.hover_layer);
         self.layout = Layout::new(screen, false);
         self.canvas.shapes.clear();
         self.canvas.clip = screen;

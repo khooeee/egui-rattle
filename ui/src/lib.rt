@@ -19,6 +19,8 @@ mod layout;
 mod overlay;
 mod paint;
 mod scroll;
+mod scroll_state;
+pub use scroll_state::Scroll;
 mod slider;
 pub mod text;
 mod ui;

@@ -1,0 +1,58 @@
+use crate::{screen, width};
+use egui::input::*;
+use egui::{Event, Rect, Scroll, Ui};
+
+fn wheel(delta: f32) -> Event {
+    let mut e = Event::at(WHEEL, 40.0, 45.0);
+    e.delta = delta;
+    e
+}
+
+pub fn run() {
+    let mut ui = Ui::new(width);
+    let mut outer = 0.0;
+    let mut inner = 0.0;
+    let mut frame = |e: Event| {
+        ui.begin(screen(), e, "");
+        ui.scroll_area(screen(), 500, &mut outer, |ui| {
+            let area = ui.allocate(160.0, 100.0);
+            ui.scroll_area(area, 160, &mut inner, |ui| ui.label("nested"));
+        });
+        ui.end();
+        (outer, inner)
+    };
+    frame(Event::at(PAINT, 0.0, 0.0));
+    assert_eq!(frame(wheel(45.0)), (0.0, 45.0));
+    assert_eq!(frame(wheel(30.0)), (0.0, 60.0));
+    assert_eq!(frame(wheel(30.0)), (30.0, 60.0));
+    assert_eq!(frame(wheel(-60.0)), (30.0, 0.0));
+    assert_eq!(frame(wheel(-15.0)), (15.0, 0.0));
+
+    let mut editor = String::from("a\nb\nc\nd\ne");
+    outer = 0.0;
+    for (delta, expected) in [(0.0, 0.0), (40.0, 0.0), (35.0, 35.0)] {
+        ui.begin(screen(), wheel(delta), "");
+        ui.scroll_area(screen(), 500, &mut outer, |ui| {
+            ui.text_edit_multiline(&mut editor, "Log", 72.0);
+        });
+        ui.end();
+        assert_eq!(outer, expected);
+    }
+
+    let mut scroll = Scroll::new();
+    scroll.follow_end = true;
+    for (content, delta, expect) in
+        [(240, 0.0, 140.0), (300, 0.0, 200.0), (300, -25.0, 175.0), (500, 0.0, 175.0)]
+    {
+        ui.begin(screen(), wheel(delta), "");
+        scroll.show(&mut ui, Rect::new(0.0, 0.0, 160.0, 100.0), content, |_| {});
+        ui.end();
+        assert_eq!(scroll.offset, expect);
+    }
+    assert!(!scroll.at_end());
+    scroll.to(250.0, 20.0, 0.5);
+    ui.begin(screen(), Event::at(PAINT, 0.0, 0.0), "");
+    scroll.show(&mut ui, screen(), 500, |_| {});
+    assert_eq!(scroll.offset, 110.0);
+    println!("Nested scrolling, editor wheel capture, targets and tail following passed");
+}

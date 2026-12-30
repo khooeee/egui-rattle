@@ -7,30 +7,41 @@ impl Ui {
     pub fn scroll_area(&mut self, area: Rect, content: u32, offset: &mut f32, body: impl FnOnce(&mut Ui)) {
         let limit = rules::scroll_limit(content, area.h as u32) as f32;
         let event = self.event();
-        if self.wheel_over(area) {
-            *offset += event.delta;
-        }
         let track = Rect::new(area.x + area.w - 12.0, area.y, 12.0, area.h);
         let thumb = (area.h * area.h / (content.max(1) as f32)).max(28.0).min(area.h);
         let travel = (area.h - thumb).max(1.0);
         let response = self.interact(if limit > 0.0 { track } else { Rect::new(0.0, 0.0, 0.0, 0.0) });
+        if self.scroll_wheel(response.id, area) {
+            *offset += event.delta;
+        }
         if limit > 0.0 {
+            self.describe(
+                response,
+                crate::access::SLIDER,
+                "Scroll position",
+                &format!("{:.0}%", *offset * 100.0 / limit),
+            );
             if response.held && event.kind == DOWN {
                 let local = event.y - area.y - *offset / limit * travel;
                 self.scroll_grab = if local >= 0.0 && local <= thumb { local } else { thumb / 2.0 };
             }
-            if response.held && (event.kind == DOWN || event.kind == MOVE) {
+            if (response.held && (event.kind == DOWN || event.kind == MOVE))
+                || self.input.released == response.id
+            {
                 *offset = (event.y - area.y - self.scroll_grab) / travel * limit;
             }
             match self.key(response) {
-                UP_KEY => *offset -= 24.0,
-                DOWN_KEY => *offset += 24.0,
+                PAGE_UP => *offset -= area.h,
+                PAGE_DOWN => *offset += area.h,
+                UP_KEY | LEFT => *offset -= 24.0,
+                DOWN_KEY | RIGHT => *offset += 24.0,
                 HOME => *offset = 0.0,
                 END => *offset = limit,
                 _ => {}
             }
         }
         *offset = offset.max(0.0).min(limit);
+        self.scroll_target(response.id, area, *offset > 0.0, *offset < limit);
         let clip = self.canvas.clip;
         self.canvas.clip = clip.intersect(area);
         self.panel(Rect::new(area.x, area.y - *offset, area.w - 14.0, content as f32), body);

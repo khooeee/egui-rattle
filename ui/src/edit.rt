@@ -98,7 +98,7 @@ impl Ui {
         if !r.focused || event.kind == DOWN {
             ed.marked.clear();
         }
-        if options.multiline && self.wheel_over(rect) {
+        if options.multiline && self.scroll_wheel(r.id, rect) {
             ed.y += event.delta;
             ed.x += event.delta_x;
         }
@@ -128,6 +128,10 @@ impl Ui {
         self.canvas.clip = clip.intersect(area);
         self.paint_editor(&mut ed, text, hint, area, r, options);
         self.canvas.clip = clip;
+        if options.multiline {
+            let full_height = ed.rows.lines.len() as f32 * crate::motion::LINE_HEIGHT;
+            self.scroll_target(r.id, rect, ed.y > 0.0, ed.y + area.h < full_height);
+        }
         if self.editors.len() >= 64 {
             self.editors.remove(0);
         }

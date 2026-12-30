@@ -10,6 +10,7 @@ mod gallery;
 mod layout;
 mod navigation;
 mod overlays;
+mod scrolling;
 mod unicode;
 mod widgets;
 
@@ -144,6 +145,7 @@ fn main() {
     widgets::run();
     gallery::run();
     layout::run();
+    scrolling::run();
     overlays::run();
     clicks();
     one_delivery();
