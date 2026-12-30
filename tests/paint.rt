@@ -10,7 +10,7 @@ unsafe extern "C" {
 // Exercise the window's C callback signature and the actual drawing bridge
 // against an offscreen texture. AppKit never creates a window here.
 extern "C" fn paint(state: *mut u32, e: Event, w: f32, h: f32, data: *const u8, n: usize) {
-    assert!(e.kind == PAINT && e.key == LEFT && e.modifiers == 1 && e.time_ms == 1023);
+    assert!(e.kind == PAINT && e.viewport == 71 && e.key == LEFT && e.modifiers == 1 && e.time_ms == 1023);
     assert!(e.x == 12.5 && e.y == 7.25 && e.delta == -3.5);
     assert!(e.replace_at == 2 && e.replace_len == 3 && e.mark_at == 4 && e.mark_len == 5);
     assert!(w == 160.0 && h == 64.0);

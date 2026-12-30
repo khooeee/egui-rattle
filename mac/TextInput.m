@@ -70,8 +70,8 @@ static NSString *plain(id text) {
 
 // Only synchronize after draining the queued events. Replaying intermediate
 // frames here would overwrite newer text already supplied by the input method.
-void eg_text_input(const EGTextInput *state, const uint8_t *bytes, size_t len) {
-    EGView *view = (EGView *)NSApp.keyWindow.contentView;
+void eg_text_input(uint32_t identifier, const EGTextInput *state, const uint8_t *bytes, size_t len) {
+    EGView *view = EGViewport(identifier);
     if (![view isKindOfClass:EGView.class]) return;
     EGComposition *c = view.composition;
     if (c.mark.length && state->marked_start == state->marked_end) {

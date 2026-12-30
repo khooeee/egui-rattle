@@ -75,7 +75,7 @@ void eg_test_metal(void *state, Frame frame) {
         @autoreleasepool {
             int w=160*scale, h=64*scale;
             id<MTLTexture> out = render(160, 64, scale, ^{
-                EGEvent e = {Paint, Left, 12.5, 7.25, -3.5, 1, 1023, 2, 3, 4, 5};
+                EGEvent e = {Paint, 71, Left, 12.5, 7.25, -3.5, 1, 1023, 2, 3, 4, 5};
                 frame(state, e, 160, 64, "Rattle", 6);
             });
             uint8_t pixels[128][320][4];

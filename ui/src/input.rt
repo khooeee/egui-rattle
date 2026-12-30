@@ -9,6 +9,7 @@ pub const KEY: u32 = 5;
 pub const TEXT: u32 = 6;
 pub const BLUR: u32 = 7;
 pub const MARK: u32 = 8;
+pub const VIEWPORT_CLOSED: u32 = 9;
 
 pub const BACKSPACE: u32 = 1;
 pub const DELETE: u32 = 2;
@@ -32,6 +33,7 @@ pub const REDO: u32 = 17;
 #[repr(C)]
 pub struct Event {
     pub kind: u32,
+    pub viewport: u32,
     pub key: u32,
     pub x: f32,
     pub y: f32,
@@ -49,6 +51,7 @@ impl Event {
     pub fn at(kind: u32, x: f32, y: f32) -> Self {
         Self {
             kind,
+            viewport: 0,
             key: 0,
             x,
             y,
