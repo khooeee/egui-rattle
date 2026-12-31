@@ -27,7 +27,7 @@ case "$target" in
     test-native)
         source=tests/native/main.rt
         bridge=$window
-        for part in Script Driver Quiet Controls TextChecks WindowChecks Pages; do
+        for part in Script Driver Quiet Controls KeyboardChecks TextChecks WindowChecks Pages; do
             bridge+=" ../tests/native/$part.m"
         done ;;
     tests)      source=tests/main.rt;   bridge='' ;;

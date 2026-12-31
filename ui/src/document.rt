@@ -163,7 +163,9 @@ impl Editor {
             };
             return self.replace(text, a, b, options.fitting(&insert, &kept));
         }
-        if event.kind != KEY {
+        // Key zero only reports modifiers. Releasing Option after a dead key
+        // must not drop the accent that waits for its letter.
+        if event.kind != KEY || event.key == 0 {
             return false;
         }
         self.marked.clear();

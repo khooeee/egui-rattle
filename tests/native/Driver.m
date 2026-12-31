@@ -103,19 +103,37 @@ void press(uint16_t code, NSString *characters, NSEventModifierFlags flags) {
     }
 }
 
+static NSEvent *keyboard(uint16_t code, BOOL down, CGEventFlags flags) {
+    CGEventRef e = CGEventCreateKeyboardEvent(NULL, code, down);
+    CGEventSetFlags(e, flags);
+    NSEvent *event = [NSEvent eventWithCGEvent:e];
+    CFRelease(e);
+    return event;
+}
+
 // A key as the keyboard sends it. Unlike the events above, macOS looks up its
-// letter and passes it on in a string that it soon empties.
+// letter and passes it on in a string that it soon empties. Needs an active
+// input context.
 void strike(uint16_t code) {
+    [EGViewport(0) keyDown:keyboard(code, YES, 0)];
+    [EGViewport(0) keyUp:keyboard(code, NO, 0)];
+    settle();
+}
+
+// Option-E waits for the letter under the accent. Returns no if this
+// keyboard layout has something else on that key.
+BOOL strikeAccent(void) {
+    const uint16_t option = 58, e = 14;
+    NSEvent *press = keyboard(e, YES, kCGEventFlagMaskAlternate);
+    if (press.characters.length) return NO;
     EGView *view = EGViewport(0);
-    [view.inputContext activate];
-    for (int down = 1; down >= 0; down--) {
-        CGEventRef e = CGEventCreateKeyboardEvent(NULL, code, down);
-        CGEventSetFlags(e, 0);
-        if (down) [view keyDown:[NSEvent eventWithCGEvent:e]];
-        else [view keyUp:[NSEvent eventWithCGEvent:e]];
-        CFRelease(e);
-    }
-    [view.inputContext deactivate];
+    [view flagsChanged:keyboard(option, YES, kCGEventFlagMaskAlternate)];
+    [view keyDown:press];
+    settle();
+    [view keyUp:keyboard(e, NO, kCGEventFlagMaskAlternate)];
+    [view flagsChanged:keyboard(option, NO, 0)];
+    settle();
+    return YES;
 }
 
 // Committed text arrives this way from every keyboard and input method. The
