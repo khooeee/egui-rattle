@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-The first version. It follows egui 0.38.1 and runs on Rattle MPE 2026.12.23.3.
+The first version. It follows egui 0.38.1 and runs on Rattle MPE 2026.12.23.3 and 2026.12.30.
 
 - All 30 egui demos and 11 diagnostic screens, and four more pages for appearance, extra widgets, files and an introduction.
 - Widgets, layout, floating windows, menus, dialogs, tables, docking and drag and drop.

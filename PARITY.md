@@ -94,5 +94,5 @@ The gallery has all 30 registered demos and 11 diagnostics. **About**, **Appeara
 
 **Not checked yet**
 
-- Using the gallery with VoiceOver by ear, a physical trackpad and the candidate window of an input method. The hidden test sends the same events, but nobody has tried them by hand.
+- Using the gallery with VoiceOver by ear and the candidate window of an input method. The hidden test sends the same events, but nobody has tried them by hand.
 - A drawing of your own needs `ui.describe` before VoiceOver can read it.
