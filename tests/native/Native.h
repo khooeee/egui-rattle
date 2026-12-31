@@ -29,12 +29,14 @@ void click(NSString *label);
 void wheel(CGFloat x, CGFloat y, int down);
 void press(uint16_t code, NSString *characters, NSEventModifierFlags flags);
 void strike(uint16_t code);
+BOOL strikeAccent(void);
 void type(NSString *text);
 void page(NSString *name);
 
 extern NSMutableOrderedSet<NSString *> *unnamed;
 void checkTree(NSString *where);
 void checkControls(void);
+void checkKeyboard(NSString *field);
 void checkText(void);
 void checkWindows(EGDesktop *desktop);
 void checkPages(void);

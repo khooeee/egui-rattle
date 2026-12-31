@@ -45,6 +45,8 @@ typedef void (*Frame)(void *, EGEvent, float, float, const char *, size_t);
 @property (nonatomic) CGPoint pointer;
 @property (nonatomic, strong) EGComposition *composition;
 @property (nonatomic) uint32_t editorID;
+// The key that an input method is working on.
+@property (nonatomic, strong) NSEvent *pressed;
 @property (nonatomic) NSRect caret;
 @property (nonatomic) uint32_t cursorKind;
 // The screenshot request in progress, and the last captured frame.

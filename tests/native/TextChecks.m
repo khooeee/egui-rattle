@@ -11,13 +11,7 @@ void checkText(void) {
     EGView *view = EGViewport(0);
     EGControl *field = control(FIELD);
     CHECK(field.focused && view.accessibilityFocusedUIElement == field, @"The field did not take the focus");
-    // Which letters these are depends on the keyboard layout.
-    strike(4);
-    strike(34);
-    settle();
-    CHECK([value(FIELD) length] == 2, @"Two typed letters gave \"%@\"", value(FIELD));
-    press(51, @"\x7f", 0);
-    press(51, @"\x7f", 0);
+    checkKeyboard(FIELD);
     type(@"Hello 🙂");
     CHECK([value(FIELD) isEqual:@"Hello 🙂"], @"Typed text is \"%@\"", value(FIELD));
     press(51, @"\x7f", 0);

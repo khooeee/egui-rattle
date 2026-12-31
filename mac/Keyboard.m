@@ -63,8 +63,8 @@ static uint32_t command(NSEvent *e) {
 - (void)keyUp:(NSEvent *)e { [self key:e down:NO]; }
 - (void)keyDown:(NSEvent *)e {
     BOOL chord = (e.modifierFlags & NSEventModifierFlagCommand) != 0;
+    self.pressed = e;
     if (self.hasMarkedText) {
-        if (e.keyCode == 53) { [self cancelComposition]; return; }
         if (!chord) {
             [self interpretKeyEvents:@[e]];
             return;
@@ -89,5 +89,12 @@ static uint32_t command(NSEvent *e) {
         if (!key || key == SpaceKey) { [self interpretKeyEvents:@[e]]; return; }
     }
     [self send:(EGEvent){.kind=Key, .key=key, .modifiers=EGModifiers(e)} text:nil];
+}
+// An input method that is done with its text leaves keys like Return and
+// Delete to the app.
+- (void)doCommandBySelector:(SEL)command {
+    uint32_t key = EGKeyCode(self.pressed.keyCode);
+    if (key) [self send:(EGEvent){.kind=Key, .key=key, .modifiers=EGModifiers(self.pressed)} text:nil];
+    else [super doCommandBySelector:command];
 }
 @end
