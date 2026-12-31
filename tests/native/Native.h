@@ -28,6 +28,7 @@ void point(NSEventType type, CGFloat x, CGFloat y, NSEventModifierFlags flags, N
 void click(NSString *label);
 void wheel(CGFloat x, CGFloat y, int down);
 void press(uint16_t code, NSString *characters, NSEventModifierFlags flags);
+void strike(uint16_t code);
 void type(NSString *text);
 void page(NSString *name);
 
