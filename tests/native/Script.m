@@ -10,6 +10,7 @@ void eg_test_native(void) {
             printf("Pointer, keyboard, menus, dialogs and accessible actions passed\n");
             checkText();
             printf("Typing, clipboard, composing and text selection passed\n");
+            checkAway(desktop);
             checkWindows(desktop);
             printf("Windows, files, gestures, screenshots and links passed\n");
         }

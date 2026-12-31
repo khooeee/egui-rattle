@@ -60,8 +60,14 @@ fn run_scale(scale: f32) {
     assert_eq!(b.app.pages.gallery.choice, 2);
     b.paint();
     b.click("Reset");
+    // The button keeps the focus, but does not show it in the background.
     b.send(Event::at(BLUR, -1.0, -1.0), "");
+    b.ui.window.focused = false;
     save(&mut b, "reset");
+    b.ui.window.focused = true;
+    let mut escape = Event::at(KEY, -1.0, -1.0);
+    escape.key = ESCAPE;
+    b.send(escape, "");
     b.screen = Rect::new(0.0, 0.0, 480.0, 360.0);
     save(&mut b, "compact");
     b.scroll(1600.0);

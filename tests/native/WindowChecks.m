@@ -16,6 +16,30 @@ static BOOL shows(NSString *part) {
     return NO;
 }
 
+static void leave(EGDesktop *desktop, BOOL away) {
+    EGView *view = EGViewport(0);
+    desktop.away = away;
+    if (away) [view windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:view.window]];
+    else [view windowDidBecomeKey:[NSNotification notificationWithName:NSWindowDidBecomeKeyNotification object:view.window]];
+    settle();
+}
+
+// Typing goes on in the same place after a visit to another app.
+void checkAway(EGDesktop *desktop) {
+    NSString *field = @"Filter demos";
+    [control(field) setAccessibilityValue:@""];
+    settle();
+    click(field);
+    type(@"tale");
+    press(123, @"\uF702", 0);
+    press(123, @"\uF702", 0);
+    leave(desktop, YES);
+    leave(desktop, NO);
+    CHECK(control(field).focused, @"The field lost the focus while another app was active");
+    type(@"b");
+    CHECK([value(field) isEqual:@"table"], @"Typing went on as \"%@\"", value(field));
+}
+
 void checkWindows(EGDesktop *desktop) {
     page(@"Extra Viewport");
     click(@"Keep on top");

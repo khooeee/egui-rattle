@@ -157,6 +157,7 @@ impl Ui {
             // Dismiss without pressing a control underneath the menu.
             if o.press(event.x, event.y) && event.kind == DOWN {
                 event.kind = BLUR;
+                self.input.focus = 0;
             }
         } else if event.kind == KEY && event.key == TAB && !o.open.is_empty() {
             let top = POPUP + o.open.len() as u32 - 1;

@@ -57,7 +57,7 @@ impl Ui {
             row: 0,
             rect,
             enabled: self.enabled,
-            focused: r.focused,
+            focused: self.enabled && r.id != 0 && r.id == self.input.focus,
             label: String::from(label),
             value: String::from(value),
             expanded: None,

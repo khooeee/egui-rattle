@@ -13,6 +13,8 @@ void EGFail(const char *file, int line, NSString *message);
 @property (nonatomic, strong) NSMutableArray<NSString *> *links;
 @property (nonatomic, strong) NSMutableArray<NSString *> *requests;
 @property (nonatomic, copy) void (^sheet)(NSModalResponse);
+// Another app is active.
+@property (nonatomic) BOOL away;
 @end
 EGDesktop *EGQuiet(void);
 
@@ -39,4 +41,5 @@ void checkControls(void);
 void checkKeyboard(NSString *field);
 void checkText(void);
 void checkWindows(EGDesktop *desktop);
+void checkAway(EGDesktop *desktop);
 void checkPages(void);
