@@ -103,9 +103,27 @@ void press(uint16_t code, NSString *characters, NSEventModifierFlags flags) {
     }
 }
 
-// Committed text arrives this way from every keyboard and input method.
+// A key as the keyboard sends it. Unlike the events above, macOS looks up its
+// letter and passes it on in a string that it soon empties.
+void strike(uint16_t code) {
+    EGView *view = EGViewport(0);
+    [view.inputContext activate];
+    for (int down = 1; down >= 0; down--) {
+        CGEventRef e = CGEventCreateKeyboardEvent(NULL, code, down);
+        CGEventSetFlags(e, 0);
+        if (down) [view keyDown:[NSEvent eventWithCGEvent:e]];
+        else [view keyUp:[NSEvent eventWithCGEvent:e]];
+        CFRelease(e);
+    }
+    [view.inputContext deactivate];
+}
+
+// Committed text arrives this way from every keyboard and input method. The
+// string is only valid during the call.
 void type(NSString *text) {
-    [EGViewport(0) insertText:text];
+    NSMutableString *passing = [text mutableCopy];
+    [EGViewport(0) insertText:passing];
+    passing.string = @"";
     settle();
 }
 

@@ -48,6 +48,8 @@
 // order and call Rattle on the main thread, outside AppKit event dispatch.
 - (void)send:(EGEvent)event text:(NSString *)text {
     event.viewport = self.viewport;
+    // AppKit reuses the string of a typed letter before this event is delivered.
+    text = [text copy];
     __weak EGView *weakView = self;
     [self.pending addObject:^{
         EGView *view = weakView;
