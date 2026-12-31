@@ -85,7 +85,9 @@ impl Ui {
         if r.focused && !opt.read_only {
             let x = x + rows.shift(self, s, rows.lines[i]);
             let caret = Rect::new(left + x.min(area.w + ed.x - 1.5), area.y + y - ed.y, 1.5, height);
-            self.canvas.fill(caret, 0.0, ACCENT);
+            if !self.input.background {
+                self.canvas.fill(caret, 0.0, ACCENT);
+            }
             if opt.password {
                 self.ime_text.push_str(&"•".repeat(utf16_len(s) as usize));
             } else {

@@ -79,9 +79,10 @@ fn clicks() {
     buttons(&mut ui, press);
     release.time_ms = 750;
     assert_eq!(buttons(&mut ui, release), 0);
-    buttons(&mut ui, Event::at(BLUR, 0.0, 0.0));
 
     let mut key = Event::at(KEY, 0.0, 0.0);
+    key.key = ESCAPE;
+    buttons(&mut ui, key);
     key.key = TAB;
     buttons(&mut ui, key);
     key.key = ENTER;

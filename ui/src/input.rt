@@ -28,6 +28,8 @@ pub(crate) struct Input {
     pub hover_layer: u32,
     pub event: Event,
     pub focus: u32,
+    // Another window or app is active. The focus stays, but does not show.
+    pub background: bool,
     pub active: u32,
     pub released: u32,
     pub hover: u32,
@@ -69,6 +71,7 @@ impl Input {
             hover_layer: 0,
             event: Event::at(PAINT, -1.0, -1.0),
             focus: 0,
+            background: false,
             active: 0,
             released: 0,
             hover: 0,
@@ -184,8 +187,11 @@ impl Input {
         if (event.kind == KEY && event.key == ENTER) || (event.kind == TEXT && event.key == SPACE) {
             self.click = self.focus;
         }
-        if event.kind == BLUR || (event.kind == KEY && event.key == ESCAPE) {
+        let escape = event.kind == KEY && event.key == ESCAPE;
+        if escape {
             self.focus = 0;
+        }
+        if escape || event.kind == BLUR {
             self.active = 0;
             self.aux = 0;
             self.hover = 0;
@@ -240,7 +246,7 @@ impl Input {
             clicked,
             hovered: live && self.hover == id,
             held: live && self.active == id,
-            focused: live && self.focus == id,
+            focused: live && self.focus == id && !(self.background && self.event.kind == PAINT),
             changed: false,
             over: visible.contains(self.x, self.y) && self.hover_layer == self.layer,
             highlighted: false,

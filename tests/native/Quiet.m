@@ -29,6 +29,7 @@ EGDesktop *EGQuiet(void) {
         return YES;
     });
     replace(NSApplication.class, @selector(activate), ^(id me) { (void)me; });
+    replace(NSWindow.class, @selector(isKeyWindow), ^BOOL(id me) { (void)me; return !desktop.away; });
     replace(NSCursor.class, @selector(set), ^(id me) { (void)me; });
     replace(NSSavePanel.class, @selector(beginSheetModalForWindow:completionHandler:),
             ^(NSSavePanel *me, NSWindow *window, void (^done)(NSModalResponse)) {

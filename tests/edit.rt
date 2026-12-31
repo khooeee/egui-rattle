@@ -1,6 +1,6 @@
 use crate::{screen, width};
 use egui::input::*;
-use egui::{Event, Ui};
+use egui::{ACCENT, Event, Shape, Ui};
 
 fn event(kind: u32) -> Event {
     Event::at(kind, 0.0, 0.0)
@@ -116,8 +116,6 @@ fn composition() {
     assert_eq!(f.ui.ime_text.as_str(), "🙂cat");
     f.send(mark, "仮");
     f.send(event(BLUR), "");
-    assert_eq!(f.ui.ime.owner, 0);
-    f.send(key(TAB), "");
     assert_eq!(f.ui.ime_text.as_str(), "🙂cat");
     f.send(key(REDO), "");
     assert_eq!(f.a.as_str(), "🙂猫");
@@ -128,9 +126,34 @@ fn composition() {
     assert_eq!(f.a.as_str(), "子猫");
 }
 
+// The focused field's border and caret, and the caret's position.
+fn signs(f: &Fields) -> (usize, u32) {
+    let n = f.ui.canvas.shapes.iter().filter(|s| matches!(s, Shape::Box(d) if d.color == ACCENT)).count();
+    (n, f.ui.ime.start)
+}
+
+fn background() {
+    let mut f = Fields::new();
+    f.send(event(TEXT), "tale");
+    f.send(key(LEFT), "");
+    f.send(key(LEFT), "");
+    f.send(event(PAINT), "");
+    assert_eq!(signs(&f), (2, 2));
+    f.ui.window.focused = false;
+    f.send(event(BLUR), "");
+    f.send(event(PAINT), "");
+    assert_eq!(signs(&f), (0, 2));
+    f.ui.window.focused = true;
+    f.send(event(PAINT), "");
+    assert_eq!(signs(&f), (2, 2));
+    f.send(event(TEXT), "b");
+    assert_eq!(f.a.as_str(), "table");
+}
+
 pub fn run() {
     lines();
     histories();
     composition();
+    background();
     println!("Multiline editing, undo and IME passed");
 }

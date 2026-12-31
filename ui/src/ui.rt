@@ -140,6 +140,7 @@ impl Ui {
         self.repaint = false;
         self.measuring = false;
         self.repaint_after = None;
+        self.input.background = !self.window.focused;
         self.start_input(event);
         self.wheel.begin(self.input.event, self.input.hover_layer);
         self.scroll_request = None;

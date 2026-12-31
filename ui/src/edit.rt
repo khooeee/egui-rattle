@@ -161,6 +161,9 @@ impl Ui {
         };
         let rect = self.allocate(self.available_width(), height.max(self.style.control + 2.0));
         let mut r = self.interact(rect);
+        // A field in the background keeps its selection and scroll position.
+        let shown = r.focused;
+        r.focused = self.enabled && self.input.focus == r.id;
         if r.hovered || r.held {
             self.cursor = crate::Cursor::Text;
         }
@@ -186,7 +189,7 @@ impl Ui {
         };
         ed.sync(text);
         options.layout(&mut ed.rows, self, text, area);
-        if !r.focused || event.kind == DOWN {
+        if !r.focused || matches!(event.kind, DOWN | BLUR) {
             ed.marked.clear();
         }
         let spare = view.h - ed.rows.lines.len() as f32 * ed.rows.height;
@@ -227,7 +230,7 @@ impl Ui {
         self.describe(r, role, hint, if options.password { "" } else { text });
         if !options.bare {
             self.canvas.fill(rect, self.style.radius, crate::FIELD);
-            self.outline(r);
+            self.outline(Response { focused: r.focused && shown, ..r });
         }
         let clip = self.canvas.clip;
         self.canvas.clip = clip.intersect(view);
@@ -241,6 +244,7 @@ impl Ui {
             self.editors.remove(0);
         }
         self.editors.push(ed);
+        r.focused = r.focused && shown;
         r
     }
 }
